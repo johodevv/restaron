@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
+import { tashkentDate, reportDateRange } from '../../utils/reportDates';
 import {
   FileSpreadsheet,
   Printer,
@@ -20,14 +21,10 @@ import ThermalReceiptModal from '../../components/ThermalReceiptModal';
 export const PaymentsReportTab = ({ restaurantId }) => {
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date();
-    return d.toISOString().split('T')[0];
-  });
+  const [reportError, setReportError] = useState(null);
+  const reportRequest = useRef(0);
+  const [startDate, setStartDate] = useState(() => tashkentDate());
+  const [endDate, setEndDate] = useState(() => tashkentDate());
   const [filterWaiter, setFilterWaiter] = useState('');
   const [searchTable, setSearchTable] = useState('');
 
@@ -39,42 +36,34 @@ export const PaymentsReportTab = ({ restaurantId }) => {
   const [actionLoading, setActionLoading] = useState(null);
 
   const fetchReport = async () => {
+    const request = ++reportRequest.current;
     setLoading(true);
+    setReportError(null);
     try {
       const data = await api.get(
         `/stats/payments-report?restaurant_id=${restaurantId}&start_date=${startDate}&end_date=${endDate}`
       );
-      setReportData(data);
+      if (request === reportRequest.current) setReportData(data);
     } catch (err) {
-      console.error('Error fetching payments report:', err);
+      if (request === reportRequest.current) {
+        setReportData(null);
+        setReportError(err.message || 'Hisobotni yuklab bo‘lmadi');
+      }
     } finally {
-      setLoading(false);
+      if (request === reportRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchReport();
+    return () => { reportRequest.current++; };
   }, [restaurantId, startDate, endDate]);
 
   // Set preset dates
   const handlePresetDate = (type) => {
-    const now = new Date();
-    if (type === 'today') {
-      const todayStr = now.toISOString().split('T')[0];
-      setStartDate(todayStr);
-      setEndDate(todayStr);
-    } else if (type === 'yesterday') {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      const yStr = y.toISOString().split('T')[0];
-      setStartDate(yStr);
-      setEndDate(yStr);
-    } else if (type === 'this_month') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-      const todayStr = now.toISOString().split('T')[0];
-      setStartDate(firstDay);
-      setEndDate(todayStr);
-    }
+    const range = reportDateRange(type);
+    setStartDate(range.start);
+    setEndDate(range.end);
   };
 
   // Generate X-Report or Z-Report
@@ -138,6 +127,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {reportError && <div role="alert" className="p-4 rounded-xl bg-red-500/10 text-red-300">{reportError}</div>}
       {/* Header bar matching Photo 3 "Отчет по оплатам" */}
       <div className="p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface/85 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div>
@@ -258,6 +248,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
       </div>
 
       {/* KPI Cards (Breakdown matching Photo 3 totals) */}
+      {!reportError && <>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="p-4 rounded-2xl bg-theme-surface/80 border border-theme-border flex flex-col justify-between">
           <div className="flex items-center justify-between text-theme-muted text-[11px] font-bold uppercase">
@@ -450,6 +441,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
         </div>
       </div>
 
+      </>}
       {/* Realistic Thermal Receipt Modal for Xprinter */}
       <ThermalReceiptModal
         isOpen={thermalModalOpen}

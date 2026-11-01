@@ -269,6 +269,8 @@ async def get_waiter_performance(
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Har bir ofitsiantning ishlash statistikasi (tanlangan davr bo'yicha)"""
+    if current_user.role != UserRole.DEVELOPER:
+        restaurant_id = current_user.restaurant_id
     today_uz = uz_now().date()
     since_uz = today_uz - timedelta(days=days)
     since_utc, _ = uz_day_bounds_utc(since_uz)
@@ -322,6 +324,30 @@ async def get_waiter_performance(
     ]
 
 
+def _report_date_bounds(start_date, end_date):
+    def parse(value):
+        if value is None:
+            return None
+        try:
+            parsed = datetime.strptime(value, "%Y-%m-%d").date()
+            if parsed.isoformat() != value:
+                raise ValueError()
+            return parsed
+        except ValueError:
+            raise HTTPException(400, "Sana YYYY-MM-DD formatida va mavjud kun bo‘lishi kerak")
+
+    start = parse(start_date)
+    end = parse(end_date)
+    effective_start = start or uz_now().date()
+    effective_end = end or effective_start
+    if effective_end < effective_start:
+        raise HTTPException(400, "Tugash sanasi boshlanish sanasidan oldin bo‘lishi mumkin emas")
+    if (effective_end - effective_start).days > 366:
+        raise HTTPException(400, "Sana oralig‘i 366 kundan oshmasligi kerak")
+    start_utc, end_utc = uz_range_bounds_utc(effective_start, effective_end)
+    return start, end, start_utc, end_utc
+
+
 @router.get("/payments-report", summary="To'lovlar bo'yicha hisobot (Ali Poster uslubida)")
 async def get_payments_report(
     restaurant_id: int,
@@ -337,32 +363,7 @@ async def get_payments_report(
     """
     from sqlalchemy.orm import selectinload
 
-    s_date = None
-    e_date = None
-    if start_date:
-        try:
-            s_date = datetime.strptime(start_date.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            s_date = None
-    if end_date:
-        try:
-            e_date = datetime.strptime(end_date.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            e_date = None
-
-    if s_date and e_date:
-        if e_date < s_date:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Tugash sanasi boshlanish sanasidan oldin bo'lishi mumkin emas",
-            )
-        if (e_date - s_date).days > 366:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Sana oralig'i 366 kundan oshmasligi kerak",
-            )
-
-    start_utc, end_utc = uz_range_bounds_utc(s_date, e_date or s_date)
+    s_date, e_date, start_utc, end_utc = _report_date_bounds(start_date, end_date)
 
     current_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
     if current_role == "waiter":
@@ -498,20 +499,9 @@ async def get_waiter_kpi_detail(
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Ofitsiantlarning aniq savdosi, xizmat haqi va daromadlari tahlili (bitta SQL query bilan)"""
-    s_date = None
-    e_date = None
-    if start_date:
-        try:
-            s_date = datetime.strptime(start_date.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            s_date = None
-    if end_date:
-        try:
-            e_date = datetime.strptime(end_date.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            e_date = None
-
-    start_utc, end_utc = uz_range_bounds_utc(s_date, e_date or s_date)
+    if current_user.role != UserRole.DEVELOPER:
+        restaurant_id = current_user.restaurant_id
+    s_date, e_date, start_utc, end_utc = _report_date_bounds(start_date, end_date)
 
     query = (
         select(
@@ -531,6 +521,7 @@ async def get_waiter_kpi_detail(
                 func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
                 func.coalesce(Order.closed_at, Order.created_at) < end_utc,
                 Order.status.in_([OrderStatus.PAID, OrderStatus.SERVED]),
+                Order.is_paid == True,
             ),
         )
         .where(
