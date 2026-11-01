@@ -7,7 +7,7 @@ const sections = [
   { title: 'Restoran', items: [['menu', 'Menyu va taomlar', UtensilsCrossed], ['staff', 'Xodimlar', Users], ['waiter_kpi', 'Ofitsiantlar KPI', Trophy], ['reviews', 'Baholar', Star]] },
   { title: 'Sozlash', items: [['settings', 'Restoran sozlamalari', Settings], ['themes', 'Dizayn va temalar', Palette]] },
 ];
-const allowed = (role, key) => role !== 'cashier' || ['pos', 'receipts', 'debts', 'payments'].includes(key);
+const allowed = (role, key) => key === 'receipts' ? role === 'admin' : role !== 'cashier' || ['pos', 'debts', 'payments'].includes(key);
 function NavButton({ id, title, icon: Icon, tab, onNavigate }) {
   return <button type="button" data-tab={id} id={`admin-tab-${id}`} aria-current={tab === id ? 'page' : undefined} onClick={() => onNavigate(id)} className="admin-nav-button"><Icon size={20} /><span>{title}</span></button>;
 }
@@ -20,7 +20,7 @@ export function AdminPrimaryNavigation({ tab, onNavigate, role, onRefresh }) {
   const navigation = <nav aria-label="Asosiy boshqaruv" className="admin-primary-nav">
     <NavButton id="pos" title="Buyurtma olish" icon={ShoppingCart} tab={tab} onNavigate={onNavigate} />
     {allowed(role, 'tables') && <NavButton id="tables" title="Stollar va QR" icon={Table} tab={tab} onNavigate={onNavigate} />}
-    <button type="button" aria-current={management ? 'page' : undefined} onClick={() => onNavigate(role === 'cashier' ? 'receipts' : 'overview')} className="admin-nav-button"><Settings size={20} /><span>Boshqaruv</span></button>
+    <button type="button" aria-current={management ? 'page' : undefined} onClick={() => onNavigate(role === 'cashier' ? 'payments' : 'overview')} className="admin-nav-button"><Settings size={20} /><span>Boshqaruv</span></button>
     {onRefresh && <button type="button" aria-label="Ma’lumotlarni yangilash" title="Yangilash" onClick={onRefresh} className="admin-nav-button ml-auto"><RefreshCw size={20} /></button>}
   </nav>;
   return headerSlot ? createPortal(navigation, headerSlot) : navigation;

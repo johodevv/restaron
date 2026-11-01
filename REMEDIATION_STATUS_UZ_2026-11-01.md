@@ -1,5 +1,50 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Navbatdagi tekshirilgan o‘zgarishlar — 2026-11-02
+
+Foydalanuvchi siyosatni aniqlashtirdi: **cheklar arxivini faqat admin ko‘radi**.
+A11 bo‘yicha savol yopildi. Arxiv ro‘yxati, alohida chek, PDF, reprint va
+print-usb yo‘llari faqat `admin` roliga ruxsatli. Kassir, ofitsiant, oshpaz
+va developer uchun ham arxivga istisno yo‘q. Kassir navigatsiyasidan arxiv
+olib tashlandi; boshqaruv uning kassa hisobotiga ochiladi. Kassa hisobotidagi
+arxiv cheki tugmasi ham faqat adminda ko‘rinadi.
+
+| Tekshiruv | Natija |
+|---|---|
+| Avvalgi xatoni takrorlash | Ofitsiant/kassir uchun arxiv GET 200 qaytargani sabab yangi ruxsat testlari yiqildi |
+| Tuzatishdan keyingi Python tekshiruvlari | **495 passed**, bitta Starlette/httpx deprecation ogohlantirishi |
+| Frontend test va build | **81 passed**, ajratilgan production build muvaffaqiyatli |
+| Haqiqiy Edge, 375/1440 px, admin/kassir/ofitsiant | 6 holat o‘tdi; admin arxivni ochdi; kassir/ofitsiantdan 0 ta arxiv so‘rovi; 0 HTTP/sahifa xatosi |
+| Kassirning asosiy ishi | Checkout, kassa cheki navbati va joriy smena hisoboti arxiv huquqisiz ishladi |
+| Tenant himoyasi | Admin boshqa restoran arxivini ko‘ra yoki chop eta olmadi; salbiy so‘rovlardan printer job yaralmadi |
+
+Printer navbatiga INSERTdan keyingi ortiqcha refresh SELECT olib tashlandi.
+Yangi test oldin 3 ta chek uchun 3 ta ortiqcha SELECTni ko‘rsatdi; keyin 0 ta.
+Job ID, vaqt, holat va sozlamalar saqlanadi; rollback joblarni bekor qiladi.
+Yangi sintetik TCP nazoratida har bir variantda 90 ta to‘langan buyurtma,
+360 porsiya, 5 445 000 so‘m, 360 job/arxiv mos keldi, integrity=ok,
+FK/HTTP/klient fon xatosi=0. Biroq **30 foydalanuvchida barcha p95 ≤2 s
+mezoni hali bajarilmadi**; bu kichik optimizatsiya to‘liq tezlik tasdig‘i emas.
+
+Brauzer konteksti yopilishida Windows Proactor `WinError 10054` callback
+xatosi yana takrorlandi. U sahifadagi 0 xato bilan yashirilmaydi; keyingi
+alohida tuzatish sifatida ochiq. Python 3.12 socket transportida shutdown
+xatosidan so‘ng close/detach qismiga yetmasligi mahalliy stdlib manbasida
+tekshirildi; hozircha transport kodi o‘zgartirilmadi.
+
+A01 dagi runtime oldingi bosqichda amalda yangilandi: mahalliy `/health`
+`healthy`, versiya `457acd4` qaytardi. Quyidagi eski bo‘limlardagi chiqarish
+holatlari o‘sha tekshiruvlar davriga tegishli tarixiy qaydlardir.
+Ushbu yangi o‘zgarishlar testdan o‘tgan manba va build holatida; masofadagi
+kompyuterga o‘rnatilgan deb hisoblanmaydi. Foydalanuvchi avval AnyDesk orqali
+ko‘chirishni, qolgan tuzatishlarni keyin yangi serverga yangilashni so‘radi.
+
+Dalillar: `scratch/20261102-fixes-python.xml`, `scratch/20261102-fixes-python.log`,
+`scratch/20261102-fixes-frontend.log`, `scratch/20261102-build.log`,
+`scratch/qa_test_20261102_archive/browser_results.json`,
+`scratch/perf_test_20261102_before30/results.json`,
+`scratch/perf_test_20261102_after30/results.json`.
+
 ## Mustaqil audit bo‘yicha keyingi tuzatishlar — 2026-11-02
 
 Bu bo‘lim 2026-11-01 mustaqil auditining A01–A12 bandlariga tegishli.
@@ -18,7 +63,7 @@ Quyidagi natijalar oldingi jadvallarning o‘rniga yangi tekshiruv dalillaridir;
 | A09 | Qayta o‘lchovda 4,43 GiB bo‘sh joy bor edi; backupdan keyin 4,07 GiB. Ish fayllari yoki tiklash nusxalari o‘chirilmadi, updaterning 2 GiB himoyasi pasaytirilmadi. | Hozirgi disk sharti bajarilgan; doimiy monitoring kerak |
 | A10 | Login/create/reset/change sxemalarida 72 UTF-8 bayt chegarasi aniq tekshiriladi. Hash/verify ham jim truncation qilmaydi. Mavjud qisqa bcrypt hashlar saqlanadi. | ASCII, kirill va emoji chegaralari sinovdan o‘tdi |
 | A12 | Kassir initial/refresh/event yo‘llarida calls GET yubormaydi; Chaqiruvlar tugmalari ko‘rsatilmaydi. | 375/768/1440 px Edge: 0 calls GET, 0 HTTP/brauzer xatosi |
-| A11 | Ofitsiantning arxivda barcha restoran cheklarinimi yoki faqat o‘z cheklarinimi ko‘rishi haqida savol yuborilgan. Mavjud siyosat javobsiz o‘zgartirilmadi. | Foydalanuvchi qarori kutilmoqda |
+| A11 | Foydalanuvchi javobi asosida arxiv faqat admin uchun yopildi; kassir/ofitsiant/developer ham kira olmaydi. | Yuqoridagi yangi regressiya va brauzer dalillari bilan tuzatildi |
 | A04 | Commitdan keyingi xabar jo‘natish yozuvchi qulfini ushlab turmaydi; buyurtma ro‘yxatida bog‘lanishlar bitta join so‘roviga yig‘ildi. Atomic commit/idempotency/tenant himoyalari saqlangan. | Qisman yaxshilandi; ≤2 s mezoni hali bajarilmagan |
 
 Yangi regressiyalar avval 16 failed / 4 passed natija bilan kamchiliklarni

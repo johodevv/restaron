@@ -90,6 +90,9 @@ export const AdminDashboard = () => {
   };
   const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
+  useEffect(() => {
+    if (tab === 'receipts' && user?.role !== 'admin') setTab('pos');
+  }, [tab, user?.role]);
   const visibleTabRef = useRef(tab);
   visibleTabRef.current = tab;
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
@@ -1381,13 +1384,13 @@ export const AdminDashboard = () => {
       )}
 
       {/* TAB: RECEIPTS ARCHIVE */}
-      {tab === 'receipts' && (
+      {tab === 'receipts' && user?.role === 'admin' && (
         <ReceiptsArchiveTab restaurantId={restaurantId} />
       )}
 
       {/* TAB: PAYMENTS REPORT (Отчет по оплатам) */}
       {tab === 'payments' && (
-        <PaymentsReportTab restaurantId={restaurantId} />
+        <PaymentsReportTab restaurantId={restaurantId} canViewArchive={user?.role === 'admin'} />
       )}
 
       {/* TAB: WAITER KPI */}

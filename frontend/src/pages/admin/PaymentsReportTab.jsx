@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
 
-export const PaymentsReportTab = ({ restaurantId }) => {
+export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [reportError, setReportError] = useState(null);
@@ -126,6 +126,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
 
   // View receipt for a specific order - search receipts archive
   const handleViewOrderReceipt = async (orderId, orderNum) => {
+    if (!canViewArchive) return;
     setActionLoading(`order_${orderId}`);
     try {
       const res = await api.get(
@@ -369,20 +370,20 @@ export const PaymentsReportTab = ({ restaurantId }) => {
                 <th className="py-3 px-3 font-bold">Официант</th>
                 <th className="py-3 px-3 font-bold text-right text-purple-400">Заработок официанта</th>
                 <th className="py-3 px-3.5 font-bold text-right text-white">Итого</th>
-                <th className="py-3 px-3 font-bold text-center">Чек</th>
+                {canViewArchive && <th className="py-3 px-3 font-bold text-center">Чек</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-theme-border/40 font-mono">
               {loading ? (
                 <tr>
-                  <td colSpan={13} className="py-12 text-center text-theme-muted font-sans text-xs">
+                  <td colSpan={canViewArchive ? 13 : 12} className="py-12 text-center text-theme-muted font-sans text-xs">
                     <RefreshCw className="w-6 h-6 mx-auto animate-spin mb-2 text-theme-primary" />
                     <span>Hisobot yuklanmoqda...</span>
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-12 text-center text-theme-muted font-sans text-xs">
+                  <td colSpan={canViewArchive ? 13 : 12} className="py-12 text-center text-theme-muted font-sans text-xs">
                     Ushbu sanada yopilgan cheklar topilmadi
                   </td>
                 </tr>
@@ -426,7 +427,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
                     <td className="py-2.5 px-3.5 text-right font-black text-white text-[12.5px]">
                       {row.total.toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-3 text-center">
+                    {canViewArchive && <td className="py-2.5 px-3 text-center">
                       <button
                         onClick={() => handleViewOrderReceipt(row.order_id, row.order_number)}
                         disabled={actionLoading === `order_${row.order_id}`}
@@ -435,7 +436,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>
-                    </td>
+                    </td>}
                   </tr>
                 ))
               )}
@@ -468,7 +469,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
                   <td className="py-3 px-3.5 text-right text-sm text-theme-primary">
                     {reportData.total_revenue?.toLocaleString()} so'm
                   </td>
-                  <td></td>
+                  {canViewArchive && <td></td>}
                 </tr>
               </tfoot>
             )}

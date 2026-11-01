@@ -178,3 +178,105 @@ async def test_uncommitted_writer_cannot_release_its_gate():
             release_committed_writer(session)
     finally:
         await dependency.aclose()
+
+
+async def test_enqueued_ticket_metadata_needs_no_readback_and_rolls_back(env):
+    from sqlalchemy import event
+    from app.core.database import engine
+    from app.core.printer_queue import enqueue_print_job
+    rid, _, _ = env
+    statements = []
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.lstrip().split()[0].upper())
+    async with AsyncSessionLocal() as db:
+        event.listen(engine.sync_engine, 'before_cursor_execute', capture)
+        try:
+            jobs = [await enqueue_print_job(db, restaurant_id=rid,
+                printer_name=f'ISOLATED-{station}', raw_text=f'Ticket {station}',
+                options={'copies': 1}) for station in range(3)]
+            metadata = [(job.id, job.created_at, job.next_attempt_at, job.status,
+                job.attempts, job.alerted, job.options) for job in jobs]
+        finally:
+            event.remove(engine.sync_engine, 'before_cursor_execute', capture)
+        await db.rollback()
+    assert all(identity and created and due and status == 'pending' and attempts == 0
+        and alerted is False and options == {'copies': 1}
+        for identity, created, due, status, attempts, alerted, options in metadata)
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count(PrintJob.id))) == 0
+    assert statements.count('INSERT') == 3
+    assert statements.count('SELECT') == 0, statements
+
+
+@pytest.mark.parametrize('role', ['waiter', 'cashier', 'chef', None])
+async def test_receipt_archive_is_admin_only_on_every_entry(env, role):
+    from app.models import ReceiptArchive
+    rid, req, _ = env
+    async with AsyncSessionLocal() as db:
+        archive = ReceiptArchive(restaurant_id=rid, receipt_number='PRIVATE-ARCHIVE',
+            receipt_type='final_bill', raw_text='PRIVATE RECEIPT CONTENT', items_json=[])
+        db.add(archive)
+        await db.commit()
+        identity = archive.id
+    for method, path in [('GET', f'/receipts/?restaurant_id={rid}'),
+        ('GET', f'/receipts/{identity}'), ('GET', f'/receipts/{identity}/pdf'),
+        ('POST', f'/receipts/{identity}/reprint'), ('POST', f'/receipts/{identity}/print-usb')]:
+        result = await req(method, path, role=role)
+        assert result.status_code == (401 if role is None else 403), (role, path, result.text)
+        assert 'PRIVATE RECEIPT CONTENT' not in result.text
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count(PrintJob.id))) == 0
+
+
+async def test_admin_archive_access_preserves_restaurant_scope(env):
+    from app.models import ReceiptArchive
+    rid, req, _ = env
+    async with AsyncSessionLocal() as db:
+        own = ReceiptArchive(restaurant_id=rid, receipt_number='OWN', raw_text='Own receipt', items_json=[])
+        other = ReceiptArchive(restaurant_id=rid+1, receipt_number='OTHER', raw_text='Other receipt', items_json=[])
+        db.add_all([own, other])
+        await db.commit()
+        own_id, other_id = own.id, other.id
+    rows = await req('GET', f'/receipts/?restaurant_id={rid}')
+    assert rows.status_code == 200 and [row['id'] for row in rows.json()] == [own_id]
+    assert (await req('GET', f'/receipts/?restaurant_id={rid+1}')).json() == []
+    assert (await req('GET', f'/receipts/{own_id}')).status_code == 200
+    assert (await req('POST', f'/receipts/{own_id}/reprint')).json()['raw_text'] == 'Own receipt'
+    for method, suffix in [('GET', ''), ('GET', '/pdf'), ('POST', '/reprint'), ('POST', '/print-usb')]:
+        assert (await req(method, f'/receipts/{other_id}{suffix}')).status_code == 404
+
+
+async def test_developer_role_has_no_archive_exception(env):
+    from app.models import User
+    from app.core.security import create_access_token
+    from app.main import app
+    from httpx import AsyncClient, ASGITransport
+    rid, _, _ = env
+    async with AsyncSessionLocal() as db:
+        db.add(User(id=rid+8, username=f'archive-developer-{rid}', full_name='Test developer',
+            role='developer', restaurant_id=rid, hashed_password='unused', is_active=True, is_approved=True))
+        await db.commit()
+    token = create_access_token({'sub': str(rid+8), 'role': 'developer'})
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://regression',
+            headers={'Authorization': 'Bearer '+token}) as client:
+        for method, path in [('GET', f'/receipts/?restaurant_id={rid}'),
+            ('GET', '/receipts/1'), ('GET', '/receipts/1/pdf'),
+            ('POST', '/receipts/1/reprint'), ('POST', '/receipts/1/print-usb')]:
+            result = await client.request(method, '/api/v1'+path)
+            assert result.status_code == 403, (path, result.text)
+
+
+async def test_cashier_checkout_and_live_shift_work_without_archive_access(env):
+    from app.models import ReceiptArchive
+    rid, req, create = env
+    order = await create()
+    paid = await req('POST', f"/orders/{order['id']}/checkout",
+        {'payment_method': 'cash', 'print_receipt': True}, role='cashier', key='cashier-no-archive')
+    assert paid.status_code == 200 and paid.json()['payment_status'] == 'paid', paid.text
+    assert paid.json()['print_job_id']
+    shift = await req('GET', f'/receipts/shift-report/current?restaurant_id={rid}', role='cashier')
+    assert shift.status_code == 200, shift.text
+    assert (await req('GET', f'/receipts/?restaurant_id={rid}', role='cashier')).status_code == 403
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count(ReceiptArchive.id)).where(
+            ReceiptArchive.order_id == order['id'], ReceiptArchive.receipt_type == 'final_bill')) == 1

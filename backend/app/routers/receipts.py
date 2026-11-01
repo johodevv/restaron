@@ -190,7 +190,7 @@ async def list_receipts(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    current_user: User = Depends(require_role("admin")),
 ):
     """Arxivdagi cheklarni qidirish va filtrlash"""
     query = select(ReceiptArchive).where(ReceiptArchive.restaurant_id == restaurant_id)
@@ -420,7 +420,7 @@ async def get_print_jobs_by_ids(
 async def get_receipt(
     receipt_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    current_user: User = Depends(require_role("admin")),
 ):
     result = await db.execute(select(ReceiptArchive).where(ReceiptArchive.id == receipt_id))
     r = result.scalar_one_or_none()
@@ -434,7 +434,7 @@ async def reprint_receipt(
     receipt_id: int,
     paper_width: Optional[int] = Query(None, description="58 yoki 80 mm"),
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    current_user: User = Depends(require_role("admin")),
 ):
     """Xprinter uchun chek matnini qayta yuklab berish"""
     result = await db.execute(select(ReceiptArchive).where(ReceiptArchive.id == receipt_id))
@@ -682,7 +682,7 @@ async def print_receipt_usb(
     receipt_id: int,
     printer_name: Optional[str] = Query(None, description="Printer nomi (masalan: Xprinter)"),
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    current_user: User = Depends(require_role("admin")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     cached = await idempotency.get_cached_response(current_user.id)
@@ -750,7 +750,7 @@ async def print_receipt_usb(
 async def get_receipt_pdf(
     receipt_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "waiter", "developer", "cashier")),
+    current_user: User = Depends(require_role("admin")),
 ):
     """Kassa to'lov chekining serverda saqlangan PDF nusxasini qaytaradi"""
     result = await db.execute(select(ReceiptArchive).where(ReceiptArchive.id == receipt_id))

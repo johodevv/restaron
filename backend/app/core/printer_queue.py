@@ -134,7 +134,8 @@ async def enqueue_print_job(
     )
     db.add(job)
     await db.flush()
-    await db.refresh(job)
+    # INSERT ... RETURNING already supplies the id and server timestamp.
+    # Keep the job in this transaction without an extra read per ticket.
     return job
 
 
