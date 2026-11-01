@@ -3,6 +3,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { previewOrderTotals } from '../../utils/posTotals';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { usePanelHistory } from '../../hooks/usePanelHistory';
+import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
 import { posLabel } from '../../utils/posLabels';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
@@ -16,6 +17,7 @@ import { ThermalReceiptModal } from '../../components/ThermalReceiptModal';
 import CheckoutModal from '../../components/CheckoutModal';
 import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import WaiterTablePicker from '../../components/WaiterTablePicker';
+import MenuCategories from '../../components/MenuCategories';
 import CounterOrderPicker from '../../components/CounterOrderPicker';
 import { openCounterOrders } from '../../utils/counterOrders';
 import confetti from 'canvas-confetti';
@@ -100,6 +102,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [tables, setTables] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
+  const [menuCategoriesOpen, setMenuCategoriesOpen] = useState(false);
+  useNavigationOverlay('pos-menu-categories', isPrivileged && menuCategoriesOpen, setMenuCategoriesOpen);
   const [searchItemQuery, setSearchItemQuery] = useState('');
   const [calls, setCalls] = useState([]);
   const [readyOrders, setReadyOrders] = useState([]);
@@ -424,7 +428,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   };
 
   // Back/Forward navigates the panel; it must never send, delete or pay for an order.
-  const navigationDialog = receiptModalOpen ? 'receipt' : checkoutModalOpen ? 'checkout'
+  const navigationDialog = menuCategoriesOpen ? 'menu-categories' : receiptModalOpen ? 'receipt' : checkoutModalOpen ? 'checkout'
     : weightModalItem ? 'weight' : sizeModalItem ? 'size' : transferModalOpen ? 'transfer'
     : kitchenNoteModalOpen ? 'note' : showTableBrowser ? 'tables'
     : showOrderPicker ? 'orders' : customerDetailsOpen ? 'customer' : null;
@@ -450,6 +454,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setShowTableBrowser(state.dialog === 'tables');
     setShowOrderPicker(state.dialog === 'orders');
     setCustomerDetailsOpen(state.dialog === 'customer');
+    setMenuCategoriesOpen(state.dialog === 'menu-categories');
     setWeightModalItem(state.dialog === 'weight' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
     setSizeModalItem(state.dialog === 'size' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
   }, () => !weightSaveLock.current && !savingSize && !transferLoading && !sendingToKitchen);
@@ -1653,8 +1658,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                   type="text"
                   value={searchItemQuery}
                   onChange={(e) => setSearchItemQuery(e.target.value)}
-                  placeholder={label("Taom nomi bo'yicha tezkor qidiruv...")}
-                  className="w-full pl-11 pr-10 min-h-[44px] py-2.5 rounded-2xl bg-slate-900 border-2 border-slate-700/80 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 font-medium"
+                  placeholder={label('Taom qidirish...')}
+                  aria-label={label('Taom qidirish...')}
+                  className="w-full pl-11 pr-10 min-h-[44px] py-2.5 rounded-2xl bg-slate-900 border-2 border-slate-700/80 text-base lg:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 font-medium"
                 />
                 {searchItemQuery && (
                   <button
@@ -1681,25 +1687,12 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               )}
 
               {/* Category buttons list */}
-              <div className="pos-menu-categories">
-                {categories.map((cat) => {
-                  const active = cat.id === selectedCatId && !searchItemQuery.trim();
-                  return (
-                    <button
-                      key={cat.id}
-                      onClick={() => {
-                        setSelectedCatId(cat.id);
-                        setSearchItemQuery('');
-                      }}
-                      aria-pressed={active}
-                      className="pos-menu-category"
-                    >
-                      <span className="pos-menu-category-name">{getLocalizedName(cat)}</span>
-                      <span className="pos-menu-category-count">{(cat.items || []).length}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <MenuCategories categories={categories} selectedId={searchItemQuery.trim() ? null : activeCategory?.id}
+                open={menuCategoriesOpen} onOpenChange={setMenuCategoriesOpen}
+                getName={getLocalizedName} label={label} onSelect={id => {
+                  setSelectedCatId(id);
+                  setSearchItemQuery('');
+                }} />
             </div>
 
             {/* Dishes Grid — Katta rasmli, chiroyli va tushunarli menyu kartalari */}

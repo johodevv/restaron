@@ -1,6 +1,7 @@
 import { latinToCyrillic } from '../context/LanguageContext';
 
 const labels = [
+  ['Kategoriyalar', 'Категории', 'Categories'], ['Kategoriya tanlash', 'Выбрать категорию', 'Choose category'],
   ['Stol tanlang', 'Выберите стол', 'Choose a table'], ['Avval zona, keyin stolni tanlang', 'Выберите зону, затем стол', 'Choose an area, then a table'],
   ['Zonalar', 'Зоны', 'Areas'], ['Stol raqami yoki nomi', 'Номер или название стола', 'Table number or name'],
   ['Band stollar', 'Занятые столы', 'Occupied tables'], ['Band stol yo‘q', 'Занятых столов нет', 'No occupied tables'], ['Zonasiz', 'Без зоны', 'No area'],
