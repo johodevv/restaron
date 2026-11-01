@@ -205,7 +205,8 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
   // Status transitions
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
-      await api.patch(`/orders/${orderId}/status`, { status: newStatus });
+      if (newStatus === 'preparing') await api.post(`/orders/${orderId}/send-to-kitchen`, {});
+      else await api.patch(`/orders/${orderId}/status`, { status: newStatus });
       fetchOrders();
     } catch (err) {
       alert(err.message || 'Statusni yangilashda xatolik');
@@ -276,6 +277,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
         customer_phone: newCustomerPhone.trim() || null,
         delivery_address: isDelivery ? newDeliveryAddress.trim() : null,
         kitchen_note: newKitchenNote.trim() || null,
+        send_to_kitchen_immediately: true,
         items,
       };
 

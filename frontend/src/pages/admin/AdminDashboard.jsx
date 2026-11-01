@@ -839,10 +839,12 @@ export const AdminDashboard = () => {
           {/* Quick Stats Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80">
-              <span className="text-xs text-theme-muted font-medium">Bugungi Tushum:</span>
+              <span className="text-xs text-theme-muted font-medium">Bugungi to‘langan savdo:</span>
               <div className="text-2xl font-black text-white mt-1">
                 {(stats?.today?.total_revenue || stats?.today_revenue || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">so'm</span>
               </div>
+              <p className="text-xs text-theme-muted mt-2">Ochiq hisoblar: {(stats?.today?.open_accounts_total ?? 0).toLocaleString()} so‘m</p>
+              <p className="text-xs text-theme-muted mt-1">Bugungi naqd harakat: {(stats?.today?.cash_in_drawer ?? 0).toLocaleString()} so‘m</p>
             </div>
 
             <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80">

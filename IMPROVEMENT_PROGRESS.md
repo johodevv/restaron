@@ -49,3 +49,16 @@ show a persistent cashier notification when printing could not be queued.
 Validation: 38 printer/reliability/regression tests and all 56 frontend tests
 passed; production frontend compilation passed. Existing queue tests were updated
 to require explicit operator resumption after the new pause threshold.
+
+## Stage 4 — confirmation and financial definitions
+
+Dashboard paid sales and revenue charts use the payment closing day (Tashkent),
+excluding unpaid accounts. Open balances and daily net cash movements are
+separate fields. Final takeaway/delivery creation can atomically enqueue kitchen
+tickets; incremental POS saves remain drafts until the waiter confirms them.
+The takeaway confirmation action now queues a ticket instead of only changing
+the status. Retry keys preserve one order and one initial ticket.
+
+Validation: 44 financial/date/concurrency/audit tests passed, then all three new
+financial/confirmation scenarios were rerun after adding atomic create-and-print.
+Production frontend compilation passed after the final changes.

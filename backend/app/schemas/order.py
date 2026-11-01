@@ -77,6 +77,7 @@ class WaiterOrderCreate(BaseModel):
     receipt_note: Optional[str] = Field(default=None, max_length=500)      # Комент. к чеку
     items: List[OrderItemCreate] = Field(default_factory=list, max_length=100)
     draft: bool = False
+    send_to_kitchen_immediately: bool = False
 
 
 class WaiterAddItemsRequest(BaseModel):

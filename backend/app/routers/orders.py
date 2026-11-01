@@ -956,7 +956,7 @@ async def waiter_create_order(
             if payload.items:
                 delegated = await waiter_add_items(
                     order_id=existing_order_id,
-                    payload=WaiterAddItemsRequest(items=payload.items, send_to_kitchen_immediately=False),
+                    payload=WaiterAddItemsRequest(items=payload.items, send_to_kitchen_immediately=payload.send_to_kitchen_immediately),
                     db=db,
                     current_user=current_user,
                     idempotency=idempotency,
@@ -1037,7 +1037,7 @@ async def waiter_create_order(
                 if payload.items:
                     delegated = await waiter_add_items(
                         order_id=existing_order_id,
-                        payload=WaiterAddItemsRequest(items=payload.items, send_to_kitchen_immediately=False),
+                        payload=WaiterAddItemsRequest(items=payload.items, send_to_kitchen_immediately=payload.send_to_kitchen_immediately),
                         db=db,
                         current_user=current_user,
                         idempotency=idempotency,
@@ -1123,9 +1123,14 @@ async def waiter_create_order(
         full_order = order
 
     waiter_name = current_user.full_name or current_user.username
+    if payload.send_to_kitchen_immediately and payload.items:
+        await _send_to_kitchen(order.id, False, db, current_user,
+            IdempotencyHandler(None, '', db), finalize=False)
     order_resp = build_order_response(full_order, table.number if table else None, waiter_name)
     await idempotency.save_response(current_user.id, order_resp, status_code=201)
     await db.commit()
+    if payload.send_to_kitchen_immediately:
+        wake_printer_worker()
     order_dict = order_resp.model_dump() if hasattr(order_resp, "model_dump") else order_resp.dict()
 
     ws_payload = {

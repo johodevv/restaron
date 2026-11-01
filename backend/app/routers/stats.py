@@ -118,8 +118,18 @@ async def get_dashboard(
             Order.status != OrderStatus.CANCELLED,
         )
     )
-    orders_count, total_revenue = today_orders.one()
-    total_revenue = total_revenue or 0.0
+    orders_count, order_total_amount = today_orders.one()
+    paid_time = func.coalesce(Order.closed_at, Order.created_at)
+    paid = (await db.execute(select(func.coalesce(func.sum(Order.total), 0),
+        func.coalesce(func.sum(Order.cash_amount), 0)).where(
+            Order.restaurant_id == restaurant_id, Order.is_paid == True,
+            Order.status != OrderStatus.CANCELLED,
+            paid_time >= today_start_utc, paid_time < today_end_utc))).one()
+    open_accounts_total = await db.scalar(select(func.coalesce(func.sum(Order.total), 0)).where(
+        Order.restaurant_id == restaurant_id, Order.is_paid == False,
+        Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED])))
+    from app.core.deposits import extra_cash_in_range
+    deposit_cash, debt_collections = await extra_cash_in_range(db, restaurant_id, today_start_utc, today_end_utc)
 
     # Aktiv buyurtmalar (hozir)
     active_orders = await db.execute(
@@ -147,7 +157,10 @@ async def get_dashboard(
     return {
         "today": {
             "orders_count": orders_count or 0,
-            "total_revenue": round(total_revenue, 2),
+            "total_revenue": round(float(paid[0]), 2),
+            "order_total_amount": round(float(order_total_amount or 0), 2),
+            "open_accounts_total": round(float(open_accounts_total or 0), 2),
+            "cash_in_drawer": round(float(paid[1]) + deposit_cash + debt_collections, 2),
             "active_orders": active_count or 0,
             "ready_orders": ready_count or 0,
         },
@@ -205,7 +218,7 @@ async def get_top_items(
 @router.get("/revenue-chart", summary="Daromad grafigi")
 async def get_revenue_chart(
     restaurant_id: int,
-    days: int = Query(default=7, description="Necha kunlik"),
+    days: int = Query(default=7, ge=1, le=366, description="Necha kunlik"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
@@ -215,14 +228,17 @@ async def get_revenue_chart(
     start_utc, _ = uz_day_bounds_utc(first_day_uz)
 
     # Kun bo'yicha guruhlashda func.date(Order.created_at, '+5 hours') ishlatiladi (UZ kuni bo'yicha)
-    date_col = (func.date(func.timezone('Asia/Tashkent', Order.created_at))
+    paid_time = func.coalesce(Order.closed_at, Order.created_at)
+    date_col = (func.date(func.timezone('Asia/Tashkent', paid_time))
                 if db.bind.dialect.name == 'postgresql'
-                else func.date(Order.created_at, "+5 hours")).label("order_date")
+                else func.date(paid_time, "+5 hours")).label("order_date")
     result = await db.execute(
         select(date_col, func.count(Order.id), func.sum(Order.total))
         .where(
             Order.restaurant_id == restaurant_id,
-            Order.created_at >= start_utc,
+            paid_time >= start_utc,
+            paid_time < uz_day_bounds_utc(today_uz)[1],
+            Order.is_paid == True,
             Order.status != OrderStatus.CANCELLED,
         )
         .group_by(date_col)

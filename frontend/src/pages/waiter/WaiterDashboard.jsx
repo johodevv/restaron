@@ -1615,7 +1615,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                   {useAdminOrderModes && <button type="button" disabled={!activeOrder || activeOrder.is_paid || modeSwitchBusy || !!activeOrder.integrity_warning} onClick={() => { setFeeEditor({ id: activeOrder.id, version: activeOrder.version }); setFeeValue(String(activeOrder.service_fee_percent ?? 0)); setFeeError(''); }} className="min-h-[32px] text-xs text-emerald-300 underline disabled:opacity-40">{label('Foizni o‘zgartirish')}</button>}
                 </div>
                 <button onClick={() => handleSendToKitchen(false)} disabled={!activeOrder || sendingToKitchen || Boolean(activeOrder.integrity_warning)} className="pos-kitchen-action shrink-0 min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-35 flex items-center justify-center gap-1">
-                  <Send size={18} /><span>{sendingToKitchen ? label('Chop...') : label('Oshxonaga')}</span>
+                  <Send size={18} /><span>{sendingToKitchen ? label('Tasdiqlanmoqda...') : label('Buyurtmani tasdiqlash')}</span>
                   {activeOrder && (activeOrder.items || []).some(i => i.quantity > (i.sent_quantity || 0)) && <span className="rounded-md bg-black/15 px-1.5 py-0.5 text-xs">{activeOrder.items.reduce((sum,i) => sum + Math.max(0,i.quantity-(i.sent_quantity||0)),0)}</span>}
                 </button>
                 {canCheckout && <button onClick={async () => {
