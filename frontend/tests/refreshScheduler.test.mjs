@@ -24,3 +24,23 @@ test('kitchen refresh ignores staff calls and print status while observing busin
   for (const type of ['call_waiter', 'print_alert', 'print_ok', 'online_stats']) assert.equal(KITCHEN_EVENTS.has(type), false);
   for (const type of ['order_paid', 'order_updated', 'kitchen_ticket', 'order_cancelled']) assert.equal(KITCHEN_EVENTS.has(type), true);
 });
+
+test('continuous changes cannot postpone the first refresh indefinitely', async () => {
+  let clock = 0, serial = 0, calls = 0;
+  const timers = new Map();
+  const scheduler = createRefreshScheduler(async () => { calls++; }, {
+    delay: 350,
+    setTimer: (fn, delay) => { const id = ++serial; timers.set(id, { fn, at: clock + delay }); return id; },
+    clearTimer: id => timers.delete(id),
+  });
+  for (let i = 0; i < 20; i++) {
+    scheduler.schedule();
+    clock += 100;
+    for (const [id, timer] of [...timers]) if (timer.at <= clock) {
+      timers.delete(id); await timer.fn();
+    }
+  }
+  assert.ok(calls >= 4, `continuous 2s stream refreshed only ${calls} times`);
+  scheduler.dispose();
+  assert.equal(timers.size, 0);
+});

@@ -863,7 +863,7 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
     }
 
     # Oshpaz, Ofitsiant va Adminga
-    await manager.broadcast_to_roles(restaurant_id, ["chef", "waiter", "admin"], ws_payload)
+    await manager.broadcast_to_roles(restaurant_id, ["chef", "waiter", "admin", "cashier", "developer"], ws_payload)
 
     # Agar ofitsiant biriktirilgan bo'lsa, unga maxsus shaxsiy bildirishnoma
     if assigned_waiter:
@@ -1166,7 +1166,7 @@ async def waiter_create_order(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "order": order_dict,
     }
-    await manager.broadcast_to_roles(restaurant_id, ["waiter", "admin", "chef"], ws_payload)
+    await manager.broadcast_to_roles(restaurant_id, ["waiter", "admin", "chef", "cashier", "developer"], ws_payload)
 
     return order_resp
 
@@ -2241,7 +2241,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     if finalize:
         await manager.broadcast_to_roles(
             order.restaurant_id,
-            ["chef", "admin"],
+            ["chef", "admin", "cashier", "developer"],
             {
                 "type": "kitchen_ticket",
                 "order_id": order.id,
@@ -3500,7 +3500,7 @@ async def deliver_order(
         "note": payload.note if payload else None,
         "message": f"{order.order_number} stolga yetkazildi ({waiter_display})",
     }
-    await manager.broadcast_to_roles(order.restaurant_id, ["admin", "chef", "waiter"], delivered_event)
+    await manager.broadcast_to_roles(order.restaurant_id, ["admin", "chef", "waiter", "cashier", "developer"], delivered_event)
 
     # 3. Real-time WebSocket: Mijoz stoliga
     await manager.broadcast_to_table(
@@ -3625,14 +3625,9 @@ async def update_order_status(
             "message": f"{order.order_number} buyurtmasi tayyor. Mijozga yetkazing!",
         }
 
-        # Agar tayinlangan ofitsiant bo'lsa, unga bevosita (commit'dan keyin)
-        if order.waiter_id:
-            status_broadcast_tasks.append(
-                lambda: manager.send_to_user(order.restaurant_id, order.waiter_id, ready_msg)
-            )
-        # Barcha ofitsiantlar va adminlarga (commit'dan keyin)
+        # One event per staff connection, including the assigned waiter.
         status_broadcast_tasks.append(
-            lambda: manager.broadcast_to_roles(order.restaurant_id, ["waiter", "admin"], ready_msg)
+            lambda: manager.broadcast_to_roles(order.restaurant_id, ["waiter", "admin", "cashier", "chef", "developer"], ready_msg)
         )
 
         # Mijoz stoliga (commit'dan keyin)
@@ -3827,9 +3822,7 @@ async def mark_item_prepared(
     await db.commit()
 
     if order_ready_now:
-        if order.waiter_id:
-            await manager.send_to_user(order.restaurant_id, order.waiter_id, ready_msg)
-        await manager.broadcast_to_roles(order.restaurant_id, ["waiter", "admin"], ready_msg)
+        await manager.broadcast_to_roles(order.restaurant_id, ["waiter", "admin", "cashier", "chef", "developer"], ready_msg)
 
         await manager.broadcast_to_table(
             order.restaurant_id,

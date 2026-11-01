@@ -14,8 +14,8 @@ export function createRefreshScheduler(load, { delay = 200, setTimer = setTimeou
   function schedule() {
     if (disposed) return;
     dirty = true;
-    if (running) return;
-    if (timer !== null) clearTimer(timer);
+    // Keep the first deadline: continuous traffic must not starve refreshes.
+    if (running || timer !== null) return;
     timer = setTimer(run, delay);
   }
   return { schedule, dispose() { disposed = true; if (timer !== null) clearTimer(timer); },
