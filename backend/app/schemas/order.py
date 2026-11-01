@@ -218,6 +218,7 @@ class OrderResponse(BaseModel):
 class OrderSummary(BaseModel):
     """Ro'yxat uchun qisqartirilgan buyurtma (Zal, Olib ketish va Dostavka moslashgan)"""
     id: int
+    version: int = 1
     order_number: str
     order_type: str = "dine_in"
     customer_name: Optional[str] = None

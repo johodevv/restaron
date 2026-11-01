@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
+import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useWebSocket } from '../../context/WebSocketContext';
@@ -193,23 +194,28 @@ export const AdminDashboard = () => {
   const refreshTimerRef = useRef(null);
 
   // Faqat o'zgargan qismlarni (stollar, buyurtmalar, statistika) yengil va debounced yangilash
-  const refreshOrdersAndTables = useCallback(() => {
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = setTimeout(async () => {
+  useEffect(() => {
+    const refresh = createRefreshScheduler(async () => {
       try {
-        const [tablesData, ordersData, statsData] = await Promise.all([
+        const [tablesData, ordersData, statsData, callsData] = await Promise.all([
           api.get(`/tables/?restaurant_id=${restaurantId}`).catch(() => null),
           api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300`).catch(() => null),
           (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
+          api.get(`/orders/calls?restaurant_id=${restaurantId}`).catch(() => null),
         ]);
+        if (refresh.disposed) return;
         if (tablesData) setTables(tablesData);
         if (ordersData) setRecentOrders(ordersData);
         if (statsData) setStats(statsData);
+        if (callsData) setWaiterCalls(callsData);
       } catch (err) {
         console.error('Lightweight refresh error:', err);
       }
-    }, 350);
-  }, [restaurantId]);
+    }, { delay: 350 });
+    refreshTimerRef.current = refresh;
+    return () => refresh.dispose();
+  }, [restaurantId, user?.role]);
+  const refreshOrdersAndTables = useCallback(() => refreshTimerRef.current?.schedule(), []);
 
   useEffect(() => {
     loadAll();
@@ -217,6 +223,9 @@ export const AdminDashboard = () => {
     const unsubscribe = addEventListener('*', (event) => {
       if (event.type === 'call_waiter' || event.type === 'call_completed') {
         api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((d) => setWaiterCalls(d || [])).catch(() => {});
+      } else if (event.type === 'stop_list_updated') {
+        setCategories(groups => groups.map(group => ({ ...group, items: (group.items || []).map(item =>
+          item.id === event.item_id ? { ...item, is_stop_list: event.is_stop_list, is_available: event.is_available } : item) })));
       } else if (event.type === 'table_status_updated') {
         const nextStatus = event.new_status || event.status;
         setTables((prev) =>
@@ -233,6 +242,10 @@ export const AdminDashboard = () => {
         refreshOrdersAndTables();
       } else if (
         event.type === 'new_order' ||
+        event.type === 'order_updated' ||
+        event.type === 'order_paid' ||
+        event.type === 'order_cancelled' ||
+        event.type === 'kitchen_ticket' ||
         event.type === 'table_cleared' ||
         event.type === 'table_guest_arrived' ||
         event.type === 'table_unlocked' ||
@@ -246,10 +259,16 @@ export const AdminDashboard = () => {
     });
 
     return () => {
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
       unsubscribe();
     };
   }, [restaurantId, addEventListener, refreshOrdersAndTables]);
+
+  useEffect(() => {
+    const resume = () => { if (document.visibilityState === 'visible') refreshOrdersAndTables(); };
+    window.addEventListener('restaron:ws-open', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => { window.removeEventListener('restaron:ws-open', resume); document.removeEventListener('visibilitychange', resume); };
+  }, [refreshOrdersAndTables]);
 
   // Handle Table Unlock (Tasdiqlash)
   const handleUnlockTable = async (tableId) => {
@@ -357,14 +376,6 @@ export const AdminDashboard = () => {
           print_document: event.print_document || null,
           time: new Date().toLocaleTimeString(),
         });
-        loadAll();
-      } else if (
-        event.type === 'new_order' ||
-        event.type === 'order_updated' ||
-        event.type === 'table_status_updated' ||
-        event.type === 'call_waiter'
-      ) {
-        loadAll();
       }
     });
     return () => unsub();

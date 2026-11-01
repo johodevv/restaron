@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, Check, ChefHat } from 'lucide-react';
 import api from '../../utils/api';
 import { useWebSocket } from '../../context/WebSocketContext';
+import { createRefreshScheduler, KITCHEN_EVENTS } from '../../utils/refreshScheduler';
 
 const stations = [['all', 'Barchasi'], ['hot_kitchen', '1-oshxona'], ['cold_kitchen', '2-oshxona'], ['bar', 'Ichimliklar']];
 
@@ -17,11 +18,13 @@ export default function KitchenDashboard() {
     catch (err) { setError(err.message); }
   }, []);
   useEffect(() => {
-    load();
-    const timer = setInterval(() => { setNow(Date.now()); if (document.visibilityState === 'visible') load(); }, 5000);
-    let refreshTimer;
-    const unsubscribe = addEventListener?.('*', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(load, 200); });
-    return () => { clearInterval(timer); clearTimeout(refreshTimer); unsubscribe?.(); };
+    const refresh = createRefreshScheduler(load);
+    refresh.schedule();
+    const timer = setInterval(() => { setNow(Date.now()); if (document.visibilityState === 'visible') refresh.schedule(); }, 5000);
+    const unsubscribe = addEventListener?.('*', event => {
+      if (KITCHEN_EVENTS.has(event.type) && document.visibilityState === 'visible') refresh.schedule();
+    });
+    return () => { clearInterval(timer); refresh.dispose(); unsubscribe?.(); };
   }, [load, addEventListener]);
   const prepare = async (order, item) => {
     if (busy) return;

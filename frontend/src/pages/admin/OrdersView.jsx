@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import api from '../../utils/api';
+import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { useWebSocket } from '../../context/WebSocketContext';
 import CheckoutModal from '../../components/CheckoutModal';
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
@@ -93,7 +94,12 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'preparing' | 'ready' | 'served' | 'paid'
+  const [statusFilter, setStatusFilter] = useState('active');
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const fetchVersion = useRef(0);
+  const [fetchError, setFetchError] = useState('');
+  useEffect(() => { setPage(0); }, [restaurantId, activeType]);
 
   // Action / Modal states
   const [selectedOrderForCheckout, setSelectedOrderForCheckout] = useState(null);
@@ -117,17 +123,26 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
   const isDelivery = activeType === 'delivery';
 
   // Fetch orders from backend
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
+    const version = ++fetchVersion.current;
     setLoading(true);
     try {
-      const data = await api.get(`/orders/?restaurant_id=${restaurantId}&order_type=${activeType}&limit=100`);
-      setOrders(data || []);
+      const params = new URLSearchParams({ restaurant_id: restaurantId, order_type: activeType,
+        limit: 51, offset: page * 50, search: searchQuery, include_items: true });
+      if (statusFilter === 'active') params.set('active_only', 'true');
+      else if (statusFilter !== 'all') params.set('status', statusFilter);
+      const data = await api.get(`/orders/?${params}`);
+      if (version !== fetchVersion.current) return;
+      setOrders((data || []).slice(0, 50));
+      setHasMore(data.length > 50);
+      setFetchError('');
     } catch (err) {
       console.error('Error fetching orders:', err);
+      if (version === fetchVersion.current) setFetchError(err.message);
     } finally {
-      setLoading(false);
+      if (version === fetchVersion.current) setLoading(false);
     }
-  };
+  }, [restaurantId, activeType, statusFilter, searchQuery, page]);
 
   // Fetch menu for creation modal
   const fetchMenu = async () => {
@@ -140,8 +155,9 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
   };
 
   useEffect(() => {
-    fetchOrders();
-  }, [restaurantId, activeType]);
+    const timer = setTimeout(fetchOrders, searchQuery ? 250 : 0);
+    return () => { clearTimeout(timer); fetchVersion.current += 1; };
+  }, [fetchOrders]);
 
   useEffect(() => {
     if (createModalOpen && categories.length === 0) {
@@ -151,6 +167,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
 
   // Real-time WebSocket updates
   useEffect(() => {
+    const refresh = createRefreshScheduler(fetchOrders);
     const unsubscribe = addEventListener('*', (event) => {
       if (
         event.type === 'new_order' ||
@@ -158,13 +175,17 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
         event.type === 'order_status' ||
         event.type === 'order_status_updated' ||
         event.type === 'bill_paid' ||
+        event.type === 'order_paid' ||
+        event.type === 'order_cancelled' ||
         event.type === 'order_ready'
       ) {
-        fetchOrders();
+        refresh.schedule();
       }
     });
-    return () => unsubscribe();
-  }, [activeType, restaurantId]);
+    const resume = () => refresh.schedule();
+    window.addEventListener('restaron:ws-open', resume);
+    return () => { refresh.dispose(); unsubscribe(); window.removeEventListener('restaron:ws-open', resume); };
+  }, [addEventListener, fetchOrders]);
 
   // Filtered orders
   const filteredOrders = useMemo(() => {
@@ -172,7 +193,9 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       // Status filter
       if (statusFilter !== 'all') {
         const orderStatus = (o.status || '').toLowerCase();
-        if (statusFilter === 'paid') {
+        if (statusFilter === 'active') {
+          if (o.is_paid || ['paid', 'cancelled'].includes(orderStatus)) return false;
+        } else if (statusFilter === 'paid') {
           if (!o.is_paid && orderStatus !== 'paid') return false;
         } else if (orderStatus !== statusFilter) {
           return false;
@@ -315,7 +338,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
                 {isDelivery ? '🛵 Yetkazib Berish Bo\'limi' : '🛍️ Olib Ketish (S собой)'}
               </span>
               <span className="text-xs text-theme-muted font-bold">
-                Jami: {stats.totalCount} ta buyurtma
+                Sahifada: {stats.totalCount} ta buyurtma
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white">
@@ -438,7 +461,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(0); }}
             placeholder={
               isDelivery
                 ? 'Mijoz ismi, telefon raqami, manzili yoki buyurtma #...'
@@ -451,6 +474,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
         {/* Status Filter Buttons */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {[
+            { key: 'active', label: 'Faol hisoblar' },
             { key: 'all', label: 'Barchasi' },
             { key: 'pending', label: 'Kutilmoqda' },
             { key: 'preparing', label: 'Tayyorlanmoqda' },
@@ -460,7 +484,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
           ].map((st) => (
             <button
               key={st.key}
-              onClick={() => setStatusFilter(st.key)}
+              onClick={() => { setStatusFilter(st.key); setPage(0); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
                 statusFilter === st.key
                   ? 'bg-theme-primary text-white shadow-md'
@@ -474,6 +498,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       </div>
 
       {/* ─── Orders Grid ────────────────────────────────────────────────────── */}
+      {fetchError && <p role="alert" className="p-4 rounded-xl bg-rose-950 text-rose-200">{fetchError}</p>}
       {loading ? (
         <div className="p-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
           <RefreshCw className="w-8 h-8 animate-spin text-theme-primary" />
@@ -510,6 +535,11 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       )}
 
       {/* ─── Create New Order Modal ─────────────────────────────────────────── */}
+      <div className="flex justify-center items-center gap-4">
+        <button disabled={loading || page === 0} onClick={() => setPage(p => p - 1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 disabled:opacity-40">Oldingi</button>
+        <span>{page + 1}-sahifa</span>
+        <button disabled={loading || !hasMore} onClick={() => setPage(p => p + 1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 disabled:opacity-40">Keyingi</button>
+      </div>
       {createModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">

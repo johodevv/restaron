@@ -62,3 +62,17 @@ the status. Retry keys preserve one order and one initial ticket.
 Validation: 44 financial/date/concurrency/audit tests passed, then all three new
 financial/confirmation scenarios were rerun after adding atomic create-and-print.
 Production frontend compilation passed after the final changes.
+
+## Stage 5 — live updates and order discovery
+
+Admin business events use one coalesced refresh (tables, active orders, dashboard
+and calls), eliminating the second nine-request reload. In-flight changes cause
+one follow-up refresh. Payment events and reconnects refresh affected lists.
+Kitchen refreshes ignore unrelated calls and printer-status events. Takeaway and
+delivery default to active accounts, with server-side literal search and 50-row
+pages; late responses cannot replace a newer filter/page request. List summaries
+also carry the order version.
+
+Validation: search/pagination and permission tests passed (5 tests), the final
+pagination regression was rerun successfully after summary version changes,
+58 frontend tests passed, and final production compilation passed.

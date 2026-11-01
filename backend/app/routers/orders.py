@@ -3125,6 +3125,7 @@ async def list_orders(
     order_type: Optional[str] = None,
     active_only: bool = Query(False),
     ready_for_delivery: bool = Query(False),
+    search: Optional[str] = Query(None, max_length=100),
     limit: int = Query(default=100, ge=1, le=300, description="Qaytariladigan buyurtmalar soni"),
     offset: int = Query(default=0, ge=0, description="O'tkazib yuboriladigan buyurtmalar soni"),
     include_items: bool = Query(default=False, description="Tarkibidagi taomlar ro'yxatini ham yuklash"),
@@ -3161,6 +3162,10 @@ async def list_orders(
         query = query.where(Order.table_id == table_id)
     if order_type:
         query = query.where(Order.order_type == order_type)
+    if search and search.strip():
+        term = '%' + search.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        query = query.where(or_(*(field.ilike(term, escape='\\') for field in
+            (Order.order_number, Order.customer_name, Order.customer_phone, Order.delivery_address))))
 
     # Ofitsiant faqat o'ziga tayinlangan yoki tayinlanmagan buyurtmalarni ko'rishi mumkin
     if current_user.role == UserRole.WAITER:
@@ -3168,7 +3173,7 @@ async def list_orders(
             (Order.waiter_id == current_user.id) | (Order.waiter_id == None)
         )
 
-    query = query.order_by(Order.created_at.desc()).offset(offset).limit(limit)
+    query = query.order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
     orders = result.scalars().all()
 
@@ -3224,6 +3229,7 @@ async def list_orders(
         summaries.append(
             OrderSummary(
                 id=order.id,
+                version=order.version,
                 order_number=order.order_number,
                 order_type=order.order_type or "dine_in",
                 customer_name=order.customer_name,
