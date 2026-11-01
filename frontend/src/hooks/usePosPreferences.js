@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import api from '../utils/api';
 
 const defaults = { favorite_menu_ids: [], menu_quantities: true };
-export function usePosPreferences(userId, onError) {
+export function usePosPreferences(userId, onError, enabled = true) {
   const key = `restaron_pos_preferences:${userId}`;
   const [preferences, setPreferences] = useState(defaults);
   const [ready, setReady] = useState(false);
@@ -13,6 +13,7 @@ export function usePosPreferences(userId, onError) {
   useEffect(() => {
     let active = true;
     setReady(false);
+    if (!enabled) { setPreferences(defaults); return; }
     try { setPreferences(JSON.parse(localStorage.getItem(key)) || defaults); }
     catch { setPreferences(defaults); }
     api.get('/users/me/pos-preferences').then(value => {
@@ -21,7 +22,7 @@ export function usePosPreferences(userId, onError) {
       localStorage.setItem(key, JSON.stringify(value));
     }).catch(() => { if (active) onError('Tez tanlov sozlamalari yuklanmadi. Sahifani yangilab qayta urining.', 'warning'); });
     return () => { active = false; };
-  }, [key]);
+  }, [key, enabled]);
   const save = async patch => {
     if (!ready || lock.current) return;
     lock.current = true; setSaving(true);

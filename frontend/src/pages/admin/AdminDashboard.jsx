@@ -73,6 +73,7 @@ export const AdminDashboard = () => {
   const { addEventListener, playChime } = useWebSocket();
   const [activePrintAlert, setActivePrintAlert] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
+  const [returnToTablesToken, setReturnToTablesToken] = useState(0);
   useEffect(() => {
     panelRef.current?.closest('main')?.scrollTo({ top: 0 });
   }, [tab]);
@@ -663,7 +664,10 @@ export const AdminDashboard = () => {
     <div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full min-h-full flex flex-col gap-1 py-1' : 'w-full py-2 pb-24 space-y-4'}`}>
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
       {tab !== 'pos' && <PrinterStatusBanner />}
-      <AdminPrimaryNavigation tab={tab} onNavigate={setTab} role={user?.role} onRefresh={loadAll} />
+      <AdminPrimaryNavigation tab={tab} onNavigate={next => {
+        if (next === 'pos') setReturnToTablesToken(value => value + 1);
+        setTab(next);
+      }} role={user?.role} onRefresh={loadAll} />
 
       {/* Internet URL Status Banner — Faqat POS bo'lmagan sahifalarda chiqadi */}
       {tab !== 'pos' && tab !== 'tables' && lanInfo && (
@@ -911,7 +915,7 @@ export const AdminDashboard = () => {
       {tab === 'pos' && (
         <div className="admin-pos-workspace w-full shrink-0 overflow-hidden">
           <React.Suspense fallback={<div className="p-12 text-center text-theme-muted"><div className="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />POS yuklanmoqda...</div>}>
-            <POSView showModeSwitch={true} canCheckout={true} restaurantId={restaurantId} />
+            <POSView showModeSwitch={true} canCheckout={true} restaurantId={restaurantId} returnToTablesToken={returnToTablesToken} />
           </React.Suspense>
         </div>
       )}

@@ -58,7 +58,7 @@ import {
   Star
 } from 'lucide-react';
 
-export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false } = {}) => {
+export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false, returnToTablesToken = 0 } = {}) => {
   const { lang, getLocalizedName } = useLanguage();
   const label = text => posLabel(text, lang);
   const { user, isAdmin, isCashier, canCheckout: authCanCheckout } = useAuth();
@@ -83,7 +83,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     }
   }, [addNotification]);
   const { preferences: posPreferences, ready: preferencesReady, saving: preferencesSaving,
-    toggleFavorite, setMenuQuantities } = usePosPreferences(user?.id, showToast);
+    toggleFavorite, setMenuQuantities } = usePosPreferences(user?.id, showToast, user?.role === 'waiter');
+  const waiterMenuTools = user?.role === 'waiter';
 
   // Vakolatlarni qat'iy ajratish:
   // Ofitsiant (waiter) roli hech qachon rejim almashtira olmaydi va to'lov (checkout) qila olmaydi!
@@ -124,10 +125,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [tableScope, setTableScope] = useState('zone');
   const [openingTableId, setOpeningTableId] = useState(null);
   const openingTableLock = useRef(false);
-  const [showOccupiedTables, setShowOccupiedTables] = useState(false);
+  const [showOccupiedTables, setShowOccupiedTables] = useState(adminOrderNavigation);
   const [transferZone, setTransferZone] = useState('');
   const [showTableBrowser, setShowTableBrowser] = useState(false);
-  const [browsingTables, setBrowsingTables] = useState(!isPrivileged);
+  const [browsingTables, setBrowsingTables] = useState(true);
   const [browsingCounterOrders, setBrowsingCounterOrders] = useState(false);
   const [openingCounterOrderId, setOpeningCounterOrderId] = useState(null);
   const [customerDetailsOpen, setCustomerDetailsOpen] = useState(false);
@@ -401,6 +402,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setOrderType(next);
   };
 
+  useEffect(() => {
+    if (returnToTablesToken > 0) selectAdminOrderMode('table');
+  }, [returnToTablesToken]);
+
   const createCounterOrder = () => {
     if (!useAdminOrderModes || modeSwitchBusy || mutationQueueRef.current.pending) return;
     latestRequestIdRef.current += 1;
@@ -536,7 +541,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       const [tablesData, menuData, callsData, ordersData, readyData] = await Promise.all([
         api.get(`/tables/?restaurant_id=${restaurantId}`),
         api.get(`/menu/full/${restaurantId}`),
-        api.get(`/orders/calls?restaurant_id=${restaurantId}`),
+        user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`),
         api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`),
         api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`),
       ]);
@@ -553,10 +558,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
       setReadyOrders(readyData || []);
 
-      // Select first table if none selected
-      if (isPrivileged && tablesData && tablesData.length > 0) {
-        setSelectedTable(previous => previous || tablesData[0]);
-      }
       setLoadError(null);
     } catch (err) {
       console.error('Waiter load error:', err);
@@ -653,7 +654,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             api.get(`/tables/?restaurant_id=${restaurantId}`),
             api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`),
             api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`),
-            api.get(`/orders/calls?restaurant_id=${restaurantId}`),
+            user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`),
           ]);
           if (Array.isArray(freshTables)) {
             setTables(freshTables);
@@ -724,9 +725,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           showToast(label('Stol boshqa ofitsiantga biriktirildi.'), 'warning');
         }
       } else if (event.type === 'call_waiter') {
+        if (user?.role === 'cashier') return;
         if (soundEnabled && playChime) playChime('urgent');
         api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
       } else if (event.type === 'call_completed') {
+        if (user?.role === 'cashier') return;
         api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
       } else if (event.type === 'order_ready') {
         if (soundEnabled && playChime) playChime('success');
@@ -1183,7 +1186,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   // Filter items in right panel with reliable fallback
   const allItems = categories.flatMap((c) => c.items || []);
-  const favorites = (posPreferences.favorite_menu_ids || []).map(id => allItems.find(item => item.id === id)).filter(Boolean);
+  const favorites = waiterMenuTools ? (posPreferences.favorite_menu_ids || []).map(id => allItems.find(item => item.id === id)).filter(Boolean) : [];
   const menuCategories = favorites.length ? [{id:'favorites', name:label('Tez tanlov'), items:favorites}, ...categories] : categories;
   const categoryName = category => category.id === 'favorites' ? label('Tez tanlov') : getLocalizedName(category);
   const activeCategory = menuCategories.find((c) => c.id === selectedCatId) || categories[0];
@@ -1739,7 +1742,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               {/* Category buttons list */}
               <MenuCategories categories={menuCategories} selectedId={searchItemQuery.trim() ? null : activeCategory?.id}
                 open={menuCategoriesOpen} onOpenChange={setMenuCategoriesOpen}
-                menuQuantities={posPreferences.menu_quantities} onMenuQuantitiesChange={setMenuQuantities}
+                menuQuantities={posPreferences.menu_quantities} onMenuQuantitiesChange={waiterMenuTools ? setMenuQuantities : undefined}
                 preferencesDisabled={!preferencesReady || preferencesSaving}
                 getName={categoryName} label={label} onSelect={id => {
                   setSelectedCatId(id);
@@ -1770,12 +1773,12 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                     >
                       {/* Thumbnail: Kattaroq rasm */}
                       <div className="pos-product-image h-24 sm:h-32 xl:h-36 w-full rounded-2xl bg-slate-950 overflow-hidden relative mb-2.5 flex items-center justify-center border border-slate-800/80">
-                        <button type="button" aria-label={`${label('Tez tanlov')}: ${getLocalizedName(item)}`} aria-pressed={favorite}
+                        {waiterMenuTools && <button type="button" aria-label={`${label('Tez tanlov')}: ${getLocalizedName(item)}`} aria-pressed={favorite}
                           aria-disabled={!preferencesReady || preferencesSaving} disabled={!preferencesReady || preferencesSaving}
                           onClick={event => { event.stopPropagation(); toggleFavorite(item.id); }}
                           className="absolute top-1 right-1 z-10 min-w-[44px] min-h-[44px] rounded-xl bg-slate-950/90 border border-slate-500 flex items-center justify-center disabled:opacity-50">
                           <Star size={21} className={favorite ? 'fill-amber-400 text-amber-400' : 'text-white'} />
-                        </button>
+                        </button>}
                         {item.image_url ? (
                           <img
                             src={item.image_url}
@@ -1810,7 +1813,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                         <span className="px-2 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs sm:text-sm shadow-md font-mono break-words max-w-full">
                           {Math.round(item.price || 0).toLocaleString('uz-UZ')}{' '}{label("so'm")}</span>
                       </div>
-                      {posPreferences.menu_quantities && !item.is_weighted && <div className="mt-2" data-testid={`menu-quantity-${item.id}`}>
+                      {waiterMenuTools && posPreferences.menu_quantities && !item.is_weighted && <div className="mt-2" data-testid={`menu-quantity-${item.id}`}>
                         <div className="flex items-center justify-between gap-1 rounded-xl bg-black/20 border border-slate-600" onClick={event => event.stopPropagation()}>
                           <button type="button" aria-label={`${getLocalizedName(item)}: ${label('Kamaytirish')}`} disabled={!quantity.decrement || unavailable}
                             onClick={event => { event.stopPropagation(); const current = menuQuantity(activeOrderRef.current?.items,item.id); if (current.decrement) handleQtyChange(current.decrement,-1,true); }}
@@ -1832,7 +1835,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
             <button type="button" onClick={() => setMobileTab('cart')} className="lg:hidden shrink-0 min-h-[56px] px-4 py-2 bg-emerald-700 text-white flex items-center justify-between gap-3 font-bold border-t border-emerald-500">
               <span className="flex items-center gap-2 min-w-0"><ShoppingCart size={20} className="shrink-0" /><span className="min-w-0 text-left"><span className="block">{label(orderLoading ? 'Hisob yuklanmoqda...' : 'Buyurtmani ko‘rish')}</span>
-                {!orderLoading && <span className={`block text-xs font-medium ${freshCount ? 'text-amber-200' : 'text-emerald-100'}`}>{label('Jami')}: {itemCount} · {label('Yuborilmagan')}: {freshCount}</span>}
+                {waiterMenuTools && !orderLoading && <span className={`block text-xs font-medium ${freshCount ? 'text-amber-200' : 'text-emerald-100'}`}>{label('Jami')}: {itemCount} · {label('Yuborilmagan')}: {freshCount}</span>}
               </span></span>
               {!orderLoading && <span className="text-right font-mono">{(activeOrder?.total || 0).toLocaleString('uz-UZ')} <span className="text-xs">{label("so'm")}</span></span>}
             </button>
