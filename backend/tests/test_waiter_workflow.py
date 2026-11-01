@@ -156,6 +156,7 @@ async def test_identifier_coercion_cannot_bypass_ownership(env, second_waiter):
     result = await second_waiter('POST','/orders/waiter-create',{
         'table_id':f'{rid}.0','items':[{'menu_item_id':rid,'quantity':1}]})
     assert result.status_code == 409, result.text
+
     result = await second_waiter('POST',f'/orders/{order["id"]}.0/add-items',{
         'items':[{'menu_item_id':rid,'quantity':1}]})
     assert result.status_code == 409, result.text
@@ -166,3 +167,36 @@ async def test_identifier_coercion_cannot_bypass_ownership(env, second_waiter):
     result = await second_waiter('POST','/orders/waiter-create',{
         'table_id':True,'items':[{'menu_item_id':rid,'quantity':1}]})
     assert result.status_code == 409, result.text
+
+
+@pytest.mark.parametrize('creator', ['admin', 'cashier'])
+@pytest.mark.parametrize('claim_first', [True, False])
+async def test_waiter_continues_admin_account_without_duplicate_or_lost_items(env, second_waiter, creator, claim_first):
+    rid, req, _ = env
+    response = await req('POST','/orders/waiter-create',{
+        'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid,'quantity':2}]},role=creator)
+    assert response.status_code == 201, response.text
+    original = response.json()
+    listing = await req('GET',f'/tables/?restaurant_id={rid}',role='waiter')
+    table = next(row for row in listing.json() if row['id']==rid)
+    assert table['is_occupied'] and table['assigned_waiter_id'] is None
+    if claim_first:
+        claim = await req('POST',f'/tables/{rid}/claim',role='waiter')
+        assert claim.status_code == 200, claim.text
+        assert claim.json()['assigned_waiter_id'] == rid+1
+    # Admin's original portions must be preserved; the waiter adds to that account.
+    added = await req('POST','/orders/waiter-create',{
+        'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid+3,'quantity':1}]},role='waiter')
+    assert added.status_code == 201, added.text
+    current = added.json()
+    assert current['id'] == original['id']
+    assert current['waiter_id'] == rid+1
+    assert current['subtotal'] == original['subtotal'] + 5000
+    quantities = {item['menu_item_id']:item['quantity'] for item in current['items']}
+    assert quantities == {rid:2,rid+3:1}
+    async with AsyncSessionLocal() as db:
+        from sqlalchemy import func
+        assert await db.scalar(select(func.count(Order.id)).where(Order.table_id==rid)) == 1
+    assert (await second_waiter('POST',f'/tables/{rid}/claim')).status_code == 409
+    # Admin retains access after a waiter takes responsibility for the table.
+    assert (await req('GET',f'/orders/{original["id"]}',role=creator)).status_code == 200
