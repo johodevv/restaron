@@ -25,3 +25,14 @@ passed without starting printer workers; table contents remained unchanged.
 The snapshot includes 52 outstanding printer jobs, which still require physical
 operator reconciliation. Private snapshot paths are recorded only under
 `backups/audit_stage1/latest.json`.
+
+## Stage 2 — upload boundaries
+
+Image reads stop at 5 MiB plus one byte; compression runs outside the event loop.
+Misleading filename extensions cannot create HTML uploads. Cleanup accepts only
+application UUID image paths inside the upload root. Replacing an image retains
+its previous file for shared/history references and database rollback safety.
+
+Validation: 18 upload, customer-security and hygiene tests passed. The first run
+exposed an incorrect test import (router instead of module); the import was fixed
+and the complete selected suite rerun successfully.

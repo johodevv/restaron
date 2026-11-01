@@ -3,6 +3,8 @@ Menyu API — Kategoriyalar va Taomlar
 """
 import os
 import uuid
+import asyncio
+from pathlib import Path
 import aiofiles
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -88,7 +90,8 @@ def check_image_upload(upload_file: UploadFile) -> str:
     ctype = (upload_file.content_type or "").lower().split(";")[0].strip()
 
     if ctype in ALLOWED_IMAGE_TYPES:
-        return ext or (ctype.split("/")[-1] if "/" in ctype else "jpg")
+        inferred = ctype.split('/')[-1]
+        return ext if ext in ALLOWED_IMAGE_EXTS else ('jpg' if inferred in ('jpeg', 'pjpeg') else inferred)
     if ext in ALLOWED_IMAGE_EXTS:
         return ext
 
@@ -112,9 +115,10 @@ async def save_upload_file(upload_file: UploadFile, subfolder: str, ext: str = "
     upload_dir = os.path.join(settings.UPLOAD_DIR, subfolder)
     os.makedirs(upload_dir, exist_ok=True)
 
-    ext = ext or _image_ext(upload_file.filename) or "jpg"
+    ext = ext if ext in ALLOWED_IMAGE_EXTS else check_image_upload(upload_file)
 
-    content = await upload_file.read()
+    # Read at most the limit plus one byte, even for a spooled multipart file.
+    content = await upload_file.read(MAX_IMAGE_BYTES + 1)
     if not content:
         raise HTTPException(status_code=400, detail="Fayl bo'sh — qaytadan tanlang")
     if len(content) > MAX_IMAGE_BYTES:
@@ -131,7 +135,9 @@ async def save_upload_file(upload_file: UploadFile, subfolder: str, ext: str = "
         )
 
     # Siqish — qo'llab bo'lmasa (masalan HEIC) asl fayl saqlanadi.
-    content, ext = compress_image_bytes(content, ext)
+    content, ext = await asyncio.to_thread(compress_image_bytes, content, ext)
+    if ext not in ALLOWED_IMAGE_EXTS:
+        raise HTTPException(400, "Rasm kengaytmasi ruxsat etilmagan")
 
     file_name = f"{uuid.uuid4()}.{ext}"
     file_path = os.path.join(upload_dir, file_name)
@@ -146,15 +152,24 @@ def _remove_upload_file(url: Optional[str]) -> None:
     if not url:
         return
     try:
-        clean_url = url.lstrip("/")
-        if clean_url.startswith("uploads/"):
-            rel_path = clean_url.replace("uploads/", "", 1)
-        else:
-            rel_path = clean_url
-        file_path = os.path.join(settings.UPLOAD_DIR, rel_path)
-        if os.path.exists(file_path) and os.path.isfile(file_path):
-            os.remove(file_path)
-    except Exception:
+        # Only immutable UUID files created by this application may be removed.
+        if not url.startswith('/uploads/') or '\\' in url:
+            return
+        relative = Path(url[len('/uploads/'):])
+        if len(relative.parts) != 2 or relative.parts[0] not in ('menu_items', 'logos'):
+            return
+        if relative.suffix.lower().lstrip('.') not in ALLOWED_IMAGE_EXTS:
+            return
+        if str(uuid.UUID(relative.stem)) != relative.stem:
+            return
+        root = Path(settings.UPLOAD_DIR).resolve()
+        candidate = root / relative
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root) or candidate.is_symlink():
+            return
+        if candidate.is_file():
+            candidate.unlink()
+    except (ValueError, OSError):
         pass
 
 
@@ -314,13 +329,12 @@ async def upload_item_image(
     if not item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
 
-    old_image_url = item.image_url
     image_url = await save_upload_file(file, "menu_items", ext)
     item.image_url = image_url
     await db.flush()
     await db.refresh(item)
-    if old_image_url and old_image_url != image_url:
-        _remove_upload_file(old_image_url)
+    # Retain the previous immutable image for shared links/history and rollback.
+    # Reference-aware maintenance can remove unreferenced images later.
     return MenuItemResponse.model_validate(item)
 
 
