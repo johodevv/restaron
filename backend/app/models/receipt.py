@@ -5,7 +5,7 @@ Xprinter uchun barcha ma'lumotlar 3 yilgacha saqlanadi
 """
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func, JSON
+    Text, ForeignKey, func, JSON, Index
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -16,6 +16,7 @@ class ReceiptArchive(Base):
     3 yilgacha arxivda saqlanadigan cheklar snapshot'i
     """
     __tablename__ = "receipt_archives"
+    __table_args__ = (Index('ix_receipts_restaurant_created_id', 'restaurant_id', 'created_at', 'id'),)
 
     id = Column(Integer, primary_key=True, index=True)
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)

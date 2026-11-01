@@ -280,6 +280,8 @@ def _sync_schema_migrations(sync_conn):
 def _sync_database_indexes(sync_conn):
     """SQLite jadvallari uchun zarur indekslar va unikal qisman indeksni yaratish"""
     indexes = [
+        ('ix_receipts_restaurant_created_id', 'receipt_archives', ['restaurant_id', 'created_at', 'id'],
+         'CREATE INDEX IF NOT EXISTS ix_receipts_restaurant_created_id ON receipt_archives(restaurant_id, created_at, id)'),
         ("ix_orders_table_id", "orders", ["table_id"], "CREATE INDEX IF NOT EXISTS ix_orders_table_id ON orders(table_id)"),
         ("ix_orders_status", "orders", ["status"], "CREATE INDEX IF NOT EXISTS ix_orders_status ON orders(status)"),
         ("ix_orders_is_paid", "orders", ["is_paid"], "CREATE INDEX IF NOT EXISTS ix_orders_is_paid ON orders(is_paid)"),

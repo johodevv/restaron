@@ -49,6 +49,7 @@ def _check_ownership(session, flush_context, instances):
     from app.models import MenuItem, Category, Order, Table, OrderItem, Debt, Review
     from app.models.user import User
     models = _models()
+    pending_references = {}
     for obj in session.new.union(session.dirty):
         if isinstance(obj, models) and obj.restaurant_id != rid:
             raise HTTPException(403, 'Boshqa restoran maʼlumotini o‘zgartirish mumkin emas')
@@ -75,7 +76,15 @@ def _check_ownership(session, flush_context, instances):
                     User.id == obj.waiter_id, User.restaurant_id == rid)) is None:
                 raise HTTPException(403, 'Ofitsiant ushbu restoranga tegishli emas')
         for model, identity in references:
-            if session.scalar(select(model.id).where(model.id == identity)) is None:
+            pending_references.setdefault(model, set()).add(identity)
+    # Validate each distinct FK once per flush, in bounded batches. Tenant
+    # criteria still apply to every SELECT, including malicious foreign IDs.
+    for model, identities in pending_references.items():
+        identities = list(identities)
+        for start in range(0, len(identities), 400):
+            batch = identities[start:start+400]
+            permitted = set(session.scalars(select(model.id).where(model.id.in_(batch))).all())
+            if permitted != set(batch):
                 raise HTTPException(403, 'Maʼlumot ushbu restoranga tegishli emas')
 
 

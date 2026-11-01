@@ -1,4 +1,5 @@
 import time
+import asyncio
 import logging
 """
 Foydalanuvchilar API — Admin va Developer tomonidan boshqarish
@@ -99,7 +100,7 @@ async def create_user(
         username=payload.username,
         full_name=payload.full_name,
         phone=payload.phone,
-        hashed_password=get_password_hash(payload.password),
+        hashed_password=await asyncio.to_thread(get_password_hash, payload.password),
         role=payload.role,
         is_approved=True,
         restaurant_id=restaurant_id,
@@ -244,7 +245,7 @@ async def reset_user_password(
     check_user_access(current_user, user)
 
     # Parolni xeshlash
-    user.hashed_password = get_password_hash(payload.new_password)
+    user.hashed_password = await asyncio.to_thread(get_password_hash, payload.new_password)
 
     # Tokenlarni bekor qilish
     revoke_user_tokens(user.id)

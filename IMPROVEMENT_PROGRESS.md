@@ -76,3 +76,16 @@ also carry the order version.
 Validation: search/pagination and permission tests passed (5 tests), the final
 pagination regression was rerun successfully after summary version changes,
 58 frontend tests passed, and final production compilation passed.
+
+## Stage 6 — query and event-loop efficiency
+
+Ownership validation batches distinct foreign IDs rather than querying for every
+order line, with the same restaurant criteria and bounded parameter lists.
+Password hashing for staff creation/reset runs in a thread. Receipt archives
+have a restaurant/date/id index in both fresh schemas and startup migrations.
+The SQLite write gate and single-process safety guard remain in place.
+
+Validation: 41 query-efficiency, staff, permission and audit tests passed. A
+100-line order requires fewer than ten ownership-ID SELECTs; receipt-list EXPLAIN
+uses the composite index without a temporary sort. Hardware speed claims are
+deferred to the final workload measurements.
