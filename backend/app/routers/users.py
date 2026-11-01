@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import List, Optional
+from pydantic import BaseModel, Field
 
 from app.core.database import get_db
 from app.core.security import get_password_hash, require_role, get_current_user, revoke_user_tokens
@@ -18,6 +19,47 @@ from app.models.user import User, UserRole
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserPasswordReset
 
 router = APIRouter(prefix="/users", tags=["👤 Foydalanuvchilar"])
+
+
+class PosPreferencesUpdate(BaseModel):
+    favorite_menu_ids: Optional[List[int]] = Field(default=None, max_length=8)
+    menu_quantities: Optional[bool] = None
+
+
+def pos_preferences(user):
+    return {'favorite_menu_ids': user.pos_favorites or [],
+            'menu_quantities': user.pos_menu_quantities is not False}
+
+
+@router.get('/me/pos-preferences')
+async def read_pos_preferences(db=Depends(get_db), user=Depends(require_role('waiter', 'admin', 'cashier', 'developer'))):
+    from app.models.menu import MenuItem, Category
+    result = pos_preferences(user)
+    query = select(MenuItem.id).join(Category).where(MenuItem.id.in_(result['favorite_menu_ids']), MenuItem.is_deleted == False)
+    if user.role != UserRole.DEVELOPER:
+        query = query.where(Category.restaurant_id == user.restaurant_id)
+    valid = set((await db.scalars(query)).all())
+    result['favorite_menu_ids'] = [identity for identity in result['favorite_menu_ids'] if identity in valid]
+    return result
+
+
+@router.put('/me/pos-preferences')
+async def save_pos_preferences(payload: PosPreferencesUpdate, db=Depends(get_db),
+        user=Depends(require_role('waiter', 'admin', 'cashier', 'developer'))):
+    if payload.favorite_menu_ids is not None:
+        from app.models.menu import MenuItem, Category
+        ids = list(dict.fromkeys(payload.favorite_menu_ids))
+        query = select(MenuItem.id).join(Category).where(MenuItem.id.in_(ids), MenuItem.is_deleted == False)
+        if user.role != UserRole.DEVELOPER:
+            query = query.where(Category.restaurant_id == user.restaurant_id)
+        allowed = set((await db.scalars(query)).all())
+        if allowed != set(ids):
+            raise HTTPException(422, 'Tez tanlov uchun o‘z restoraningizdagi mavjud taomni tanlang')
+        user.pos_favorites = ids
+    if payload.menu_quantities is not None:
+        user.pos_menu_quantities = payload.menu_quantities
+    await db.commit()
+    return pos_preferences(user)
 
 
 async def notify_session_revoked(user):

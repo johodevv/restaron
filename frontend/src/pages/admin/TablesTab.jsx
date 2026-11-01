@@ -56,6 +56,10 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
   const [zone, setZone] = useState('');
   const [status, setStatus] = useState('');
   const [selectedId, setSelectedId] = useState(null);
+  const [assignmentWaiters, setAssignmentWaiters] = useState([]);
+  const [assignmentValue, setAssignmentValue] = useState('');
+  const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentLoading, setAssignmentLoading] = useState(false);
   const [modal, setModal] = useState(null);
   const [qrTable, setQrTable] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -89,6 +93,16 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
   const chooseZone = value => { setZone(value); setQuery(''); setStatus(''); resultsRef.current?.scrollIntoView({ block: 'nearest' }); };
   const zoneTitle = directory.zoneOptions.find(option => option.value === zone)?.label || 'Barcha zonalar';
   const selected = tables.find(table => table.id === selectedId);
+  useEffect(() => { setAssignmentValue(String(selected?.assigned_waiter_id ?? '')); }, [selectedId, selected?.assigned_waiter_id]);
+  useEffect(() => {
+    if (selectedId == null) return;
+    let active = true;
+    setAssignmentError(''); setAssignmentLoading(true);
+    api.get(`/tables/waiters?restaurant_id=${restaurantId}`).then(values => { if (active) setAssignmentWaiters(values); })
+      .catch(error => { if (active) setAssignmentError(error.message); })
+      .finally(() => { if (active) setAssignmentLoading(false); });
+    return () => { active = false; };
+  }, [selectedId, restaurantId]);
   const accountKnown = selectedId !== null && account.tableId === selectedId && !account.loading && !account.error;
   const hasActiveOrders = account.bill?.has_active_orders === true;
   const hasOpen = !accountKnown || hasActiveOrders;
@@ -211,6 +225,17 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
     </div>
 
     {selected && <Dialog title={`Stol #${selected.number}`} onClose={() => { if (!busy) setSelectedId(null); }}>
+      <div className="rounded-xl border border-slate-600 p-3 mb-4 space-y-2">
+        <label htmlFor="table-assigned-waiter" className="block text-sm font-semibold text-slate-100">Mas’ul ofitsiant</label>
+        <select id="table-assigned-waiter" className={field} value={assignmentValue} disabled={busy || assignmentLoading || !!assignmentError} onChange={event => setAssignmentValue(event.target.value)}>
+          <option value="">Biriktirilmagan</option>
+          {assignmentWaiters.map(waiter => <option key={waiter.id} value={waiter.id}>{waiter.full_name}</option>)}
+        </select>
+        {selected.assigned_waiter_name && <p className="text-xs text-slate-300">Hozir: {selected.assigned_waiter_name}</p>}
+        {assignmentError && <p role="alert" className="text-sm text-rose-300">{assignmentError}</p>}
+        <button type="button" className={`${button} w-full`} disabled={busy || assignmentLoading || !!assignmentError}
+          onClick={() => run(() => api.post(`/tables/${selected.id}/assignment`, {waiter_id:assignmentValue ? Number(assignmentValue) : null}), 'Mas’ul ofitsiant yangilandi.')}>Ofitsiantni saqlash</button>
+      </div>
       <div className="flex items-center justify-between gap-2 mb-4"><span className="text-sm text-slate-400">{tableZone(selected) || 'Zonasiz'} · {selected.capacity} kishi</span><span className={`rounded-lg border px-2 py-1 text-xs ${statusInfo(selected).badge} ${statusInfo(selected).color}`}>{statusInfo(selected).label}</span></div>
       {notice && <p role={notice.error ? 'alert' : 'status'} className={`text-sm mb-4 ${notice.error ? 'text-rose-300' : 'text-emerald-300'}`}>{notice.text}</p>}
       {account.loading || account.tableId !== selectedId ? <p role="status" className="text-sm text-slate-400 mb-4">Hisob yuklanmoqda…</p> : account.error ? <div role="alert" className="text-sm text-rose-300 mb-4"><p>Hisobni yuklab bo‘lmadi: {account.error}</p><button className={`${button} mt-2`} onClick={() => setAccountRevision(value => value + 1)}><RefreshCw size={16}/>Qayta urinish</button></div> : <InlineTableBill bill={account.bill} onEditFee={editFee} busy={busy} feeEditor={feeEditing ? <form onSubmit={saveFee} className="rounded-xl border border-slate-500 bg-white/5 p-3 space-y-3">

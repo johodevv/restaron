@@ -182,6 +182,9 @@ def _sync_schema_migrations(sync_conn):
             ("closed_at", "TIMESTAMP"),
         ],
         "tables": [
+            ("assigned_waiter_id", "INTEGER REFERENCES users(id)"),
+            ("assigned_order_id", "INTEGER"),
+            ("assignment_expires_at", "TIMESTAMP"),
             ("reserved_by_name", "VARCHAR(100)"),
             ("reserved_by_phone", "VARCHAR(50)"),
             ("reserved_time", "VARCHAR(50)"),
@@ -210,6 +213,8 @@ def _sync_schema_migrations(sync_conn):
             ("unit", "VARCHAR(10) DEFAULT 'dona'"),
         ],
         "users": [
+            ("pos_favorites", "JSON"),
+            ("pos_menu_quantities", "BOOLEAN NOT NULL DEFAULT TRUE"),
             ("tokens_valid_after", "FLOAT NOT NULL DEFAULT 0"),
             ("commission_percent", "FLOAT DEFAULT 0.0"),
             ("is_approved", "BOOLEAN DEFAULT 0"),

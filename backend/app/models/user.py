@@ -7,7 +7,7 @@ import enum
 from datetime import datetime
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Enum as SAEnum, ForeignKey, func
+    Enum as SAEnum, ForeignKey, func, JSON
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -24,6 +24,8 @@ class UserRole(str, enum.Enum):
 class User(Base):
     __tablename__ = "users"
     tokens_valid_after = Column(Float, nullable=False, default=0)
+    pos_favorites = Column(JSON, nullable=True)
+    pos_menu_quantities = Column(Boolean, nullable=False, default=True)
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, nullable=False, index=True)

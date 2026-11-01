@@ -2,6 +2,14 @@ import { latinToCyrillic } from '../context/LanguageContext';
 
 const labels = [
   ['Kategoriyalar', 'Категории', 'Categories'], ['Kategoriya tanlash', 'Выбрать категорию', 'Choose category'],
+  ['Tez tanlov', 'Быстрый выбор', 'Quick picks'], ['Mening stollarim', 'Мои столы', 'My tables'],
+  ['Bo‘sh stollar', 'Свободные столы', 'Free tables'], ['Barcha stollar', 'Все столы', 'All tables'],
+  ['Stol filtri', 'Фильтр столов', 'Table filter'], ['Stol ochilmoqda...', 'Стол открывается...', 'Opening table...'],
+  ['Stol boshqa ofitsiantga biriktirildi.', 'Стол передан другому официанту.', 'The table was assigned to another waiter.'],
+  ['Menyuda + / − tugmalari', 'Кнопки + / − в меню', '+ / − buttons on the menu'],
+  ['Tez tanlov uchun taomdagi yulduzni bosing. Ko‘pi bilan 8 ta.', 'Нажмите звезду на блюде для быстрого выбора. Не более 8 блюд.', 'Tap a dish star for quick picks. Up to 8 dishes.'],
+  ['Qo‘shish', 'Добавить', 'Add'], ['Kamaytirish', 'Уменьшить', 'Decrease'],
+  ['Yuborilgan', 'Отправлено', 'Sent'], ['Yangi', 'Новые', 'New'], ['Jami', 'Всего', 'Total'], ['Yuborilmagan', 'Не отправлено', 'Unsent'],
   ['Stol tanlang', 'Выберите стол', 'Choose a table'], ['Avval zona, keyin stolni tanlang', 'Выберите зону, затем стол', 'Choose an area, then a table'],
   ['Zonalar', 'Зоны', 'Areas'], ['Stol raqami yoki nomi', 'Номер или название стола', 'Table number or name'],
   ['Band stollar', 'Занятые столы', 'Occupied tables'], ['Band stol yo‘q', 'Занятых столов нет', 'No occupied tables'], ['Zonasiz', 'Без зоны', 'No area'],

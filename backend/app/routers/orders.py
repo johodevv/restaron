@@ -724,7 +724,9 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db),
             return resp
 
     # Avtomatik ofitsiant tayinlash
-    assigned_waiter = await auto_assign_waiter(db, restaurant_id)
+    from app.core.table_assignment import open_accounts, owner_id
+    assigned_id = owner_id(table, (await open_accounts(db, [table.id]))[table.id]) if table else None
+    assigned_waiter = await db.get(User, assigned_id) if assigned_id else await auto_assign_waiter(db, restaurant_id)
 
     # Buyurtma raqami: avval TMP berib flush qilamiz, so'ng DB ID orqali noyob raqam (1.5.4)
     tmp_order_number = f"#TMP-{uuid.uuid4().hex[:6]}"
@@ -744,6 +746,10 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db),
     db.add(order)
     await db.flush()
 
+    if table and assigned_waiter:
+        table.assigned_waiter_id = assigned_waiter.id
+        table.assigned_order_id = order.id
+        table.assignment_expires_at = None
     order_number = f"#R{restaurant_id}-{order.id:04d}"
     order.order_number = order_number
 
@@ -993,12 +999,16 @@ async def waiter_create_order(
 
     # Delivery/takeaway da table_id=None
     resolved_table_id = table_id if table else None
+    assigned_waiter_id = current_user.id
+    if table and current_user.role != UserRole.WAITER:
+        from app.core.table_assignment import open_accounts, owner_id
+        assigned_waiter_id = owner_id(table, (await open_accounts(db, [table.id]))[table.id]) or current_user.id
 
     order = Order(
         order_number=tmp_order_number,
         restaurant_id=restaurant_id,
         table_id=resolved_table_id,
-        waiter_id=current_user.id,
+        waiter_id=assigned_waiter_id,
         order_type=norm_order_type,
         hall_name=hall_name,
         customer_name=payload.customer_name,
@@ -1053,6 +1063,11 @@ async def waiter_create_order(
                     return existing_resp
         raise
 
+    if table:
+        table.assigned_waiter_id = (assigned_waiter_id if current_user.role == UserRole.WAITER
+                                    or assigned_waiter_id != current_user.id else None)
+        table.assigned_order_id = order.id
+        table.assignment_expires_at = None
     order_number = f"#R{restaurant_id}-{order.id:04d}"
     order.order_number = order_number
 
@@ -1424,6 +1439,8 @@ async def update_item_delta(
         raise HTTPException(status_code=404, detail="Taom topilmadi")
 
     new_quantity = order_item.quantity + payload.delta
+    if payload.unsent_only and new_quantity < kitchen_sent_quantity(order_item):
+        raise HTTPException(409, 'Bu porsiya oshxonaga yuborilgan. Yuborilgan taomni buyurtma oynasidan bekor qiling')
     if payload.delta > 0 and (not order_item.menu_item or
             order_item.menu_item.is_deleted or not order_item.menu_item.is_available or order_item.menu_item.is_stop_list):
         raise HTTPException(400, "Bu taom hozir mavjud emas yoki stop-listda")

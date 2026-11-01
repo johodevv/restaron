@@ -56,6 +56,9 @@ class TableResponse(TableBase):
     is_occupied: bool = False
     active_order_id: Optional[int] = None
     open_orders_count: int = 0
+    assigned_waiter_id: Optional[int] = None
+    assigned_waiter_name: Optional[str] = None
+    assignment_expires_at: Optional[datetime] = None
     is_active: bool
     is_unlocked: bool = False
     current_pin: Optional[str] = None

@@ -60,6 +60,11 @@ class Table(Base):
     is_active = Column(Boolean, default=True)
 
     # Xavfsizlik va ofitsiant tasdiqlashi
+    assigned_waiter_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # This marker deliberately survives closing/moving an account. It lets us
+    # ignore an old assignment without rewriting receipts or relying on timers.
+    assigned_order_id = Column(Integer, nullable=True)
+    assignment_expires_at = Column(UTCDateTime(), nullable=True)
     current_pin = Column(String(10), nullable=True)          # 4 xonali tasdiqlash kodi
     is_unlocked = Column(Boolean, default=False)             # Ofitsiant tasdiqlaganligi
 

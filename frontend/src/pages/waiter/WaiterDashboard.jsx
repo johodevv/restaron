@@ -4,10 +4,12 @@ import { previewOrderTotals } from '../../utils/posTotals';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { usePanelHistory } from '../../hooks/usePanelHistory';
 import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
+import { usePosPreferences } from '../../hooks/usePosPreferences';
 import { posLabel } from '../../utils/posLabels';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
 import { latestOrder } from '../../utils/orderSync';
+import { menuQuantity, unsentQuantity } from '../../utils/menuQuantities';
 import { createPosMutationQueue } from '../../utils/posMutationQueue';
 import { canDeleteOrderItem, canDecreaseOrderItem, kitchenSentQuantity } from '../../utils/kitchenPermissions';
 import { convertWeightedInput, weightedUpdatePayload } from '../../utils/weightedItem';
@@ -52,7 +54,8 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
-  ShoppingCart
+  ShoppingCart,
+  Star
 } from 'lucide-react';
 
 export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false } = {}) => {
@@ -79,6 +82,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       });
     }
   }, [addNotification]);
+  const { preferences: posPreferences, ready: preferencesReady, saving: preferencesSaving,
+    toggleFavorite, setMenuQuantities } = usePosPreferences(user?.id, showToast);
 
   // Vakolatlarni qat'iy ajratish:
   // Ofitsiant (waiter) roli hech qachon rejim almashtira olmaydi va to'lov (checkout) qila olmaydi!
@@ -116,6 +121,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [selectedTable, setSelectedTable] = useState(null);
   // Stol zonasi (Zal / Terrassa / Ko'cha / VIP). '' — hammasi.
   const [selectedZone, setSelectedZone] = useState('');
+  const [tableScope, setTableScope] = useState('zone');
+  const [openingTableId, setOpeningTableId] = useState(null);
+  const openingTableLock = useRef(false);
   const [showOccupiedTables, setShowOccupiedTables] = useState(false);
   const [transferZone, setTransferZone] = useState('');
   const [showTableBrowser, setShowTableBrowser] = useState(false);
@@ -199,7 +207,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       }
       const item = base?.items?.find(line => line.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && line.menu_item_id === intent.menuId && !line.is_weighted));
       if (!item) throw new Error('Taom o‘zgargan. Bajarilmagan amallarni bekor qilib, hisobni yangilang.');
-      return api.patch(`/orders/${base.id}/items/${item.id}/delta`, { delta: intent.delta }, options);
+      return api.patch(`/orders/${base.id}/items/${item.id}/delta`, { delta: intent.delta, unsent_only: !!intent.unsentOnly }, options);
     },
     onChange: (scope, order, pending, error) => {
       if (!mountedRef.current) return;
@@ -457,7 +465,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setMenuCategoriesOpen(state.dialog === 'menu-categories');
     setWeightModalItem(state.dialog === 'weight' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
     setSizeModalItem(state.dialog === 'size' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
-  }, () => !weightSaveLock.current && !savingSize && !transferLoading && !sendingToKitchen);
+  }, () => !weightSaveLock.current && !savingSize && !transferLoading && !sendingToKitchen && !mutationQueueRef.current.pending);
 
   // Waiter KPI today
   const [waiterKpi, setWaiterKpi] = useState({ sales: 0, orders: 0, share: 0 });
@@ -678,6 +686,25 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     }
   }, [tables]);
 
+  useEffect(() => {
+    if (user?.role !== 'waiter' || browsingTables || orderType !== 'table' || !selectedTable?.id) return;
+    const tableId = selectedTable.id;
+    const renew = () => {
+      if (document.visibilityState !== 'visible' || activeOrderRef.current?.id) return;
+      api.post(`/tables/${tableId}/claim`, {}).catch(error => {
+        if (error.status === 409 && !mutationQueueRef.current.pending) {
+          setBrowsingTables(true); showToast(error.message, 'warning'); loadInitialData();
+        }
+      });
+    };
+    const timer = setInterval(renew, 45000);
+    return () => {
+      clearInterval(timer);
+      // The server retains ownership if a queued order was committed meanwhile.
+      api.post(`/tables/${tableId}/release-claim`, {}).catch(() => {});
+    };
+  }, [selectedTable?.id, browsingTables, orderType, user?.id]);
+
   // WebSocket real-time updates (Granular & Zero-overhead, avoids full-page network refetches)
   useEffect(() => {
     if (!addEventListener) return;
@@ -686,7 +713,17 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       if (['order_updated', 'new_order', 'order_paid', 'order_cancelled', 'table_status_updated'].includes(event.type)
           && mutationQueueRef.current?.has(selectionKeyRef.current)
           && (eventTableId === selectedTable?.id || event.order?.id === activeOrderRef.current?.id)) return;
-      if (event.type === 'call_waiter') {
+      if (event.type === 'table_assignment_changed') {
+        setTables(previous => previous.map(table => table.id === eventTableId ? {
+          ...table, assigned_waiter_id: event.assigned_waiter_id,
+          assigned_waiter_name: event.assigned_waiter_name, assignment_expires_at: null,
+        } : table));
+        if (user?.role === 'waiter' && selectedTable?.id === eventTableId && event.assigned_waiter_id !== user.id) {
+          setOrderReadError(label('Stol boshqa ofitsiantga biriktirildi.'));
+          if (!mutationQueueRef.current.pending) setBrowsingTables(true);
+          showToast(label('Stol boshqa ofitsiantga biriktirildi.'), 'warning');
+        }
+      } else if (event.type === 'call_waiter') {
         if (soundEnabled && playChime) playChime('urgent');
         api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
       } else if (event.type === 'call_completed') {
@@ -838,14 +875,15 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     queueIntent({ kind: 'add', menu: menuItem, quantity: 1, context });
   };
 
-  const handleQtyChange = (item, delta) => {
+  const handleQtyChange = (item, delta, unsentOnly = false) => {
     const current = activeOrderRef.current?.items?.find(line => line.id === item.id);
     if (!current || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
     if (delta < 0 && !canDecreaseOrderItem(user, current)) {
       showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin kamaytiradi.', 'warning'); return;
     }
     if (current.quantity + delta > 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
-    queueIntent({ kind: 'delta', itemId: current.id, menuId: current.menu_item_id, delta });
+    if (unsentOnly && current.quantity + delta < kitchenSentQuantity(current)) return;
+    queueIntent({ kind: 'delta', itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly });
   };
 
   // Delete item from order — Darhol ekrandan olib tashlaydi
@@ -1144,17 +1182,38 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   };
 
   // Filter items in right panel with reliable fallback
-  const activeCategory = categories.find((c) => c.id === selectedCatId) || categories[0];
   const allItems = categories.flatMap((c) => c.items || []);
+  const favorites = (posPreferences.favorite_menu_ids || []).map(id => allItems.find(item => item.id === id)).filter(Boolean);
+  const menuCategories = favorites.length ? [{id:'favorites', name:label('Tez tanlov'), items:favorites}, ...categories] : categories;
+  const categoryName = category => category.id === 'favorites' ? label('Tez tanlov') : getLocalizedName(category);
+  const activeCategory = menuCategories.find((c) => c.id === selectedCatId) || categories[0];
+  const itemCount = (activeOrder?.items || []).reduce((sum,item) => sum + Number(item.quantity || 0),0);
+  const freshCount = unsentQuantity(activeOrder?.items);
   const displayedItems = searchItemQuery.trim()
     ? allItems.filter(
       (i) =>
         (i.name && i.name.toLowerCase().includes(searchItemQuery.toLowerCase())) ||
         (i.name_cyrillic && i.name_cyrillic.toLowerCase().includes(searchItemQuery.toLowerCase()))
     )
-    : activeCategory?.items && activeCategory.items.length > 0
+    : activeCategory?.items
       ? activeCategory.items
       : allItems;
+
+  const openTable = async table => {
+    if (mutationQueueRef.current.pending || openingTableLock.current) return;
+    openingTableLock.current = true; setOpeningTableId(table.id);
+    try {
+      const fresh = user?.role === 'waiter' ? await api.post(`/tables/${table.id}/claim`, {}) : table;
+      setTables(previous => previous.map(value => value.id === table.id ? {...value,...fresh} : value));
+      latestRequestIdRef.current += 1;
+      selectionKeyRef.current = `table:${table.id}`;
+      setActiveOrder(null); setSelectedTable(fresh); setBrowsingTables(false);
+      setMobileTab('menu'); setSearchItemQuery('');
+      if (selectedTable?.id === table.id) fetchTableActiveOrder(fresh);
+    } catch (error) {
+      showToast(error.message || 'Stolni ochib bo‘lmadi', 'warning'); loadInitialData();
+    } finally { openingTableLock.current = false; setOpeningTableId(null); }
+  };
 
   return (
     <div className="dunyo-pos relative h-full min-h-0 overflow-hidden bg-slate-950 text-slate-100 flex flex-col font-sans select-none" data-menu-layout={compactMenu ? 'compact' : undefined} data-mobile-view={mobileTab} data-testid="pos-workspace">
@@ -1402,25 +1461,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       ) : useAdminOrderModes && browsingCounterOrders && orderType !== 'table' ? (
         <CounterOrderPicker orders={orders} type={orderType} label={label} loading={loading} openingOrderId={openingCounterOrderId} disabled={modeSwitchBusy} onCreate={createCounterOrder} onSelect={openCounterOrder} />
       ) : browsingTables && orderType === 'table' ? (
-        <WaiterTablePicker occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
-          headingActions={!isPrivileged && <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>} tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={table => {
-          if (useAdminOrderModes && mutationQueueRef.current.pending) return;
-          latestRequestIdRef.current += 1;
-          selectionKeyRef.current = `table:${table.id}`;
-          setActiveOrder(null);
-          setSelectedTable(table);
-          setBrowsingTables(false);
-          setMobileTab('menu');
-          setSearchItemQuery('');
-          // Reopening the same table must also refresh its bill.
-          if (selectedTable?.id === table.id) fetchTableActiveOrder(table);
-        }} />
+        <WaiterTablePicker occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
+          userId={user?.role === 'waiter' ? user.id : undefined} scope={tableScope}
+          onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
+          headingActions={!isPrivileged && <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>} tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={openTable} />
       ) : (
         /* ── POS EKRANI (stol zakazi) ──────────────────────────────── */
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <nav aria-label={label('Buyurtma ko‘rinishi')} className="pos-mobile-navigation lg:hidden shrink-0 flex items-center gap-2 px-2 py-1.5 border-b border-slate-700 bg-slate-950">
             {insideAdminOrder && <button type="button" aria-label={orderListBackLabel} title={orderListBackLabel} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(orderType)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 flex items-center justify-center disabled:opacity-50"><ArrowLeft size={20} /></button>}
-            {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} onClick={() => setBrowsingTables(true)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 flex items-center justify-center"><ArrowLeft size={20} /></button>}
+            {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={() => setBrowsingTables(true)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 flex items-center justify-center disabled:opacity-40"><ArrowLeft size={20} /></button>}
             <span className="flex-1 min-w-0 text-xs font-bold truncate">
               {orderType === 'table' ? [selectedTable?.room, selectedTable?.name || `${label('Stol #')}${selectedTable?.number || ''}`].filter(Boolean).join(' · ') : activeOrder?.order_number || label('+ Yangi zakaz')}
             </span>
@@ -1435,7 +1485,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             >
             <div data-testid="pos-order-toolbar" className="flex items-center gap-1 px-2 py-1.5 shrink-0 border-b border-slate-700 bg-slate-950">
               {insideAdminOrder && <button type="button" aria-label={orderListBackLabel} title={orderListBackLabel} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(orderType)} className="hidden lg:flex min-w-[44px] min-h-[44px] rounded-lg bg-slate-800 items-center justify-center disabled:opacity-50"><ArrowLeft size={20} /></button>}
-              {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} onClick={() => setBrowsingTables(true)} className="hidden lg:flex min-w-[44px] min-h-[44px] items-center justify-center rounded-lg bg-slate-800"><ArrowLeft size={20} /></button>}
+              {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={() => setBrowsingTables(true)} className="hidden lg:flex min-w-[44px] min-h-[44px] items-center justify-center rounded-lg bg-slate-800 disabled:opacity-40"><ArrowLeft size={20} /></button>}
               {!useAdminOrderModes && showModeSwitch && canCheckout && <select aria-label={label('Buyurtma turi')} value={orderType} onChange={event => {
                 const next = event.target.value;
                 if (next === orderType) return;
@@ -1687,9 +1737,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               )}
 
               {/* Category buttons list */}
-              <MenuCategories categories={categories} selectedId={searchItemQuery.trim() ? null : activeCategory?.id}
+              <MenuCategories categories={menuCategories} selectedId={searchItemQuery.trim() ? null : activeCategory?.id}
                 open={menuCategoriesOpen} onOpenChange={setMenuCategoriesOpen}
-                getName={getLocalizedName} label={label} onSelect={id => {
+                menuQuantities={posPreferences.menu_quantities} onMenuQuantitiesChange={setMenuQuantities}
+                preferencesDisabled={!preferencesReady || preferencesSaving}
+                getName={categoryName} label={label} onSelect={id => {
                   setSelectedCatId(id);
                   setSearchItemQuery('');
                 }} />
@@ -1699,6 +1751,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             <div className="flex-1 overflow-y-auto p-3 sm:p-4">
               <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-3.5">
                 {displayedItems.map((item) => {
+                  const quantity = menuQuantity(activeOrder?.items, item.id);
+                  const favorite = (posPreferences.favorite_menu_ids || []).includes(item.id);
                   const isStop = item.is_stop_list || item.is_available === false;
                   const unavailable = isStop || orderLoading || Boolean(orderReadError) || Boolean(mutationStatus.error) || sendingToKitchen;
                   return (
@@ -1709,13 +1763,19 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                       aria-label={getLocalizedName(item)}
                       aria-disabled={unavailable}
                       onClick={() => handleAddItem(item)}
-                      onKeyDown={event => { if (!unavailable && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleAddItem(item); } }}
+                      onKeyDown={event => { if (event.target === event.currentTarget && !unavailable && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleAddItem(item); } }}
                       className={`group relative rounded-3xl bg-slate-900 border-2 border-slate-800 p-3 flex flex-col justify-between hover:border-emerald-500 hover:bg-slate-850 transition-all shadow-lg cursor-pointer select-none active:scale-95 ${
-                        unavailable ? 'opacity-50 pointer-events-none' : ''
+                        unavailable ? 'opacity-50' : ''
                       }`}
                     >
                       {/* Thumbnail: Kattaroq rasm */}
                       <div className="pos-product-image h-24 sm:h-32 xl:h-36 w-full rounded-2xl bg-slate-950 overflow-hidden relative mb-2.5 flex items-center justify-center border border-slate-800/80">
+                        <button type="button" aria-label={`${label('Tez tanlov')}: ${getLocalizedName(item)}`} aria-pressed={favorite}
+                          aria-disabled={!preferencesReady || preferencesSaving} disabled={!preferencesReady || preferencesSaving}
+                          onClick={event => { event.stopPropagation(); toggleFavorite(item.id); }}
+                          className="absolute top-1 right-1 z-10 min-w-[44px] min-h-[44px] rounded-xl bg-slate-950/90 border border-slate-500 flex items-center justify-center disabled:opacity-50">
+                          <Star size={21} className={favorite ? 'fill-amber-400 text-amber-400' : 'text-white'} />
+                        </button>
                         {item.image_url ? (
                           <img
                             src={item.image_url}
@@ -1750,6 +1810,20 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                         <span className="px-2 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs sm:text-sm shadow-md font-mono break-words max-w-full">
                           {Math.round(item.price || 0).toLocaleString('uz-UZ')}{' '}{label("so'm")}</span>
                       </div>
+                      {posPreferences.menu_quantities && !item.is_weighted && <div className="mt-2" data-testid={`menu-quantity-${item.id}`}>
+                        <div className="flex items-center justify-between gap-1 rounded-xl bg-black/20 border border-slate-600" onClick={event => event.stopPropagation()}>
+                          <button type="button" aria-label={`${getLocalizedName(item)}: ${label('Kamaytirish')}`} disabled={!quantity.decrement || unavailable}
+                            onClick={event => { event.stopPropagation(); const current = menuQuantity(activeOrderRef.current?.items,item.id); if (current.decrement) handleQtyChange(current.decrement,-1,true); }}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl disabled:opacity-30"><Minus size={20}/></button>
+                          <span className="text-base font-bold tabular-nums" aria-live="polite">{quantity.total}</span>
+                          <button type="button" aria-label={`${getLocalizedName(item)}: ${label('Qo‘shish')}`} disabled={unavailable}
+                            onClick={event => { event.stopPropagation(); handleAddItem(item); }}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-emerald-700 disabled:opacity-30"><Plus size={20}/></button>
+                        </div>
+                        {quantity.total > 0 && <p className="mt-1 text-xs leading-5 text-slate-300">
+                          {label('Yuborilgan')}: {quantity.sent} · <span className="text-amber-200">{label('Yangi')}: {quantity.fresh}</span>
+                        </p>}
+                      </div>}
                     </div>
                   );
                 })}
@@ -1757,7 +1831,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             </div>
 
             <button type="button" onClick={() => setMobileTab('cart')} className="lg:hidden shrink-0 min-h-[56px] px-4 py-2 bg-emerald-700 text-white flex items-center justify-between gap-3 font-bold border-t border-emerald-500">
-              <span className="flex items-center gap-2"><ShoppingCart size={20} />{label(orderLoading ? 'Hisob yuklanmoqda...' : 'Buyurtmani ko‘rish')}</span>
+              <span className="flex items-center gap-2 min-w-0"><ShoppingCart size={20} className="shrink-0" /><span className="min-w-0 text-left"><span className="block">{label(orderLoading ? 'Hisob yuklanmoqda...' : 'Buyurtmani ko‘rish')}</span>
+                {!orderLoading && <span className={`block text-xs font-medium ${freshCount ? 'text-amber-200' : 'text-emerald-100'}`}>{label('Jami')}: {itemCount} · {label('Yuborilmagan')}: {freshCount}</span>}
+              </span></span>
               {!orderLoading && <span className="text-right font-mono">{(activeOrder?.total || 0).toLocaleString('uz-UZ')} <span className="text-xs">{label("so'm")}</span></span>}
             </button>
           </div>

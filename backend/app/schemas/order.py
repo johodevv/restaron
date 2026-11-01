@@ -98,6 +98,7 @@ class UpdateItemQtyRequest(BaseModel):
 class UpdateItemDeltaRequest(BaseModel):
     """Taom miqdorini nisbiy o'zgartirish (delta)"""
     delta: int = Field(..., ge=-50, le=50)
+    unsent_only: bool = False
 
     @field_validator("delta")
     @classmethod

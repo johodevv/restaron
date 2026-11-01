@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, LayoutGrid, X } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
-export default function MenuCategories({ categories, selectedId, onSelect, getName, label, open, onOpenChange }) {
+export default function MenuCategories({ categories, selectedId, onSelect, getName, label, open, onOpenChange, menuQuantities, onMenuQuantitiesChange, preferencesDisabled }) {
   const titleId = useId();
   const selected = categories.find(category => category.id === selectedId);
   const dialogRef = useDialogFocus(open, () => onOpenChange(false));
@@ -49,6 +49,11 @@ export default function MenuCategories({ categories, selectedId, onSelect, getNa
             </span>
           </button>)}
         </div>
+        {onMenuQuantitiesChange && <div className="pos-category-preferences">
+          <label><input type="checkbox" checked={menuQuantities} disabled={preferencesDisabled}
+            onChange={event => onMenuQuantitiesChange(event.target.checked)} />{label('Menyuda + / − tugmalari')}</label>
+          <p>{label('Tez tanlov uchun taomdagi yulduzni bosing. Ko‘pi bilan 8 ta.')}</p>
+        </div>}
       </section>
     </div>, document.body)}
   </>;

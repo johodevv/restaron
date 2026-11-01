@@ -198,7 +198,7 @@ async def create_table(
     db.add(table)
     await db.flush()
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -428,15 +428,21 @@ async def table_responses_with_accounts(db, tables):
     ids = [table.id for table in tables]
     if not ids:
         return []
-    rows = (await db.execute(select(Order.table_id, func.count(Order.id), func.min(Order.id)).where(
-        Order.table_id.in_(ids), Order.is_paid == False,
-        Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED]),
-    ).group_by(Order.table_id))).all()
-    accounts = {table_id: (count, order_id) for table_id, count, order_id in rows}
+    from app.core.table_assignment import open_accounts, owner_id
+    accounts = await open_accounts(db, ids)
+    owner_ids = {owner_id(table, accounts[table.id]) for table in tables} - {None}
+    names = dict((await db.execute(select(User.id, User.full_name).where(
+        User.id.in_(owner_ids)))).all()) if owner_ids else {}
     responses = []
     for table in tables:
         response = TableResponse.model_validate(table)
-        count, order_id = accounts.get(table.id, (0, None))
+        current = accounts[table.id]
+        count = len(current)
+        order_id = current[0][0].id if count == 1 else None
+        response.assigned_waiter_id = owner_id(table, current)
+        response.assigned_waiter_name = names.get(response.assigned_waiter_id)
+        if current or response.assigned_waiter_id is None:
+            response.assignment_expires_at = None
         response.open_orders_count = count
         response.active_order_id = order_id if count == 1 else None
         response.is_occupied = count > 0 or table.status == TableStatus.OCCUPIED
@@ -444,6 +450,55 @@ async def table_responses_with_accounts(db, tables):
             response.status = TableStatus.OCCUPIED
         responses.append(response)
     return responses
+
+
+class TableAssignmentRequest(BaseModel):
+    waiter_id: Optional[int] = Field(default=None, gt=0)
+
+
+@router.get('/waiters')
+async def assignment_waiters(restaurant_id: int, db=Depends(get_db),
+        user=Depends(require_role('admin', 'cashier', 'developer'))):
+    if user.role != UserRole.DEVELOPER and restaurant_id != user.restaurant_id:
+        raise HTTPException(403, 'Boshqa restoran xodimlarini ko‘rish mumkin emas')
+    rows = (await db.execute(select(User.id, User.full_name).where(
+        User.restaurant_id == restaurant_id, User.role == UserRole.WAITER,
+        User.is_active == True, User.is_approved == True).order_by(User.full_name, User.id))).all()
+    return [{'id':row[0], 'full_name':row[1]} for row in rows]
+
+
+async def _assignment_result(db, table, changed):
+    response = (await table_responses_with_accounts(db, [table]))[0]
+    await db.commit()
+    if changed:
+        await manager.broadcast_to_restaurant(table.restaurant_id, {
+            'type': 'table_assignment_changed', 'table_id': table.id,
+            'assigned_waiter_id': response.assigned_waiter_id,
+            'assigned_waiter_name': response.assigned_waiter_name,
+        })
+    return response
+
+
+@router.post('/{table_id}/claim', response_model=TableResponse)
+async def claim_table(table_id: int, db=Depends(get_db), user=Depends(require_role('waiter'))):
+    from app.core.table_assignment import assign_table
+    table, changed = await assign_table(db, table_id, user)
+    return await _assignment_result(db, table, changed)
+
+
+@router.post('/{table_id}/release-claim', response_model=TableResponse)
+async def release_table_claim(table_id: int, db=Depends(get_db), user=Depends(require_role('waiter'))):
+    from app.core.table_assignment import assign_table
+    table, changed = await assign_table(db, table_id, user, release=True)
+    return await _assignment_result(db, table, changed)
+
+
+@router.post('/{table_id}/assignment', response_model=TableResponse)
+async def reassign_table(table_id: int, payload: TableAssignmentRequest, db=Depends(get_db),
+                         user=Depends(require_role('admin', 'cashier', 'developer'))):
+    from app.core.table_assignment import assign_table
+    table, changed = await assign_table(db, table_id, user, waiter_id=payload.waiter_id, admin=True)
+    return await _assignment_result(db, table, changed)
 
 
 @router.get(
@@ -846,7 +901,7 @@ async def checkout_table(
     await checkout_order(active_orders[0].id, OrderCheckoutRequest(payment_method=method),
                          db, current_user, IdempotencyHandler(None, '', db))
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 class RemoveBillItemsRequest(BaseModel):
@@ -1336,7 +1391,7 @@ async def update_table(
 
     await db.flush()
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.post("/{table_id}/reserve", response_model=TableResponse, summary="Stolni bron qilish (Zakalat/Avans bilan)")
@@ -1384,7 +1439,7 @@ async def reserve_table(
             "reserved_by_phone": table.reserved_by_phone,
         },
     )
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.patch("/{table_id}/status", response_model=TableResponse, summary="Stol holatini o'zgartirish")
@@ -1476,7 +1531,7 @@ async def update_table_status(
         },
     )
 
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.get('/{from_table_id}/merge-preview/{to_table_id}')
@@ -1539,6 +1594,8 @@ async def transfer_table(
     if len(active_orders) != 1:
         raise HTTPException(409, "Manba stolda bir nechta eski hisob bor; kassir tekshirishi kerak")
 
+    from app.core.table_assignment import owner_id, open_accounts
+    source_waiter_id = owner_id(from_table, (await open_accounts(db, [from_table_id]))[from_table_id])
     for ord in active_orders:
         ord.table_id = to_table.id
         ord.hall_name = to_table.room or f"Zal #{to_table.number}"
@@ -1550,6 +1607,10 @@ async def transfer_table(
     from_table.current_pin = None
 
     to_table.status = TableStatus.OCCUPIED
+    if active_orders:
+        to_table.assigned_waiter_id = source_waiter_id
+        to_table.assigned_order_id = active_orders[0].id
+        to_table.assignment_expires_at = None
 
     # Zakalat bo'lsa yangi stolga o'tkazish
     if (from_table.deposit_amount or 0.0) > 0:
@@ -1691,7 +1752,7 @@ async def clear_table(
         },
     )
 
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.post("/{table_id}/regenerate-qr", response_model=TableResponse, summary="QR kodni yangilash")
@@ -1715,7 +1776,7 @@ async def regenerate_qr(
 
     await db.flush()
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.delete("/{table_id}", status_code=204, summary="Stolni o'chirish")

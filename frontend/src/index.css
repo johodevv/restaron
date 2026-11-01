@@ -401,6 +401,10 @@ button, input, select, textarea, a {
 .pos-category-option-meta { display: flex; flex-shrink: 0; align-items: center; gap: 4px; font-size: 13px; }
 .pos-category-option[aria-pressed="true"] { background: #047857; border-color: #6ee7b7; }
 .pos-category-sheet button:focus-visible { outline: 3px solid #7dd3fc; outline-offset: -3px; }
+.pos-category-preferences { flex-shrink: 0; padding: 10px 16px; border-top: 1px solid #486273; }
+.pos-category-preferences label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 600; }
+.pos-category-preferences input { width: 22px; height: 22px; accent-color: #059669; }
+.pos-category-preferences p { color: #cbd5e1; font-size: 13px; line-height: 18px; }
 @media (min-width: 640px) {
   .dunyo-pos .pos-menu-category { flex-basis: calc((100% - 12px) / 4); }
 }

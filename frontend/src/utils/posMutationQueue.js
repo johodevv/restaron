@@ -51,7 +51,8 @@ export function createPosMutationQueue({ execute, onChange, onError = () => {}, 
       const tail = jobs.at(-1);
       const merge = tail && !tail.started && tail.scope === scope && tail.intent.kind === intent.kind && (
         intent.kind === 'add' ? !intent.menu.is_weighted && tail.intent.menu.id === intent.menu.id && tail.intent.quantity + intent.quantity <= 50
-          : tail.intent.itemId === intent.itemId && Math.sign(tail.intent.delta) === Math.sign(intent.delta) && Math.abs(tail.intent.delta + intent.delta) <= 50);
+          : tail.intent.itemId === intent.itemId && !!tail.intent.unsentOnly === !!intent.unsentOnly
+            && Math.sign(tail.intent.delta) === Math.sign(intent.delta) && Math.abs(tail.intent.delta + intent.delta) <= 50);
       if (merge) {
         if (intent.kind === 'add') tail.intent.quantity += intent.quantity;
         else tail.intent.delta += intent.delta;

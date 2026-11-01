@@ -23,13 +23,23 @@ export function tableDirectory(tables, zones, { query = '', zone = '', status = 
 }
 
 // The occupied view spans all areas, but keeps the complete area navigation.
-export function tablePickerDirectory(tables, zone, occupiedOnly = false) {
-  const directory = tableDirectory(tables, [], { zone: occupiedOnly ? '' : zone });
+export function tableWaiterId(table, now = Date.now()) {
+  if (table.assignment_expires_at && Date.parse(table.assignment_expires_at) <= now) return null;
+  return table.assigned_waiter_id ?? null;
+}
+
+export function tablePickerDirectory(tables, zone, occupiedOnly = false, { scope = 'zone', userId, now = Date.now() } = {}) {
+  const directory = tableDirectory(tables, [], { zone: occupiedOnly || scope !== 'zone' ? '' : zone });
   const isOccupied = table => table.is_occupied || tableStatus(table) === 'occupied';
+  const available = table => !isOccupied(table) && tableStatus(table) === 'available' && tableWaiterId(table,now) === null;
+  const mine = table => userId != null && tableWaiterId(table,now) === userId;
   return {
     ...directory,
-    matches: occupiedOnly ? directory.matches.filter(isOccupied) : directory.matches,
+    matches: occupiedOnly ? directory.matches.filter(isOccupied) : directory.matches.filter(table =>
+      scope === 'mine' ? mine(table) : scope === 'available' ? available(table) : true),
     occupiedCount: directory.active.filter(isOccupied).length,
+    availableCount: directory.active.filter(available).length,
+    mineCount: directory.active.filter(mine).length,
   };
 }
 
