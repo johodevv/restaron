@@ -1,0 +1,27 @@
+# RestAron improvements — 2026-11-01
+
+Work branch: `codex/audit-improvements-20261101`.
+
+Private recovery bundles belong under ignored `backups/`; never upload their
+database, settings, manifests, print inventory or media to GitHub.
+
+## Stage 1 — recovery baseline
+
+`backend/tools/recovery_bundle.py` creates a read-only SQLite/WAL snapshot with
+media and private settings, SHA-256 checksums, per-table record digests and a
+pending printer inventory. `verify` checks it; `restore-isolated` refuses an
+existing destination and verifies every restored file and table. It never starts
+the application or its physical printer worker.
+
+Operator verification is still required for physical delivery of old receipts.
+No pending or uncertain print job is marked printed or retried by this tool.
+
+Validation results are recorded after running each stage's checks.
+
+Stage 1 passed: 17 recovery/backup tests. A private live snapshot containing 25
+tables and 162 files was restored into a separate directory. Every table digest
+and file checksum matched. The restored API health and restaurant menu reads
+passed without starting printer workers; table contents remained unchanged.
+The snapshot includes 52 outstanding printer jobs, which still require physical
+operator reconciliation. Private snapshot paths are recorded only under
+`backups/audit_stage1/latest.json`.
