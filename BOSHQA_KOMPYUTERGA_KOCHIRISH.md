@@ -44,11 +44,22 @@ foydalanuvchining kirishini kutmaydi.
 ## Ma’lumot va zaxira
 
 Paketda menyu, foydalanuvchilar, baza, rasmlar, chek arxivi va sozlamalar bor.
-Oldingi 52 ta printer vazifasi foydalanuvchi tasdiqlagan sinovlar bo‘lgani uchun
-bekor qilingan; ular yangi kompyuterda avtomatik chop etilmaydi. Buyurtma va
-to‘lov tarixi o‘chirilmagan.
+Ko‘chirish paketi manba bazadagi printer vazifalari holatini saqlaydi; ularni
+o‘zidan-o‘zi bekor qilmaydi. Eski server to‘xtatilgandan keyin olingan yangi
+nusxadan foydalaning. `printing` holatida qolgan vazifa yangi serverda
+`uncertain` bo‘lib ko‘rsatiladi; mas’ul xodim chek chiqqanini tekshirishi kerak.
 
 Zaxiralar RestAron ichida: `backend\zaxira` va `backups\transfer_initial`.
+Paketdagi ishlatiladigan `.env` baza/rasmlar/cheklar va lokal backup yo‘llarini
+yangi papkaga mos nisbiy yo‘llarga o‘giradi. Asl sozlamalar tekshirilgan
+`backups\transfer_initial\settings` ichida saqlanadi. Parol kaliti saqlanadi.
+Bu papkalarning o‘zi server diski buzilishidan himoya qilmaydi. Mustaqil disk
+yoki tarmoq manzili mavjud bo‘lganda `BACKUP_EXTRA_DIR`ni sozlang; yangi
+kompyuter shu manzilga yoza olishini va undan tiklashni tekshiring.
+Backup manzili birinchi nusxada avtomatik yaratiladi. Nisbiy yo‘llar Windows
+xizmatining ishchi papkasidan emas, `backend`dan hisoblanadi. Nusxa yoshi va
+xatosi `/health` hamda vakolatli server monitoringida ko‘rinadi. Nusxa boshqa
+fizik qurilmada ekanligi avtomatik tasdiqlanmaydi.
 Paket maxfiy sozlamalarni ham saqlaydi; uni GitHub’ga yuklamang.
 Oddiy ko‘chirish/o‘rnatish uchun Git shart emas; keyinchalik GitHub’dan
 avtomatik yangilash uchun Git ham o‘rnatilgan bo‘lishi kerak.

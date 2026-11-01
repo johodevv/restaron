@@ -12,7 +12,7 @@ Faqat **bir marta** o'rnatiladi:
 
 | Dastur | Havola | Eslatma |
 |---|---|---|
-| **Python 3.11** | https://www.python.org/downloads/release/python-3119/ | O'rnatishda **"Add Python to PATH"** katagiga belgi qo'ying! |
+| **Python 3.12 64-bit** | https://www.python.org/downloads/release/python-31210/ | O'rnatishda **"Add Python to PATH"** katagiga belgi qo'ying! |
 | **Node.js LTS** | https://nodejs.org/ | Oddiy "Next → Next" bilan o'rnatiladi |
 
 > Agar bu katakka belgi qo'yilmasa, skript Python'ni topa olmaydi va
@@ -36,11 +36,13 @@ fayl shunday belgilanadi. Uchta yechimdan birini tanlang.
 Git orqali olingan fayllarda bu belgi umuman bo'lmaydi:
 
 ```
-git clone -b claude/sharp-cerf-koy3wf https://github.com/johodevv/restaron C:\RestAron
+git clone -b codex/audit-improvements-20261101 https://github.com/johodevv/restaron C:\RestAron
 ```
 
 Git yo'q bo'lsa: https://git-scm.com/download/win
-Keyinchalik yangilanish olish ham oson bo'ladi — `git pull` yetarli.
+Keyingi yangilashda `RESTARON_YANGILASH.bat`dan foydalaning: u kutubxonalar,
+build, zaxira va xato bo‘lsa avvalgi kodga qaytishni tekshiradi. Ishlayotgan
+serverda faqat `git pull` qilish kutubxonalar va buildni yangilamaydi.
 
 ### ZIP yuklasangiz — ochishdan OLDIN blokdan chiqaring
 

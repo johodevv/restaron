@@ -39,7 +39,7 @@ async def _lifespan_unlocked(app: FastAPI):
     install_token_redaction()
     # Jadvallarni yaratish
     await create_tables()
-    if os.getenv("AUTO_SEED", "false").lower() in ("1", "true", "yes"):
+    if settings.AUTO_SEED:
         try:
             from seed import seed
             await seed()
@@ -305,8 +305,9 @@ async def health():
         status_str = "warning_disk_low"
     elif printer_counts.get('paused') or printer_counts.get('uncertain') or oldest_print_age > 60:
         status_str = 'degraded_printer'
-    from app.core.maintenance import backup_state
-    if status_str == 'healthy' and backup_state['last_error']:
+    from app.core.maintenance import backup_status
+    current_backup = backup_status()
+    if status_str == 'healthy' and (current_backup['last_error'] or current_backup['stale']):
         status_str = 'warning_backup'
 
     content = {
@@ -314,7 +315,7 @@ async def health():
         "ready": is_db_healthy and disk_healthy,
         "printer_queue": printer_counts,
         "oldest_print_age_seconds": round(oldest_print_age, 1),
-        "backup": dict(backup_state),
+        "backup": current_backup,
         "database": {
             "status": db_status,
             "latency_ms": db_latency_ms,

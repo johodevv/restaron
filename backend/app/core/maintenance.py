@@ -8,10 +8,44 @@ import re
 from pathlib import Path
 import shutil
 from sqlalchemy import delete, func
-from app.core.config import settings, BACKEND_DIR
+from app.core.config import settings, BACKEND_DIR, runtime_path
 
 logger = logging.getLogger('maintenance')
-backup_state = {'last_success_at': None, 'last_error': None}
+backup_state = {'last_success_at': None, 'last_error': None, 'last_attempt_at': None,
+                'local_success_at': None, 'extra_success_at': None}
+
+
+def backup_root():
+    return Path(runtime_path(os.getenv('BACKUP_DIR') or settings.BACKUP_DIR))
+
+
+def backup_status(now=None):
+    now = now or datetime.now(timezone.utc)
+    # Reload persisted results after a server restart. No private paths are exposed.
+    state = dict(backup_state)
+    if state['last_attempt_at'] is None:
+        try:
+            saved = json.loads((backup_root()/'backup-status.json').read_text(encoding='utf-8'))
+            state.update({k:saved[k] for k in state if k in saved})
+        except (OSError, ValueError, TypeError):
+            pass
+    age = None
+    try:
+        age = max(0, (now-datetime.fromisoformat(state['last_success_at'])).total_seconds())
+    except (ValueError, TypeError):
+        pass
+    return {**state, 'age_seconds': round(age,1) if age is not None else None,
+            'stale': age is not None and age > 7200,
+            'extra_configured': bool(os.getenv('BACKUP_EXTRA_DIR', settings.BACKUP_EXTRA_DIR)),
+            'independent_copy_status': 'not_verified'}
+
+
+def _persist_backup_status():
+    root = backup_root()
+    root.mkdir(parents=True, exist_ok=True)
+    pending = root/'backup-status.json.pending'
+    pending.write_text(json.dumps(backup_state, indent=2), encoding='utf-8')
+    os.replace(pending, root/'backup-status.json')
 
 
 async def cleanup_technical_records(now=None):
@@ -27,19 +61,23 @@ async def cleanup_technical_records(now=None):
             func.coalesce(PrintJob.printed_at, PrintJob.created_at) < now-timedelta(days=7)))
 
 
-def backup_cycle():
+def _backup_cycle():
     from tools.backup_db import main as backup_database
     from tools.recovery_bundle import create_bundle, verify_bundle
     from app.core.database import engine, is_sqlite
     if not is_sqlite:
         raise RuntimeError('PostgreSQL requires an externally configured pg_dump backup')
-    if backup_database() != 0:
+    result = backup_database()
+    if result in (0, 2):
+        backup_state['local_success_at'] = datetime.now(timezone.utc).isoformat()
+    if result != 0:
         raise RuntimeError('Hourly database backup failed; inspect the backup log')
-    root = Path(os.getenv('BACKUP_DIR') or Path(BACKEND_DIR) / 'zaxira').resolve()
+    root = backup_root()
     now = datetime.now(timezone.utc)
     bundles = []
     for candidate in sorted(root.glob('full_*'), reverse=True):
-        if not re.fullmatch(r'full_\d{8}T\d{12}Z', candidate.name) or candidate.is_symlink():
+        if (not re.fullmatch(r'full_\d{8}T\d{12}Z', candidate.name) or candidate.is_symlink()
+                or getattr(candidate,'is_junction',lambda:False)()):
             continue
         try:
             manifest = json.loads((candidate / 'manifest.json').read_text(encoding='utf-8'))
@@ -69,9 +107,11 @@ def backup_cycle():
         create_bundle(engine.url.database, bundle, sources)
     else:
         bundle = bundles[0][0]
-    extra = os.getenv('BACKUP_EXTRA_DIR')
+    extra = os.getenv('BACKUP_EXTRA_DIR', settings.BACKUP_EXTRA_DIR)
     if extra:
-        external = Path(os.path.expandvars(extra)).expanduser().resolve() / bundle.name
+        external = Path(runtime_path(extra)) / bundle.name
+        if external.is_symlink() or getattr(external,'is_junction',lambda:False)():
+            raise ValueError('Linked backup bundles cannot be replaced')
         try:
             copied = verify_bundle(external) == verify_bundle(bundle)
         except (OSError, ValueError):
@@ -80,6 +120,7 @@ def backup_cycle():
             # Resume an interrupted copy of this uniquely named bundle.
             shutil.copytree(bundle, external, dirs_exist_ok=True)
             verify_bundle(external)
+        backup_state['extra_success_at'] = now.isoformat()
     # Only verified full bundles created by this worker are eligible for expiry.
     for bundle, manifest in bundles:
         if bundle.is_symlink() or bundle.resolve().parent != root:
@@ -88,6 +129,21 @@ def backup_cycle():
             verify_bundle(bundle)
             shutil.rmtree(bundle)
     backup_state.update(last_success_at=now.isoformat(), last_error=None)
+
+
+def backup_cycle():
+    backup_state['last_attempt_at'] = datetime.now(timezone.utc).isoformat()
+    try:
+        _backup_cycle()
+    except Exception:
+        backup_state['last_error'] = 'Scheduled backup failed; inspect the server log'
+        raise
+    finally:
+        try:
+            _persist_backup_status()
+        except OSError:
+            backup_state['last_error'] = 'Backup status could not be saved; inspect the server log'
+            logger.exception('Backup status persistence failed')
 
 
 async def maintenance_loop(interval=3600):

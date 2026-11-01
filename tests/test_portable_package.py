@@ -34,7 +34,13 @@ def test_transfer_zip_contains_snapshot_and_update_metadata_but_not_old_runtime(
     archive=build_package(root,bundle,root/'backups/export')
     assert verify_package(archive)['verified']
     with zipfile.ZipFile(archive) as zipped:
-        assert zipped.read('RestAron/backend/.env')==settings.read_bytes()
+        from dotenv import dotenv_values
+        import io
+        transferred = dotenv_values(stream=io.StringIO(zipped.read('RestAron/backend/.env').decode()))
+        assert transferred['SECRET_KEY']=='private-test-key'
+        assert transferred['DATABASE_URL']=='sqlite+aiosqlite:///./restaron.db'
+        # Original, checksummed settings are also retained for recovery/audit.
+        assert zipped.read('RestAron/backups/transfer_initial/settings')==settings.read_bytes()
         assert zipped.read('RestAron/backend/restaron.db')==(bundle/'database.db').read_bytes()
         assert b'https://github.com/example/restaurant.git' in zipped.read('RestAron/.git/config')
         assert not any('/.venv/' in name or name.endswith('server_pids.json') for name in zipped.namelist())

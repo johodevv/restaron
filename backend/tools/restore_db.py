@@ -165,6 +165,8 @@ def main() -> int:
             return 1
         db_path = url.database
 
+    from app.core.config import runtime_path
+    db_path, backup_dir = runtime_path(db_path), runtime_path(backup_dir)
     backups = get_available_backups(backup_dir)
 
     if args.list:

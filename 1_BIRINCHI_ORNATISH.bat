@@ -90,6 +90,8 @@ if errorlevel 1 (
     echo        Internet aloqasini tekshiring va qayta urinib ko'ring.
     goto failed
 )
+"backend\.venv\Scripts\python.exe" -m pip check
+if errorlevel 1 goto failed
 REM USB printer uchun pywin32 ni ro'yxatdan o'tkazish (xato bo'lsa ham davom etadi)
 "backend\.venv\Scripts\python.exe" -m pywin32_postinstall -install >nul 2>&1
 echo        Tayyor.
@@ -103,13 +105,12 @@ if errorlevel 1 (
     popd
     goto failed
 )
-call npm run build
+popd
+"backend\.venv\Scripts\python.exe" "frontend_build.py"
 if errorlevel 1 (
-    echo        XATO: saytni yig'ib bo'lmadi.
-    popd
+    echo        XATO: saytni yig'ib bo'lmadi. Oldingi build saqlandi.
     goto failed
 )
-popd
 echo        Tayyor.
 
 REM ---------- Tekshiruv ----------

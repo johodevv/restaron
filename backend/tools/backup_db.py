@@ -18,6 +18,7 @@ import re
 import shutil
 import sqlite3
 import logging
+from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Optional, List, Tuple, Dict
 
@@ -70,11 +71,13 @@ def check_sqlite_integrity(db_path: str) -> bool:
 
 def create_sqlite_backup(src_db: str, dst_db: str) -> None:
     """SQLite backup API yordamida jonli bazadan xavfsiz nusxa olish"""
-    src_conn = sqlite3.connect(src_db)
+    src_conn = sqlite3.connect(Path(src_db).resolve(strict=True).as_uri()+'?mode=ro', uri=True)
     dst_conn = sqlite3.connect(dst_db)
     try:
         with dst_conn:
             src_conn.backup(dst_conn)
+        if dst_conn.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
+            raise ValueError('Backup could not be finalized as a standalone database')
     finally:
         dst_conn.close()
         src_conn.close()
@@ -108,6 +111,9 @@ def clean_retention_backups(
             try:
                 dt = datetime(year, month, day, hour, minute)
                 full_path = os.path.join(backup_dir, fname)
+                candidate = Path(full_path)
+                if candidate.is_symlink() or not candidate.is_file() or candidate.resolve().parent != Path(backup_dir).resolve():
+                    continue
                 parsed_files.append((dt, fname, full_path))
             except ValueError:
                 continue
@@ -141,15 +147,20 @@ def clean_retention_backups(
             deleted.append(old_fpath)
 
     # Eskirgan fayllarni o'chirish
+    removed = []
     for fpath in deleted:
         try:
-            if os.path.exists(fpath):
+            if os.path.exists(fpath) and check_sqlite_integrity(fpath):
                 os.remove(fpath)
+                removed.append(fpath)
                 logger.info(f"Eski zaxira o'chirildi (retention): {os.path.basename(fpath)}")
+            else:
+                kept.append(os.path.basename(fpath))
+                logger.warning('Unverified old backup retained for inspection: %s', os.path.basename(fpath))
         except Exception as e:
             logger.warning(f"Eski zaxirani o'chirib bo'lmadi ({fpath}): {e}")
 
-    return kept, deleted
+    return kept, removed
 
 
 def sync_extra_directory(
@@ -169,12 +180,22 @@ def sync_extra_directory(
             return True
 
         extra_dir = os.path.expanduser(os.path.expandvars(extra_dir.strip()))
+        from pathlib import Path
+        target = Path(extra_dir).resolve()
+        sources = [Path(new_backup_path).resolve().parent,
+                   Path(uploads_dir or os.path.join(backend_dir, 'uploads')).resolve(),
+                   Path(receipts_dir or os.path.join(backend_dir, 'receipts_archive')).resolve()]
+        if any(target == source or target.is_relative_to(source) or source.is_relative_to(target)
+               for source in sources):
+            raise ValueError('Additional backup must not overlap database backups or media sources')
         os.makedirs(extra_dir, exist_ok=True)
 
         # 1. Bazaning yangi zaxirasini nusxalash
         backup_filename = os.path.basename(new_backup_path)
         dest_backup = os.path.join(extra_dir, backup_filename)
         shutil.copy2(new_backup_path, dest_backup)
+        if not check_sqlite_integrity(dest_backup):
+            raise ValueError('Additional database backup integrity check failed')
         logger.info(f"Qo'shimcha joyga nusxalandi: {dest_backup}")
 
         # 2. receipts_archive va uploads papkalarini sinxronlash
@@ -223,13 +244,16 @@ def main() -> int:
     """Asosiy zaxira olish funksiyasi"""
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     backend_dir = os.path.abspath(os.path.join(tools_dir, ".."))
+    if backend_dir not in sys.path:
+        sys.path.insert(0, backend_dir)
+    from app.core.config import settings, runtime_path
     db_path = os.path.join(backend_dir, "restaron.db")
-    backup_dir = os.getenv('BACKUP_DIR') or os.path.join(backend_dir, "zaxira")
+    backup_dir = runtime_path(os.getenv('BACKUP_DIR') or settings.BACKUP_DIR)
 
     # Muhit o'zgaruvchisidan DB yo'li o'zgargan bo'lsa tekshirish
     custom_db = os.getenv("SQLITE_DB_PATH")
     if custom_db:
-        db_path = custom_db
+        db_path = runtime_path(custom_db)
     else:
         from sqlalchemy.engine import make_url
         if backend_dir not in sys.path:
@@ -299,11 +323,11 @@ def main() -> int:
         logger.warning(f"Retention tozalashda xatolik: {e}")
 
     # BACKUP_EXTRA_DIR qo'shimcha nusxa olish
-    extra_dir = os.getenv("BACKUP_EXTRA_DIR")
+    extra_dir = os.getenv("BACKUP_EXTRA_DIR", settings.BACKUP_EXTRA_DIR)
     if extra_dir and extra_dir.strip():
-        pdf_directory = os.getenv('PDF_ARCHIVE_DIR')
-        if not sync_extra_directory(backup_path, backend_dir, extra_dir.strip(),
-                uploads_dir=os.getenv('UPLOAD_DIR'),
+        pdf_directory = runtime_path(os.getenv('PDF_ARCHIVE_DIR') or settings.PDF_ARCHIVE_DIR) if (os.getenv('PDF_ARCHIVE_DIR') or settings.PDF_ARCHIVE_DIR) else None
+        if not sync_extra_directory(backup_path, backend_dir, runtime_path(extra_dir.strip()),
+                uploads_dir=runtime_path(os.getenv('UPLOAD_DIR') or settings.UPLOAD_DIR),
                 receipts_dir=os.path.dirname(pdf_directory.rstrip('/\\')) if pdf_directory else None):
             return 2
 

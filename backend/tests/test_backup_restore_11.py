@@ -169,7 +169,7 @@ def test_retention_policy_rules(temp_backup_env):
     all_files = recent_files + mid_range_files + old_files + [special_file]
     for fn in all_files:
         p = zaxira_dir / fn
-        p.write_text("dummy")
+        create_sqlite_backup(str(temp_backup_env['db']), str(p))
 
     kept, deleted = clean_retention_backups(str(zaxira_dir), now=now)
 
@@ -208,7 +208,7 @@ def test_extra_directory_sync(temp_backup_env):
     up1.write_bytes(b"JPEG DATA")
 
     new_backup = temp_backup_env["zaxira"] / "restaron_20261022_1200.db"
-    new_backup.write_bytes(b"SQLITE BACKUP")
+    create_sqlite_backup(str(temp_backup_env['db']), str(new_backup))
 
     # Sinxronlash
     sync_extra_directory(str(new_backup), backend_dir, extra_dir)

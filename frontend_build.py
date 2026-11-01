@@ -7,9 +7,79 @@ import re
 import shutil
 import subprocess
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import logging
 
 MANIFEST = 'restaron-build.json'
+logger = logging.getLogger(__name__)
+
+
+def _build_file(directory, name):
+    relative = Path(name)
+    if relative.is_absolute() or '..' in relative.parts:
+        raise ValueError('Unsafe build manifest path')
+    target = directory/relative
+    if (target.is_symlink() or not target.resolve().is_relative_to(directory.resolve())
+            or not target.is_file()):
+        raise ValueError('Build file missing or linked')
+    return target
+
+
+def _hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _verified_manifest(directory):
+    metadata = json.loads((directory/MANIFEST).read_text(encoding='utf-8'))
+    if not isinstance(metadata, dict):
+        raise ValueError('Invalid build manifest')
+    if metadata['index_sha256'] != validate_build(directory) or not isinstance(metadata.get('files'), dict) or not metadata['files']:
+        raise ValueError('Build manifest does not verify its assets')
+    for name, digest in metadata['files'].items():
+        if _hash(_build_file(directory, name)) != digest:
+            raise ValueError('Build asset checksum mismatch')
+    return metadata
+
+
+def prune_build_history(root, metadata, now):
+    """Expire only registered, unchanged chunks and verified build snapshots."""
+    dist = root/'frontend/dist'
+    retired = metadata['retired_assets']
+    for name, record in list(retired.items()):
+        try:
+            if not name.startswith('assets/') or name in metadata['files']:
+                continue
+            if now-datetime.fromisoformat(record['retired_at']) < timedelta(days=7):
+                continue
+            path = _build_file(dist, name)
+            if _hash(path) != record['sha256']:
+                continue  # Preserve modified files as evidence.
+            path.unlink()
+            retired.pop(name)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    parent = root/'backups'
+    if (parent.is_symlink() or getattr(parent, 'is_junction',lambda:False)()
+            or not parent.resolve().is_relative_to(root)):
+        raise ValueError('Build backup directory is linked or outside this project')
+    snapshots = sorted(parent.glob('frontend_before_update_*'), reverse=True)
+    for snapshot in snapshots[3:]:
+        if not re.fullmatch(r'frontend_before_update_\d{8}T\d{12}Z', snapshot.name):
+            continue
+        if (snapshot.is_symlink() or getattr(snapshot, 'is_junction', lambda:False)()
+                or snapshot.resolve().parent != parent.resolve()):
+            continue
+        try:
+            old = _verified_manifest(snapshot)
+            if now-datetime.fromisoformat(old['published_at']) < timedelta(days=7):
+                continue
+            # Unregistered files or directories make this a manual-review snapshot.
+            expected = set(old['files']) | {'index.html', MANIFEST}
+            actual = {p.relative_to(snapshot).as_posix() for p in snapshot.rglob('*') if p.is_file()}
+            if actual == expected and not any(p.is_symlink() or getattr(p,'is_junction',lambda:False)() for p in snapshot.rglob('*')):
+                shutil.rmtree(snapshot)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
 
 
 def source_fingerprint(frontend):
@@ -49,24 +119,67 @@ def validate_build(directory):
 def build_is_current(frontend):
     frontend = Path(frontend)
     try:
-        metadata = json.loads((frontend / 'dist' / MANIFEST).read_text(encoding='utf-8'))
+        metadata = _verified_manifest(frontend/'dist')
         return (metadata['source_sha256'] == source_fingerprint(frontend)
                 and metadata['index_sha256'] == validate_build(frontend / 'dist'))
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
-def publish_build(root, staging, fingerprint):
+def publish_build(root, staging, fingerprint, *, now=None):
     root, staging = Path(root).resolve(), Path(staging).resolve()
+    now = now or datetime.now(timezone.utc)
+    if any(p.is_symlink() or getattr(p,'is_junction',lambda:False)() for p in staging.rglob('*')):
+        raise ValueError('Linked staged build files are not supported')
     index_hash = validate_build(staging)
     if fingerprint != source_fingerprint(root / 'frontend'):
         raise ValueError('Build paytida manba o‘zgardi; qayta yig‘ish kerak')
     dist = root / 'frontend' / 'dist'
+    if staging == dist.resolve() or staging.is_relative_to(dist.resolve()) or dist.resolve().is_relative_to(staging):
+        raise ValueError('Staged and published build directories overlap')
+    if dist.is_symlink() or getattr(dist, 'is_junction', lambda:False)() or not dist.resolve().is_relative_to(root):
+        raise ValueError('Build directory is linked or outside this project')
+    files = {p.relative_to(staging).as_posix():_hash(p) for p in staging.rglob('*')
+             if p.is_file() and p.name not in ('index.html', MANIFEST)}
+    old = {}
+    try:
+        old = json.loads((dist/MANIFEST).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        pass
+    if not isinstance(old, dict):
+        old = {}
+    previous = old.get('files', {})
+    if not isinstance(previous, dict):
+        previous = {}
+    if not previous and (dist/'assets').is_dir():
+        previous = {p.relative_to(dist).as_posix():_hash(p) for p in (dist/'assets').rglob('*') if p.is_file()}
+    retired = old.get('retired_assets', {})
+    if not isinstance(retired, dict):
+        retired = {}
+    for name, digest in previous.items():
+        if name.startswith('assets/') and name not in files:
+            retired.setdefault(name, {'sha256':digest, 'retired_at':now.isoformat()})
+    for name in files:
+        retired.pop(name, None)
     backup = None
     if dist.exists():
-        backup = root / 'backups' / ('frontend_before_update_' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
+        if any(p.is_symlink() or getattr(p,'is_junction',lambda:False)() for p in dist.rglob('*')):
+            raise ValueError('Linked existing build files are not supported')
+        backup = root / 'backups' / ('frontend_before_update_' + now.strftime('%Y%m%dT%H%M%S%fZ'))
+        if (backup.parent.is_symlink() or getattr(backup.parent,'is_junction',lambda:False)()
+                or not backup.parent.resolve().is_relative_to(root)):
+            raise ValueError('Build backup directory is outside this project')
         backup.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(dist, backup)
+        try:
+            verified = _verified_manifest(dist)
+        except (OSError, ValueError, KeyError, TypeError):
+            shutil.copytree(dist, backup)  # Preserve an unverified legacy build once.
+        else:
+            backup.mkdir()
+            for name in set(verified['files']) | {'index.html', MANIFEST}:
+                target = backup/name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(_build_file(dist, name), target)
     dist.mkdir(parents=True, exist_ok=True)
     # Keep old hashed assets so already-open tabs can finish loading their chunks.
     shutil.copytree(staging, dist, dirs_exist_ok=True,
@@ -75,8 +188,13 @@ def publish_build(root, staging, fingerprint):
     shutil.copyfile(staging / 'index.html', index_pending)
     os.replace(index_pending, dist / 'index.html')
     metadata_pending = dist / (MANIFEST + '.pending')
-    metadata_pending.write_text(json.dumps({'source_sha256': fingerprint,
-        'index_sha256': index_hash, 'published_at': datetime.now(timezone.utc).isoformat()}, indent=2), encoding='utf-8')
+    metadata = {'source_sha256':fingerprint, 'index_sha256':index_hash,
+                'published_at':now.isoformat(), 'files':files, 'retired_assets':retired}
+    try:
+        prune_build_history(root, metadata, now)
+    except OSError:
+        logger.exception('Build retention failed; current build retained')
+    metadata_pending.write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     os.replace(metadata_pending, dist / MANIFEST)
     return backup
 
@@ -106,3 +224,7 @@ def ensure_frontend_build(root, log=print):
             raise RuntimeError('Frontend build xatosi; oldingi build saqlandi.\n' + (result.stdout + result.stderr)[-3000:])
         backup = publish_build(root, folder, fingerprint)
     log(f'Yangi frontend build joylandi. Zaxira: {backup or "birinchi build"}')
+
+
+if __name__ == '__main__':
+    ensure_frontend_build(Path(__file__).resolve().parent)

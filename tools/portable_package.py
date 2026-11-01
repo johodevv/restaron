@@ -10,11 +10,35 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import io
+import re
+from pathlib import PureWindowsPath
 from urllib.parse import urlsplit, urlunsplit
 import zipfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 from tools.recovery_bundle import verify_bundle,sha256
+
+
+def portable_settings(text):
+    """The snapshot is installed at canonical paths, regardless of old PC paths."""
+    from dotenv import dotenv_values
+    values = dotenv_values(stream=io.StringIO(text))
+    pdf_leaf = PureWindowsPath(values.get('PDF_ARCHIVE_DIR') or 'PDFs').name
+    if pdf_leaf in ('', '.', '..'):
+        raise ValueError('Invalid PDF archive directory in transfer settings')
+    replacements = {'DATABASE_URL':'sqlite+aiosqlite:///./restaron.db',
+                    'SYNC_DATABASE_URL':'sqlite:///./restaron.db',
+                    'SQLITE_DB_PATH':'./restaron.db', 'UPLOAD_DIR':'uploads',
+                    'PDF_ARCHIVE_DIR':'receipts_archive/'+pdf_leaf, 'BACKUP_DIR':'zaxira'}
+    for key, value in replacements.items():
+        pattern = r'(?m)^\s*(?:export\s+)?'+re.escape(key)+r'\s*=.*$'
+        line = key+'='+value
+        if re.search(pattern, text):
+            text = re.sub(pattern, lambda match:line, text)
+        else:
+            text = text.rstrip('\r\n')+'\n'+line+'\n'
+    return text
 
 
 def git(root,*args):
@@ -50,6 +74,8 @@ def build_package(root,bundle,output):
         destination.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(bundle/name,destination)
         if sha256(destination)!=manifest['files'][name]:raise ValueError('Transfer payload mismatch')
+        if name == 'settings':
+            destination.write_text(portable_settings(destination.read_text(encoding='utf-8-sig')), encoding='utf-8')
     cloudflared=root/'cloudflared.exe'
     if not cloudflared.is_file():raise ValueError('cloudflared.exe is required for the configured tunnel')
     shutil.copy2(cloudflared,project/'cloudflared.exe')

@@ -17,6 +17,11 @@ engine_kwargs = {
     "echo": settings.DEBUG,
 }
 if is_sqlite:
+    from pathlib import Path
+    from sqlalchemy.engine import make_url
+    database_file = make_url(settings.DATABASE_URL).database
+    if database_file and database_file != ':memory:':
+        Path(database_file).parent.mkdir(parents=True, exist_ok=True)
     # SQLite uchun bloklanishlarni oldini oluvchi 30 soniyalik kutish va multi-threading sozlamalari
     engine_kwargs.update({
         # SQLAlchemy 2.0.30 defaults to NullPool for file-based aiosqlite.

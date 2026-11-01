@@ -517,7 +517,9 @@ async def get_server_health(
     elif (cpu_usage is not None and cpu_usage > 65) or (ram_percent is not None and ram_percent > 75) or (disk_free_gb is not None and disk_free_gb < 5):
         status_level = "warning"
 
+    from app.core.maintenance import backup_status
     return {
+        "backup": backup_status(),
         "status": status_level,
         "measurement_available": measurement_available,
         "process": process,
