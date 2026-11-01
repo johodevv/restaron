@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import { openSocketConnection } from '../utils/socketConnection';
+import { openHttpEventConnection } from '../utils/httpEventConnection';
 
 const WebSocketContext = createContext(null);
 
@@ -139,25 +140,21 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
 
     wsUrl = `${baseWs.replace(/\/+$/, '')}/${targetRestId}?${params.toString()}`;
 
-    let established = false;
-    const connection = openSocketConnection({
-      url: wsUrl,
-      onRetry: () => setConnectionPhase('reconnecting'),
-      onState: value => {
-        setConnected(value);
-        setConnectionPhase(value ? 'connected' : established ? 'reconnecting' : 'connecting');
-        if (value) {
-          established = true;
-          setConnectionError(null);
-          window.dispatchEvent(new Event('restaron:ws-open'));
-        }
-      },
-      onDenied: code => {
-        setConnectionPhase('denied');
-        if (code === 4401) window.dispatchEvent(new Event('restaron:unauthorized'));
-        else setConnectionError('Bu restoran uchun ulanishga ruxsat yo‘q. Qayta kiring.');
-      },
-      onMessage: data => {
+    let established = false, fallback, fallbackReady = false, socketReady = false, fallbackTimer;
+    const publishState = value => {
+      setConnected(value);
+      setConnectionPhase(value ? 'connected' : established ? 'reconnecting' : 'connecting');
+      if (value) {
+        established = true; setConnectionError(null);
+        window.dispatchEvent(new Event('restaron:ws-open'));
+      }
+    };
+    const denied = code => {
+      setConnected(false); setConnectionPhase('denied');
+      if (code === 4401) window.dispatchEvent(new Event('restaron:unauthorized'));
+      else setConnectionError('Bu restoran uchun ulanishga ruxsat yo‘q. Qayta kiring.');
+    };
+    const handleMessage = data => {
         if (data.type === 'session_revoked' && data.user_id === user?.id) {
           window.dispatchEvent(new Event('restaron:unauthorized'));
           return;
@@ -213,8 +210,29 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
 
             const anyListeners = listenersRef.current.get('*') || [];
             anyListeners.forEach((cb) => cb(data));
+    };
+    const startFallback = () => {
+      if (fallback || !token || !user || socketReady) return;
+      const endpoint = new URL(wsUrl);
+      endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
+      endpoint.pathname = endpoint.pathname.replace(/\/ws\/[^/]+$/, `/ws/events/${targetRestId}`);
+      endpoint.search = '';
+      fallback = openHttpEventConnection({url:endpoint.href, token, onMessage:handleMessage, onDenied:denied,
+        onState: value => { fallbackReady = value; if (!socketReady) publishState(value); }});
+    };
+    const connection = openSocketConnection({
+      url: wsUrl,
+      onRetry: () => { if (!fallbackReady) setConnectionPhase('reconnecting'); startFallback(); },
+      onState: value => {
+        socketReady = value;
+        if(value){clearTimeout(fallbackTimer);fallback?.dispose();fallback=undefined;fallbackReady=false;publishState(true);}
+        else if(!fallbackReady)publishState(false);
       },
+      onDenied: denied,
+      onMessage: handleMessage,
     });
+    // A stalled Upgrade must not hold up staff until every WebSocket retry fails.
+    if (!socketReady) fallbackTimer = setTimeout(startFallback, 4000);
     connectionRef.current = connection;
     const resume = () => connection.resume();
     const onVisible = () => { if (document.visibilityState === 'visible') resume(); };
@@ -226,6 +244,8 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
       window.removeEventListener('online', resume);
       window.removeEventListener('pageshow', resume);
       connection.dispose();
+      clearTimeout(fallbackTimer);
+      fallback?.dispose();
       if (connectionRef.current === connection) connectionRef.current = null;
     };
   }, [token, user?.id, user?.role, user?.restaurant_id, restaurantId, tableId, playChime, addNotification]);

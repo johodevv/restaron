@@ -2,6 +2,10 @@
 WebSocket router — Real-time ulanish va kanallar
 """
 import json
+import asyncio
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
+from app.core.security import security
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Depends
@@ -15,6 +19,70 @@ from app.models.table import Table
 from app.websockets.manager import manager
 
 router = APIRouter(prefix="/ws", tags=["⚡ WebSocket"])
+HTTP_EVENT_AUTH_SECONDS = 20
+
+
+class HttpEventSocket:
+    """Bounded adapter: the same authenticated staff routing as WebSocket."""
+    def __init__(self):
+        self.events = asyncio.Queue(maxsize=128)
+        self.closed = False
+
+    async def accept(self):
+        pass
+
+    async def send_text(self, message):
+        if self.closed:
+            raise ConnectionError('HTTP event stream closed')
+        self.events.put_nowait(message)
+
+    async def send_json(self, message):
+        await self.send_text(json.dumps(message, ensure_ascii=False, separators=(',', ':')))
+
+    async def close(self, code=1000):
+        self.closed = True
+
+
+@router.get('/events/{restaurant_id}')
+async def http_staff_events(restaurant_id: int, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    # Authenticate in a short independent DB session, never hold a connection
+    # or SQLite transaction open for the lifetime of the HTTP stream.
+    user = await authenticate_ws_token(credentials.credentials)
+    if user is None:
+        from fastapi import HTTPException
+        raise HTTPException(401, 'Sessiya yaroqsiz. Qaytadan kiring.')
+    if user.role.value != 'developer' and user.restaurant_id != restaurant_id:
+        from fastapi import HTTPException
+        raise HTTPException(403, 'Bu restoran uchun ruxsat yo‘q.')
+
+    async def stream():
+        socket = HttpEventSocket()
+        try:
+            await manager.connect(socket, restaurant_id, user_id=user.id,
+                role=user.role.value, username=user.username)
+            # Flush the initial response through buffering intermediaries.
+            yield ':' + ' ' * 2048 + '\n\n'
+            last_auth = asyncio.get_running_loop().time()
+            while not socket.closed:
+                current = asyncio.get_running_loop().time()
+                if current-last_auth >= HTTP_EVENT_AUTH_SECONDS:
+                    verified = await authenticate_ws_token(credentials.credentials)
+                    if verified is None or (verified.role.value != 'developer' and verified.restaurant_id != restaurant_id):
+                        yield 'data: ' + json.dumps({'type':'session_revoked','user_id':user.id}) + '\n\n'
+                        return
+                    last_auth = current
+                manager.update_heartbeat(socket)
+                try:
+                    message = await asyncio.wait_for(socket.events.get(), timeout=15)
+                    yield 'data: ' + message + '\n\n'
+                except asyncio.TimeoutError:
+                    yield ': keepalive\n\n'
+        finally:
+            await manager.disconnect(socket)
+    return StreamingResponse(stream(), media_type='text/event-stream', headers={
+        'Cache-Control':'no-store, no-transform', 'X-Accel-Buffering':'no',
+        'Content-Encoding':'identity',
+    })
 
 
 async def authenticate_ws_token(token: str) -> Optional[User]:
