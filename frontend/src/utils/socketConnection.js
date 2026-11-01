@@ -3,8 +3,9 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
   now = Date.now, later = setTimeout, cancelLater = clearTimeout,
   repeat = setInterval, cancelRepeat = clearInterval, random = Math.random }) {
   let socket, retry, heartbeat, deadline, disposed = false, denied = false, attempts = 0, lastSeen = 0, connectingSince = 0;
-  let lastManualRetry = -Infinity;
-  const clearTimers = () => { cancelLater(retry); cancelLater(deadline); cancelRepeat(heartbeat); };
+  let lastManualRetry = -Infinity, probe;
+  const clearProbe = () => { cancelLater(probe); probe = undefined; };
+  const clearTimers = () => { cancelLater(retry); cancelLater(deadline); cancelRepeat(heartbeat); clearProbe(); };
   const retire = () => {
     if (!socket) return;
     socket.onopen = socket.onclose = socket.onmessage = socket.onerror = null;
@@ -28,6 +29,15 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
       current.send(JSON.stringify({ type }));
     } catch { reconnect(); }
   };
+  const checkAlive = current => {
+    // Resume events often arrive together. Never postpone an existing deadline.
+    if (probe !== undefined) return;
+    probe = later(() => {
+      probe = undefined;
+      if (!disposed && socket === current) reconnect();
+    }, 5000);
+    send(current, 'ping');
+  };
   const connect = () => {
     if (disposed || denied) return;
     clearTimers(); retire();
@@ -43,14 +53,15 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
           if (!active()) return;
           if (now() - lastSeen > 60000) { reconnect(); return; }
           // Server pings already keep the channel alive. Probe only if it went quiet.
-          if (now() - lastSeen > 30000) send(current, 'ping');
+          if (now() - lastSeen > 30000) checkAlive(current);
         }, 25000);
       };
       current.onmessage = event => {
         if (!active()) return;
-        lastSeen = now();
         let data;
         try { data = JSON.parse(event.data); } catch { return; }
+        if (!data || typeof data !== 'object') return;
+        lastSeen = now(); clearProbe();
         if (data.type === 'ping') {
           send(current, 'pong');
           return;
@@ -84,7 +95,7 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
       if (socket?.readyState === 0 && now() - connectingSince < 12000) return;
       if (!socket || socket.readyState !== Socket.OPEN || now() - lastSeen > 45000) {
         attempts = 0; onState(false); connect();
-      } else send(socket, 'ping');
+      } else checkAlive(socket);
     },
     dispose() { disposed = true; clearTimers(); retire(); },
   };

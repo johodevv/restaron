@@ -19,6 +19,35 @@ function fixture() {
   return { connection, sockets, states, messages, denied, retries, timers, setClock: value => { clock = value; }, run(ms) { const [key, value] = [...timers].find(([, value]) => value.ms === ms); timers.delete(key); value.fn(); } };
 }
 
+test('phone resume detects a silently dead open channel within five seconds', () => {
+  const f=fixture();f.sockets[0].open();
+  f.setClock(10000);f.connection.resume();
+  assert.deepEqual(f.sockets[0].sent,[{type:'ping'}]);
+  f.run(5000);
+  assert.equal(f.states.at(-1),false);
+  f.run(1000);assert.equal(f.sockets.length,2);
+  f.connection.dispose();
+});
+
+test('resume bursts do not postpone the probe; a valid server reply cancels it', () => {
+  const f=fixture();const ws=f.sockets[0];ws.open();f.connection.resume();
+  const deadline=[...f.timers.keys()].find(key=>f.timers.get(key).ms===5000);
+  f.setClock(3000);f.connection.resume();f.connection.resume();
+  assert.equal(f.timers.get(deadline).ms,5000);assert.equal(ws.sent.length,1);
+  ws.message({type:'pong'});
+  assert.equal(f.timers.has(deadline),false);assert.equal(f.states.at(-1),true);
+  f.connection.resume();f.connection.dispose();assert.equal(f.timers.size,0);
+});
+
+test('malformed messages cannot keep a dead channel alive and late replies cannot revive retired sockets', () => {
+  const f=fixture();const old=f.sockets[0];old.open();f.connection.resume();
+  const late=old.onmessage;
+  old.onmessage({data:'not-json'});old.onmessage({data:'null'});
+  f.run(5000);f.run(1000);f.sockets[1].open();
+  late({data:JSON.stringify({type:'order_updated',id:1})});
+  assert.deepEqual(f.messages,[]);assert.equal(f.states.at(-1),true);f.connection.dispose();
+});
+
 test('heartbeat is answered without broadcasting or rerendering business subscribers', () => {
   const f = fixture(); const ws = f.sockets[0]; ws.open();
   ws.message({ type: 'ping' }); ws.message({ type: 'pong' }); ws.message({ type: 'order_updated', id: 7 });
