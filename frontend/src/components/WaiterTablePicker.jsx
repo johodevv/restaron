@@ -5,7 +5,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
   const showingOccupied = !!onOccupiedOnlyChange && occupiedOnly;
   const timeBucket = Math.floor(Date.now()/15000);
   const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId}), [tables, zone, showingOccupied, scope, userId, timeBucket]);
-  const scopedTitle = scope === 'mine' ? 'Mening stollarim' : scope === 'available' ? 'Bo‘sh stollar' : scope === 'all' ? 'Barcha stollar' : null;
+  const scopedTitle = scope === 'mine' ? 'Stollarim' : scope === 'available' ? 'Bo‘sh stollar' : scope === 'all' ? 'Barcha stollar' : null;
   useEffect(() => {
     if (!directory.zoneOptions.length) return;
     if (!directory.zoneOptions.some(option => option.value === zone)) onZone(directory.zoneOptions[0].value);
@@ -15,8 +15,8 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
       <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold">{label('Stol tanlang')}</h1>{headingActions}</div>
       <p className="text-sm text-slate-400 mt-1">{label('Avval zona, keyin stolni tanlang')}</p>
     </div>
-    {onScopeChange && <nav aria-label={label('Stol filtri')} className="grid grid-cols-3 gap-2 px-4 pb-3 shrink-0">
-      {[[ 'all', 'Barcha stollar', directory.active.length ], [ 'mine', 'Mening stollarim', directory.mineCount ], [ 'available', 'Bo‘sh stollar', directory.availableCount ]].map(([value,text,count]) =>
+    {onScopeChange && <nav aria-label={label('Stol filtri')} className="grid grid-cols-1 gap-2 px-4 pb-3 shrink-0">
+      {[[ 'mine', 'Stollarim', directory.mineCount ]].map(([value,text,count]) =>
         <button key={value} type="button" aria-pressed={scope === value} onClick={() => onScopeChange(value)}
           className={`min-h-[48px] rounded-xl px-2 py-2 text-sm font-bold border ${scope === value ? 'bg-emerald-700 border-emerald-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-200'}`}>
           {label(text)} <span className="ml-1 inline-block rounded-md bg-black/25 px-1.5 py-0.5 text-xs">{count}</span>

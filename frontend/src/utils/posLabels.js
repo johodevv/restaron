@@ -1,8 +1,9 @@
 import { latinToCyrillic } from '../context/LanguageContext';
 
 const labels = [
+  ['Tanlandi', 'Выбрано', 'Selected'],
   ['Kategoriyalar', 'Категории', 'Categories'], ['Kategoriya tanlash', 'Выбрать категорию', 'Choose category'],
-  ['Tez tanlov', 'Быстрый выбор', 'Quick picks'], ['Mening stollarim', 'Мои столы', 'My tables'],
+  ['Tez tanlov', 'Быстрый выбор', 'Quick picks'], ['Stollarim', 'Мои столы', 'My tables'],
   ['Bo‘sh stollar', 'Свободные столы', 'Free tables'], ['Barcha stollar', 'Все столы', 'All tables'],
   ['Stol filtri', 'Фильтр столов', 'Table filter'], ['Stol ochilmoqda...', 'Стол открывается...', 'Opening table...'],
   ['Stol boshqa ofitsiantga biriktirildi.', 'Стол передан другому официанту.', 'The table was assigned to another waiter.'],
