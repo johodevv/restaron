@@ -103,5 +103,23 @@ has explicit volumes. See RECOVERY_AND_ROLLOUT.md for activation and limitations
 Validation: 16 maintenance/backup/performance tests and 46 Windows/supervision
 tests passed; all three maintenance tests were rerun after adding interrupted
 external-copy recovery. A new private live full bundle (25 tables, 162 files)
-was verified and restored separately. External backup location still requires
-the user's directory; no external destination was guessed.
+was verified and restored separately. The user subsequently selected storage
+inside RestAron; no external backup location is configured.
+
+## Stage 8 — acceptance and portable installation
+
+Full backend validation: 287 passed. Windows/update/supervision/portability:
+48 passed. Frontend: 58 passed and final production compilation passed.
+857 local ASGI workload requests completed without errors. See
+FINAL_VALIDATION_2026-11-01.md for the latency table and practical limits.
+
+Final fixes normalize Windows printer case/LAN port aliases and rebuild unusable
+copied Python environments while preserving old environments and business data.
+Backup inventories stream rows and remain compatible with the original bundles;
+all 12 affected recovery/maintenance scenarios passed after these changes.
+The first installer check passed on the real checkout without installation.
+
+Software changes and automated checks are complete. Activation is not automatic:
+outstanding real receipts require paper inspection before the new FIFO worker is
+started. Actual second-computer/printer acceptance is still required after
+installation using the documented two-step workflow.

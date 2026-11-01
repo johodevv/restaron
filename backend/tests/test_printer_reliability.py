@@ -11,14 +11,15 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.mark.parametrize('state', ['pending', 'uncertain', 'paused'])
-async def test_physical_printer_fifo_blocks_alias_and_allows_other_printers(env, state):
+@pytest.mark.parametrize('names', [('192.0.2.1', '192.0.2.1:09100'), ('POSPrinter', 'posprinter')])
+async def test_physical_printer_fifo_blocks_alias_and_allows_other_printers(env, state, names):
     rid, _, _ = env
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as db:
-        first = PrintJob(restaurant_id=rid, printer_name='192.0.2.1', raw_text='original',
+        first = PrintJob(restaurant_id=rid, printer_name=names[0], raw_text='original',
             status=state, next_attempt_at=now+timedelta(seconds=30))
         db.add(first);await db.flush()
-        db.add(PrintJob(restaurant_id=rid, printer_name='192.0.2.1:9100', raw_text='cancel',
+        db.add(PrintJob(restaurant_id=rid, printer_name=names[1], raw_text='cancel',
             status='pending', ticket_type='cancel', next_attempt_at=now))
         other = PrintJob(restaurant_id=rid, printer_name='OTHER', raw_text='other',
             status='pending', next_attempt_at=now)

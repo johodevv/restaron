@@ -80,3 +80,15 @@ def test_manifest_cannot_escape_its_directory(recovery, tmp_path):
     with pytest.raises(ValueError, match='Unsafe'):
         restore_isolated(bundle, tmp_path / 'refused')
     assert not (tmp_path / 'refused').exists()
+
+
+def test_original_bundle_inventory_remains_restorable(recovery, tmp_path):
+    database, _, _, bundle = recovery
+    create_bundle(database, bundle, {})
+    path = bundle / 'manifest.json'
+    manifest = json.loads(path.read_text())
+    manifest['baseline'] = database_inventory(bundle / 'database.db', ordered=False)
+    path.write_text(json.dumps(manifest))
+    verify_bundle(bundle)
+    restored = restore_isolated(bundle, tmp_path / 'legacy_restore')
+    assert database_inventory(restored / 'database.db') == database_inventory(database)

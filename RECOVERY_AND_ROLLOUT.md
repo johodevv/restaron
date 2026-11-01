@@ -21,10 +21,11 @@ Once per day it also snapshots uploads, receipt PDFs and available private
 configuration files into a verified `full_*` bundle. Verified daily bundles
 expire after 14 days; incomplete bundles are retained for inspection.
 
-Set `BACKUP_EXTRA_DIR` to an approved external disk/network directory to keep an
-independent copy. Missing/unavailable external storage is reported as a backup
-failure; an interrupted full copy is retried. A local backup does not protect
-against losing the computer's drive. PostgreSQL deployments require a separately
+The user selected project-local storage. Defaults keep database and full backups
+under `backend/zaxira`, inside the copied RestAron directory. No external folder
+is configured. An optional `BACKUP_EXTRA_DIR` is supported if requested later.
+A local backup does not protect against losing the computer's drive.
+PostgreSQL deployments require a separately
 configured pg_dump/restore schedule; this SQLite backup worker reports that
 requirement instead of claiming a PostgreSQL backup succeeded.
 
@@ -50,3 +51,25 @@ backup and verify an external recovery copy before retiring old backups.
 
 Generated scratch directories and prior build backups from earlier work were
 not mass-deleted: their ownership and recovery value must be checked individually.
+
+## Boshqa Windows kompyuterga ko‘chirish
+
+1. Eski kompyuterda yangi buyurtmalarni to‘xtating, cheklarni tekshiring va
+   `RESTARON_XIZMATNI_TOXTATISH.bat` bilan xizmatni to‘xtating. Keyin butun
+   RestAron papkasini ko‘chiring: `backend/restaron.db`, `.env`, `uploads`,
+   `receipts_archive`, `zaxira`, `backups` va tunnel sozlamalari ham birga bo‘lsin.
+   GitHub’dan kodni yuklashning o‘zi restoran ma’lumotlarini ko‘chirmaydi.
+2. Yangi kompyuterga Python 3.12 64-bit va Node.js o‘rnating. Kutubxonalarni
+   birinchi o‘rnatish uchun internet kerak. `1_BIRINCHI_ORNATISH.bat`ni bajaring.
+   Ko‘chirilgan Python muhiti ishlamasa, u RestAron ichidagi
+   `backups/environments`ga saqlanadi va yangi muhit yaratiladi; baza o‘zgarmaydi.
+3. `2_SERVERNI_ORNATISH.bat`ni administrator huquqi bilan bajaring. U Windows
+   vazifasini yangi papka yo‘liga o‘rnatadi. Shundan keyin Windows yuklanganda
+   server avtomatik ishga tushadi. Papkani ko‘chirishning o‘zi buni yoqmaydi.
+4. USB printer drayverlarini o‘rnating; LAN printer IP manzillari va yangi
+   kompyuterning tarmoq/firewall holatini tekshiring. Sinov buyurtmasi va cheki
+   bilan qabul qiling. Bitta tunnelni ikki serverda bir vaqtda ishlatmang.
+
+Hozirgi loyiha baza/media/zaxira uchun standart, loyiha ichidagi yo‘llardan
+foydalanadi; boshqa kompyuterdagi `C:\RestAron` manzili majburiy emas. Agar
+keyinchalik `.env`ga tashqi mutlaq yo‘l yozilsa, ko‘chirishda uni tekshirish kerak.

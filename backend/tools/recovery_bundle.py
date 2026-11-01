@@ -22,7 +22,7 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def database_inventory(database):
+def database_inventory(database, ordered=True):
     with closing(sqlite3.connect(Path(database).resolve(strict=True).as_uri() + '?mode=ro', uri=True)) as db:
         db.execute('PRAGMA query_only=ON')
         db.execute('BEGIN')
@@ -33,12 +33,25 @@ def database_inventory(database):
         tables = {}
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
             quoted = '"' + name.replace('"', '""') + '"'
-            rows = []
-            for row in db.execute('SELECT * FROM ' + quoted):
+            columns = db.execute('PRAGMA table_info(' + quoted + ')').fetchall()
+            keys = [column[1] for column in sorted(columns, key=lambda column: column[5]) if column[5]]
+            names = keys + [column[1] for column in columns if column[1] not in keys]
+            ordering = ','.join('"' + name.replace('"', '""') + '"' for name in names)
+            rows = []  # Used only to verify bundles made by the original tool.
+            digest = hashlib.sha256()
+            count = 0
+            query = 'SELECT * FROM ' + quoted + (' ORDER BY ' + ordering if ordered else '')
+            for row in db.execute(query):
                 encoded = json.dumps(row, ensure_ascii=True, default=lambda x: {'blob': x.hex()}, allow_nan=False)
-                rows.append(hashlib.sha256(encoded.encode()).digest())
-            tables[name] = {'rows': len(rows), 'sha256': hashlib.sha256(b''.join(sorted(rows))).hexdigest()}
+                if ordered:
+                    digest.update(encoded.encode() + b'\n')
+                else:
+                    rows.append(hashlib.sha256(encoded.encode()).digest())
+                count += 1
+            tables[name] = {'rows': count, 'sha256': digest.hexdigest() if ordered else hashlib.sha256(b''.join(sorted(rows))).hexdigest()}
         result = {'tables': tables, 'integrity': integrity}
+        if ordered:
+            result['inventory_ordering'] = 'primary_key_v2'
         if 'print_jobs' in tables:
             db.row_factory = sqlite3.Row
             result['print_inventory'] = [dict(r) for r in db.execute('''SELECT id, restaurant_id,
@@ -116,7 +129,7 @@ def verify_bundle(bundle):
     actual = {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()}
     if actual != set(manifest['files']) | {'manifest.json'}:
         raise ValueError('Unexpected files in recovery bundle')
-    if database_inventory(bundle / 'database.db') != manifest['baseline']:
+    if database_inventory(bundle / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
         raise ValueError('Restored records differ from the recorded baseline')
     return manifest
 
@@ -134,7 +147,7 @@ def restore_isolated(bundle, destination):
         shutil.copy2(_safe_file(bundle, name), target)
         if sha256(target) != manifest['files'][name]:
             raise ValueError('Restored file checksum mismatch')
-    if database_inventory(destination / 'database.db') != manifest['baseline']:
+    if database_inventory(destination / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
         raise ValueError('Restored database content mismatch')
     return destination
 

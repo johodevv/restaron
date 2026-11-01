@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
+import json
 import os
 import re
 from pathlib import Path
@@ -41,11 +42,21 @@ def backup_cycle():
         if not re.fullmatch(r'full_\d{8}T\d{12}Z', candidate.name) or candidate.is_symlink():
             continue
         try:
-            manifest = verify_bundle(candidate)
-        except (OSError, ValueError):
+            manifest = json.loads((candidate / 'manifest.json').read_text(encoding='utf-8'))
+            datetime.fromisoformat(manifest['created_at'])
+        except (OSError, ValueError, KeyError, TypeError):
             logger.warning('Incomplete/damaged recovery bundle retained for inspection: %s', candidate.name)
             continue
         bundles.append((candidate, manifest))
+    # Do not rehash two weeks of media every hour. Verify the latest usable
+    # bundle; older bundles are fully checked only before retention removes them.
+    while bundles:
+        try:
+            verify_bundle(bundles[0][0])
+            break
+        except (OSError, ValueError):
+            logger.warning('Damaged latest recovery bundle retained for inspection: %s', bundles[0][0].name)
+            bundles.pop(0)
     latest = bundles[0][1] if bundles else None
     if latest is None or now-datetime.fromisoformat(latest['created_at']) >= timedelta(days=1):
         sources = {'uploads': settings.UPLOAD_DIR}
@@ -74,6 +85,7 @@ def backup_cycle():
         if bundle.is_symlink() or bundle.resolve().parent != root:
             continue
         if now-datetime.fromisoformat(manifest['created_at']) > timedelta(days=14):
+            verify_bundle(bundle)
             shutil.rmtree(bundle)
     backup_state.update(last_success_at=now.isoformat(), last_error=None)
 

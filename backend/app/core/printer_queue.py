@@ -73,9 +73,13 @@ def get_printer_key(printer_name: Optional[str]) -> str:
         if ":" in raw:
             parts = raw.split(":")
             port = parts[1] if len(parts) > 1 and parts[1] else "9100"
+            try:
+                port = str(int(port))
+            except ValueError:
+                port = '9100'  # Matches the transport's legacy default fallback.
             return f"{parts[0]}:{port}"
         return f"{raw}:9100"
-    return raw if raw else "__default__"
+    return raw.casefold() if raw else "__default__"
 
 
 def get_printer_lock(printer_key: str) -> asyncio.Lock:

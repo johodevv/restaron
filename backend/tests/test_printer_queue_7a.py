@@ -82,7 +82,9 @@ async def test_printer_key_normalization():
     assert get_printer_key("192.168.1.100:9200") == "192.168.1.100:9200"
 
     # USB
-    assert get_printer_key("XP-Q80A") == "XP-Q80A"
+    assert get_printer_key("XP-Q80A") == "xp-q80a"
+    assert get_printer_key('xp-q80a') == get_printer_key('XP-Q80A')
+    assert get_printer_key('192.168.1.100:09100') == get_printer_key('192.168.1.100')
     assert get_printer_key("") == "__default__"
     assert get_printer_key(None) == "__default__"
 

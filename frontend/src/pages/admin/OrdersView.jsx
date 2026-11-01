@@ -461,6 +461,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
           <input
             type="text"
             value={searchQuery}
+            maxLength={100}
             onChange={(e) => { setSearchQuery(e.target.value); setPage(0); }}
             placeholder={
               isDelivery

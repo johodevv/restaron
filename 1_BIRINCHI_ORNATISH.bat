@@ -62,10 +62,14 @@ if errorlevel 1 goto npm_missing
 
 if not exist "backend\requirements.txt" goto files_missing
 if not exist "frontend\package.json" goto files_missing
-if not exist "backend\.venv" goto environment_ready
-if not exist "backend\.venv\Scripts\python.exe" goto environment_invalid
-"backend\.venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,12) and sys.maxsize > 2**32 else 1)" >nul 2>&1
-if errorlevel 1 goto environment_invalid
+if not exist "tools\prepare_python.py" goto files_missing
+if /i "%~1"=="--check" (
+    %PY_CMD% "tools\prepare_python.py" --check
+    if errorlevel 1 goto failed
+    goto check_ok
+)
+%PY_CMD% "tools\prepare_python.py"
+if errorlevel 1 goto failed
 :environment_ready
 if /i "%~1"=="--check" goto check_ok
 
@@ -132,12 +136,6 @@ echo.
 pause
 exit /b 0
 
-:environment_invalid
-echo.
-echo XATO: backend\.venv eski kompyuterga tegishli yoki Python versiyasi 3.12 emas.
-echo Backend ichidagi .venv papkasini .venv_eski2 deb qayta nomlang.
-echo Keyin shu BAT faylini qayta ishga tushiring. Baza fayliga tegmang.
-goto failed
 :npm_missing
 echo XATO: npm.cmd topilmadi. Node.js o'rnatuvchisida npm ni ham o'rnating.
 goto failed
