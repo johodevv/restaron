@@ -33,6 +33,19 @@ class AuditLogResponse(BaseModel):
         from_attributes = True
 
 
+@router.get('/kitchen-cancellations', response_model=List[AuditLogResponse])
+async def kitchen_cancellations(restaurant_id: int,
+    limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(require_role('admin', 'developer'))):
+    if current_user.role != 'developer' and current_user.restaurant_id != restaurant_id:
+        raise HTTPException(404, 'Restoran topilmadi')
+    rows = await db.scalars(select(AuditLog).where(
+        AuditLog.restaurant_id == restaurant_id, AuditLog.user_role == 'waiter',
+        AuditLog.action.in_(['delete_kitchen_item', 'cancel_kitchen_item_qty']))
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(offset).limit(limit))
+    return rows.all()
+
+
 @router.get("/", response_model=List[AuditLogResponse], summary="Audit loglar ro'yxati (filtrlash va pagination bilan)")
 async def list_audit_logs(
     restaurant_id: int,

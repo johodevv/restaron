@@ -17,6 +17,7 @@ import { ReceiptsArchiveTab } from './ReceiptsArchiveTab';
 import { PaymentsReportTab } from './PaymentsReportTab';
 import { WaiterKpiTab } from './WaiterKpiTab';
 import { RestaurantSettingsTab } from './RestaurantSettingsTab';
+import KitchenCancellationsTab from './KitchenCancellationsTab';
 const POSView = React.lazy(() => import('./POSView'));
 import BookingModal from '../../components/BookingModal';
 import {
@@ -52,7 +53,6 @@ import {
   Receipt,
   UserMinus,
   BellRing,
-  Power,
   ShieldCheck,
   Lock,
   Wallet,
@@ -72,6 +72,7 @@ export const AdminDashboard = () => {
   const { activeThemes, setActiveThemes, allThemes } = useTheme();
   const { addEventListener, playChime } = useWebSocket();
   const [activePrintAlert, setActivePrintAlert] = useState(null);
+  const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
   useEffect(() => {
@@ -102,7 +103,6 @@ export const AdminDashboard = () => {
   const [thermalTitle, setThermalTitle] = useState('Chek');
   const [selectedBillTable, setSelectedBillTable] = useState(null);
   const [staffActionLoading, setStaffActionLoading] = useState(null);
-  const [staffView, setStaffView] = useState('active');
   const [staffNotice, setStaffNotice] = useState(null);
   const [staffToDismiss, setStaffToDismiss] = useState(null);
   const [staffDismissError, setStaffDismissError] = useState('');
@@ -162,7 +162,7 @@ export const AdminDashboard = () => {
         (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
         api.get(`/menu/full/${restaurantId}`).catch(() => []),
         api.get(`/tables/?restaurant_id=${restaurantId}`).catch(error => { setTablesError(error.message); return null; }),
-        (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}`)).catch(() => []),
+        (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}&is_active=true`)).catch(() => []),
         api.get(`/orders/calls?restaurant_id=${restaurantId}`).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/reviews/?restaurant_id=${restaurantId}`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve(null) : api.get('/stats/lan-info')).catch(() => null),
@@ -222,7 +222,9 @@ export const AdminDashboard = () => {
     loadAll();
 
     const unsubscribe = addEventListener('*', (event) => {
-      if (event.type === 'call_waiter' || event.type === 'call_completed') {
+      if (event.type === 'kitchen_item_cancelled' && user?.role !== 'cashier') {
+        setKitchenCancellation(event);
+      } else if (event.type === 'call_waiter' || event.type === 'call_completed') {
         api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((d) => setWaiterCalls(d || [])).catch(() => {});
       } else if (event.type === 'stop_list_updated') {
         setCategories(groups => groups.map(group => ({ ...group, items: (group.items || []).map(item =>
@@ -281,7 +283,7 @@ export const AdminDashboard = () => {
     }
   };
 
-  // A dismissed account remains in history and is shown in the inactive list.
+  // Remove dismissed staff from the list while preserving their accounting history.
   const handleDeleteStaff = (staffId) => {
     setStaffDismissError('');
     setStaffToDismiss(staff.find(person => person.id === staffId) || null);
@@ -293,23 +295,11 @@ export const AdminDashboard = () => {
     setStaffDismissError('');
     try {
       await api.delete(`/users/${target.id}`);
-      setStaff(previous => previous.map(person => person.id === target.id ? { ...person, is_active: false } : person));
+      setStaff(previous => previous.filter(person => person.id !== target.id));
       setStaffToDismiss(null);
-      setStaffNotice({ type: 'success', message: `${target.full_name || target.username} bo‘shatildi. Tizimga kirishi yopildi; tarixi “Nofaol” bo‘limida saqlanadi.` });
+      setStaffNotice({ type: 'success', message: `${target.full_name || target.username} ro‘yxatdan olib tashlandi. Tizimga kirishi yopildi; oldingi hisob tarixi saqlangan.` });
     } catch (err) {
       setStaffDismissError(err.message || 'Xodimni bo‘shatib bo‘lmadi. Qayta urinib ko‘ring.');
-    } finally { setStaffActionLoading(null); }
-  };
-
-  const handleToggleStaffActive = async (staffId, currentStatus) => {
-    if (staffActionLoading !== null) return;
-    setStaffActionLoading(staffId);
-    try {
-      const updated = await api.patch(`/users/${staffId}`, { is_active: !currentStatus });
-      setStaff(previous => previous.map(person => person.id === staffId ? updated : person));
-      setStaffNotice({ type: 'success', message: currentStatus ? 'Xodim nofaol qilindi.' : 'Xodim qayta faollashtirildi. Endi yangi login bilan kirishi mumkin.' });
-    } catch (err) {
-      setStaffNotice({ type: 'error', message: err.message || 'Holatni o‘zgartirib bo‘lmadi.' });
     } finally { setStaffActionLoading(null); }
   };
 
@@ -664,6 +654,11 @@ export const AdminDashboard = () => {
     <div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full min-h-full flex flex-col gap-1 py-1' : 'w-full py-2 pb-24 space-y-4'}`}>
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
       {tab !== 'pos' && <PrinterStatusBanner />}
+      {kitchenCancellation && user?.role !== 'cashier' && <div role="alert" className="p-3 rounded-xl border border-amber-500 bg-amber-950 text-amber-100 flex flex-wrap items-center gap-3">
+        <p className="flex-1 text-sm"><strong>{kitchenCancellation.waiter_name}</strong>: {kitchenCancellation.dish_name} × {kitchenCancellation.cancelled_qty} bekor qilindi. Stol: {kitchenCancellation.table ?? 'stolsiz'}.</p>
+        <button type="button" className="min-h-[44px] px-3 rounded-lg border border-amber-500 font-bold" onClick={() => { setTab('kitchen_cancellations'); setKitchenCancellation(null); }}>Ko‘rish</button>
+        <button type="button" aria-label="Xabarni yopish" className="min-h-[44px] min-w-[44px]" onClick={() => setKitchenCancellation(null)}><X size={20} /></button>
+      </div>}
       <AdminPrimaryNavigation tab={tab} onNavigate={next => {
         if (next === 'pos') setReturnToTablesToken(value => value + 1);
         setTab(next);
@@ -769,6 +764,7 @@ export const AdminDashboard = () => {
       <div className={`admin-work-area ${!['pos', 'tables'].includes(tab) ? 'with-sections' : ''}`}>
         <AdminSectionNavigation tab={tab} onNavigate={setTab} role={user?.role} />
         <section className="admin-page-content" aria-label="Tanlangan bo‘lim">
+      {tab === 'kitchen_cancellations' && user?.role !== 'cashier' && <KitchenCancellationsTab restaurantId={restaurantId} />}
       {/* TAB 1: OVERVIEW */}
       {tab === 'overview' && (
         <div className="space-y-6">
@@ -1260,15 +1256,12 @@ export const AdminDashboard = () => {
           </form>
 
           <div className="space-y-3">
-            <div role="group" aria-label="Xodimlar holati" className="flex flex-wrap gap-2">
-              {[['active', 'Faol', staff.filter(person => person.is_active).length], ['inactive', 'Nofaol', staff.filter(person => !person.is_active).length]].map(([value, name, count]) => <button type="button" key={value} aria-pressed={staffView === value} onClick={() => setStaffView(value)} className={`min-h-[48px] px-5 rounded-xl font-bold border ${staffView === value ? 'bg-emerald-700 border-emerald-400 text-white' : 'bg-slate-800 border-slate-600 text-slate-200'}`}>{name} ({count})</button>)}
-            </div>
-            <p className="text-sm text-theme-muted">{staffView === 'active' ? 'Ishlayotgan xodimlar. O‘z hisobingizni bo‘shatib bo‘lmaydi.' : 'Nofaol va bo‘shatilgan xodimlar. Buyurtmalar tarixi saqlangan.'}</p>
+            <p className="text-sm text-theme-muted">Faol xodimlar. Bo‘shatilgan xodimlar ro‘yxatdan olib tashlanadi; oldingi hisoblar saqlanadi.</p>
             {staffNotice && <p role={staffNotice.type === 'error' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${staffNotice.type === 'error' ? 'bg-red-950/40 border-red-700 text-red-200' : 'bg-emerald-950/40 border-emerald-700 text-emerald-200'}`}>{staffNotice.message}</p>}
           </div>
           {/* Staff List */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {staff.filter(person => staffView === 'active' ? person.is_active : !person.is_active).map((s) => (
+            {staff.filter(person => person.is_active).map((s) => (
               <div
                 key={s.id}
                 data-testid={`staff-card-${s.id}`}
@@ -1292,12 +1285,12 @@ export const AdminDashboard = () => {
                 </div>
 
                 <div className="pt-3 border-t border-theme-border/60 flex items-center gap-2">
-                  {s.id === user?.id ? <span className="text-sm text-theme-muted">Bu sizning hisobingiz</span> : s.is_active ? <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />Bo‘shatish</button> : <button type="button" onClick={() => handleToggleStaffActive(s.id, false)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><Power size={18} />Qayta faollashtirish</button>}
+                  {s.id === user?.id ? <span className="text-sm text-theme-muted">Bu sizning hisobingiz</span> : <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />Bo‘shatish</button>}
                 </div>
               </div>
             ))}
           </div>
-          {!staff.some(person => staffView === 'active' ? person.is_active : !person.is_active) && <p className="py-8 text-center text-theme-muted">Bu bo‘limda xodim yo‘q.</p>}
+          {!staff.some(person => person.is_active) && <p className="py-8 text-center text-theme-muted">Bu bo‘limda xodim yo‘q.</p>}
         </div>
       )}
 

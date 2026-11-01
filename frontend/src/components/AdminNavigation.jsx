@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ShoppingCart, Table, Settings, LayoutDashboard, Archive, Users, Wallet, UtensilsCrossed, FileSpreadsheet, Trophy, Palette, Star, RefreshCw } from 'lucide-react';
 
 const sections = [
-  { title: 'Savdo va hisob', items: [['overview', 'Xulosa', LayoutDashboard], ['receipts', 'Cheklar arxivi', Archive], ['debts', 'Qarzlar', Wallet], ['payments', 'Kassa hisoboti', FileSpreadsheet]] },
+  { title: 'Savdo va hisob', items: [['overview', 'Xulosa', LayoutDashboard], ['receipts', 'Cheklar arxivi', Archive], ['kitchen_cancellations', 'Taom bekor qilishlar', Archive], ['debts', 'Qarzlar', Wallet], ['payments', 'Kassa hisoboti', FileSpreadsheet]] },
   { title: 'Restoran', items: [['menu', 'Menyu va taomlar', UtensilsCrossed], ['staff', 'Xodimlar', Users], ['waiter_kpi', 'Ofitsiantlar KPI', Trophy], ['reviews', 'Baholar', Star]] },
   { title: 'Sozlash', items: [['settings', 'Restoran sozlamalari', Settings], ['themes', 'Dizayn va temalar', Palette]] },
 ];

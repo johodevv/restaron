@@ -157,6 +157,7 @@ async def create_user(
 @router.get("/", response_model=List[UserResponse], summary="Xodimlar ro'yxati")
 async def list_users(
     role: Optional[UserRole] = None,
+    is_active: Optional[bool] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
@@ -172,6 +173,8 @@ async def list_users(
 
     if role:
         query = query.where(User.role == role)
+    if is_active is not None:
+        query = query.where(User.is_active == is_active)
 
     result = await db.execute(query.order_by(User.created_at.desc()))
     users = result.scalars().all()

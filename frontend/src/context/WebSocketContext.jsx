@@ -168,6 +168,10 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
                 title: `🔔 Yangi buyurtma — Stol #${data.table_number}`,
                 message: `${data.order_number} keldi. Jami: ${(data.total || 0).toLocaleString()} so'm`,
               });
+            } else if (data.type === 'kitchen_item_cancelled' && ['admin', 'developer'].includes(user?.role)) {
+              playChime('urgent');
+              addNotification({ type: 'warning', title: 'Oshxonadagi taom bekor qilindi',
+                message: `${data.waiter_name}: ${data.dish_name} × ${data.cancelled_qty}. Stol: ${data.table ?? 'stolsiz'}.` });
             } else if (data.type === 'call_waiter') {
               playChime('urgent');
               // 5. navigator.vibrate mavjud bo'lsa call_waiter chaqiruvida [200, 100, 200]

@@ -21,6 +21,7 @@ import WaiterTablePicker from '../../components/WaiterTablePicker';
 import MenuCategories from '../../components/MenuCategories';
 import CounterOrderPicker from '../../components/CounterOrderPicker';
 import { openCounterOrders } from '../../utils/counterOrders';
+import { tableAccessWarning, assignmentDisplacesWaiter } from '../../utils/tableDirectory';
 import confetti from 'canvas-confetti';
 import {
   UtensilsCrossed,
@@ -125,6 +126,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [transferZone, setTransferZone] = useState('');
   const [showTableBrowser, setShowTableBrowser] = useState(false);
   const [browsingTables, setBrowsingTables] = useState(true);
+  const browsingTablesRef = useRef(browsingTables);
+  browsingTablesRef.current = browsingTables;
+  const openedTableSnapshotRef = useRef(null);
+  const assignmentNoticeRef = useRef(null);
   const [browsingCounterOrders, setBrowsingCounterOrders] = useState(false);
   const [openingCounterOrderId, setOpeningCounterOrderId] = useState(null);
   const [customerDetailsOpen, setCustomerDetailsOpen] = useState(false);
@@ -570,6 +575,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   // Load active order for selected table (accepts table object or table id)
   const fetchTableActiveOrder = async (tblOrId) => {
+    if (user?.role === 'waiter' && browsingTablesRef.current) return;
     const tableIdToFetch = typeof tblOrId === 'object' ? tblOrId?.id : tblOrId;
     if (!tableIdToFetch) return;
     if (selectionKeyRef.current !== `table:${tableIdToFetch}`) return;
@@ -605,6 +611,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   useEffect(() => {
     if (selectedTable && orderType === 'table') {
+      if (openedTableSnapshotRef.current === selectedTable.id) {
+        openedTableSnapshotRef.current = null;
+        return;
+      }
       if (activeOrderRef.current?.table_id !== selectedTable.id) setActiveOrder(null);
       fetchTableActiveOrder(selectedTable);
     }
@@ -612,8 +622,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   const selectedTableRef = useRef(selectedTable);
   useEffect(() => {
-    selectedTableRef.current = selectedTable;
-  }, [selectedTable]);
+    selectedTableRef.current = browsingTables ? null : selectedTable;
+  }, [selectedTable, browsingTables]);
 
   // 4. Qayta yuklash: 'restaron:ws-open', 'visibilitychange' (ko'rinadigan) va 'online' hodisalarida
   // Zaxira sifatida sahifa ko'rinib turganda har 30 soniyada tables ro'yxatini yangilash
@@ -698,7 +708,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     return () => {
       clearInterval(timer);
       // The server retains ownership if a queued order was committed meanwhile.
-      api.post(`/tables/${tableId}/release-claim`, {}).catch(() => {});
+      api.post(`/tables/${tableId}/release-claim`, {}).then(fresh => {
+        setTables(previous => previous.map(table => table.id === tableId ? {...table,...fresh} : table));
+      }).catch(() => {});
     };
   }, [selectedTable?.id, browsingTables, orderType, user?.id]);
 
@@ -711,14 +723,17 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           && mutationQueueRef.current?.has(selectionKeyRef.current)
           && (eventTableId === selectedTable?.id || event.order?.id === activeOrderRef.current?.id)) return;
       if (event.type === 'table_assignment_changed') {
+        if (eventTableId === selectedTable?.id && (event.assigned_waiter_id == null || event.assigned_waiter_id === user?.id)) assignmentNoticeRef.current = null;
         setTables(previous => previous.map(table => table.id === eventTableId ? {
           ...table, assigned_waiter_id: event.assigned_waiter_id,
-          assigned_waiter_name: event.assigned_waiter_name, assignment_expires_at: null,
+          assigned_waiter_name: event.assigned_waiter_name, assignment_expires_at: event.assignment_expires_at ?? null,
         } : table));
-        if (user?.role === 'waiter' && selectedTable?.id === eventTableId && event.assigned_waiter_id !== user.id) {
-          setOrderReadError(label('Stol boshqa ofitsiantga biriktirildi.'));
-          if (!mutationQueueRef.current.pending) setBrowsingTables(true);
-          showToast(label('Stol boshqa ofitsiantga biriktirildi.'), 'warning');
+        if (user?.role === 'waiter' && assignmentDisplacesWaiter(event, user.id, selectedTable?.id, browsingTablesRef.current)) {
+          const message = tableAccessWarning(event, user.id);
+          setOrderReadError(message);
+          if (!mutationQueueRef.current.pending) { browsingTablesRef.current = true; setBrowsingTables(true); }
+          const noticeKey = `${eventTableId}:${event.assigned_waiter_id}`;
+          if (assignmentNoticeRef.current !== noticeKey) { assignmentNoticeRef.current = noticeKey; showToast(message, 'warning'); }
         }
       } else if (event.type === 'call_waiter') {
         if (user?.role === 'cashier') return;
@@ -1196,15 +1211,26 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   const openTable = async table => {
     if (mutationQueueRef.current.pending || openingTableLock.current) return;
+    const warning = user?.role === 'waiter' && tableAccessWarning(table, user.id);
+    if (warning) { showToast(warning, 'warning'); return; }
     openingTableLock.current = true; setOpeningTableId(table.id);
     try {
-      const fresh = user?.role === 'waiter' ? await api.post(`/tables/${table.id}/claim`, {}) : table;
+      const snapshot = user?.role === 'waiter' ? await api.post(`/tables/${table.id}/open`, {}) : null;
+      const fresh = snapshot?.table || table;
       setTables(previous => previous.map(value => value.id === table.id ? {...value,...fresh} : value));
       latestRequestIdRef.current += 1;
       selectionKeyRef.current = `table:${table.id}`;
-      setActiveOrder(null); setSelectedTable(fresh); setBrowsingTables(false);
+      if (snapshot) {
+        fetchVersionRef.current += 1;
+        const order = snapshot.orders?.[0] || null;
+        activeOrderRef.current = order;
+        setActiveOrder(order); setKitchenNote(order?.kitchen_note || '');
+        setOrderReadError(null); setOrderLoading(false);
+        openedTableSnapshotRef.current = selectedTable?.id !== table.id ? table.id : null;
+      } else setActiveOrder(null);
+      setSelectedTable(fresh); setBrowsingTables(false);
       setMobileTab('menu'); setSearchItemQuery('');
-      if (selectedTable?.id === table.id) fetchTableActiveOrder(fresh);
+      if (!snapshot && selectedTable?.id === table.id) fetchTableActiveOrder(fresh);
     } catch (error) {
       showToast(error.message || 'Stolni ochib bo‘lmadi', 'warning'); loadInitialData();
     } finally { openingTableLock.current = false; setOpeningTableId(null); }

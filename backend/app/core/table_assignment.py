@@ -18,6 +18,12 @@ CLAIM_SECONDS = 120
 _resource_id = TypeAdapter(int)
 
 
+async def waiter_access_message(db, waiter_id):
+    owner = await db.get(User, waiter_id)
+    name = (owner.full_name or owner.username) if owner else 'Boshqa ofitsiant'
+    return f'Bu stolga kira olmaysiz. Mas’ul ofitsiant: {name}.'
+
+
 async def open_accounts(db, table_ids):
     rows = (await db.execute(select(Order, User.full_name, User.role)
         .outerjoin(User, User.id == Order.waiter_id)
@@ -72,9 +78,7 @@ async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, relea
         raise HTTPException(409, 'Stolda bir nechta ochiq hisob bor. Kassir tekshirishi kerak')
     previous = owner_id(table, accounts)
     if not admin and previous not in (None, user.id):
-        owner = await db.get(User, previous)
-        name = owner.full_name if owner else 'Boshqa ofitsiant'
-        raise HTTPException(409, f'Stol {name}ga biriktirilgan. Admin yoki kassir ofitsiantni almashtirishi mumkin')
+        raise HTTPException(409, await waiter_access_message(db, previous))
     if release and accounts:
         # Navigating away never releases an account that already has an order.
         return table, False
@@ -107,7 +111,7 @@ async def enforce_waiter_access(request, db, user):
     if user.role != UserRole.WAITER:
         return
     # These endpoints implement claim/release themselves in one transaction.
-    if request.url.path.endswith(('/claim', '/release-claim', '/assignment')):
+    if request.url.path.endswith(('/claim', '/release-claim', '/assignment', '/open')):
         return
     table_id = request.path_params.get('table_id', request.path_params.get('from_table_id'))
     order_id = request.path_params.get('order_id')
@@ -144,7 +148,7 @@ async def enforce_waiter_access(request, db, user):
         accounts = (await open_accounts(db, [table_id]))[table_id]
         assigned = owner_id(table, accounts)
         if assigned not in (None, user.id):
-            raise HTTPException(409, 'Stol boshqa ofitsiantga biriktirilgan')
+            raise HTTPException(409, await waiter_access_message(db, assigned))
     destination = request.path_params.get('to_table_id')
     if destination is not None:
         try:

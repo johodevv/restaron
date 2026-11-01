@@ -19,6 +19,7 @@ from app.core.transactions import lock_rows
 from app.core.rate_limit import RateLimiter, get_client_ip
 from app.core.security import get_current_user, get_optional_current_user, require_role
 from app.core.kitchen_permissions import kitchen_sent_quantity, require_kitchen_admin, require_kitchen_item_editor
+from app.core.kitchen_cancellations import record_kitchen_cancellation, notify_kitchen_cancellation
 from app.models.order import Order, OrderItem, OrderStatus, CallStatus
 from app.models.menu import MenuItem, Category
 from app.models.table import Table, TableStatus
@@ -1320,6 +1321,7 @@ async def update_item_quantity(
     if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
         raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
 
+    cancellation_event = None
     order_item = next((it for it in order.items if it.id == item_id), None)
     if not order_item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
@@ -1335,8 +1337,7 @@ async def update_item_quantity(
 
         # Admin oshxonaga ketgan taom sonini kamaytirsa
         cancelled_qty = sent_qty - payload.quantity
-        from app.core.audit import log_audit_event
-        await log_audit_event(
+        cancellation_event = await record_kitchen_cancellation(
             db=db,
             restaurant_id=order.restaurant_id,
             action="cancel_kitchen_item_qty",
@@ -1370,6 +1371,7 @@ async def update_item_quantity(
     await recalc_order_totals(db, order)
     await db.flush()
     await db.commit()
+    await notify_kitchen_cancellation(cancellation_event)
     wake_printer_worker()
 
 
@@ -1434,6 +1436,7 @@ async def update_item_delta(
     if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
         raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
 
+    cancellation_event = None
     order_item = next((it for it in order.items if it.id == item_id), None)
     if not order_item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
@@ -1451,8 +1454,7 @@ async def update_item_delta(
             require_kitchen_item_editor(current_user)
 
             cancelled_qty = kitchen_sent_quantity(order_item)
-            from app.core.audit import log_audit_event
-            await log_audit_event(
+            cancellation_event = await record_kitchen_cancellation(
                 db=db,
                 restaurant_id=order.restaurant_id,
                 action="delete_kitchen_item",
@@ -1502,8 +1504,7 @@ async def update_item_delta(
             require_kitchen_item_editor(current_user)
 
             cancelled_qty = sent_qty - new_quantity
-            from app.core.audit import log_audit_event
-            await log_audit_event(
+            cancellation_event = await record_kitchen_cancellation(
                 db=db,
                 restaurant_id=order.restaurant_id,
                 action="cancel_kitchen_item_qty",
@@ -1540,6 +1541,7 @@ async def update_item_delta(
     resp = build_order_response(full_order)
     await idempotency.save_response(current_user.id, resp)
     await db.commit()
+    await notify_kitchen_cancellation(cancellation_event)
     wake_printer_worker()
 
     # expire_on_commit=False: the response already contains the committed state.
@@ -1736,6 +1738,7 @@ async def delete_order_item(
     if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
         raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
 
+    cancellation_event = None
     order_item = next((it for it in order.items if it.id == item_id), None)
     if not order_item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
@@ -1744,8 +1747,7 @@ async def delete_order_item(
         require_kitchen_item_editor(current_user)
 
         cancelled_qty = kitchen_sent_quantity(order_item)
-        from app.core.audit import log_audit_event
-        await log_audit_event(
+        cancellation_event = await record_kitchen_cancellation(
             db=db,
             restaurant_id=order.restaurant_id,
             action="delete_kitchen_item",
@@ -1781,6 +1783,7 @@ async def delete_order_item(
     await recalc_order_totals(db, order)
     await db.flush()
     await db.commit()
+    await notify_kitchen_cancellation(cancellation_event)
     wake_printer_worker()
 
 

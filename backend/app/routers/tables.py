@@ -476,6 +476,7 @@ async def _assignment_result(db, table, changed):
             'type': 'table_assignment_changed', 'table_id': table.id,
             'assigned_waiter_id': response.assigned_waiter_id,
             'assigned_waiter_name': response.assigned_waiter_name,
+            'assignment_expires_at': response.assignment_expires_at.isoformat() if response.assignment_expires_at else None,
         })
     return response
 
@@ -485,6 +486,17 @@ async def claim_table(table_id: int, db=Depends(get_db), user=Depends(require_ro
     from app.core.table_assignment import assign_table
     table, changed = await assign_table(db, table_id, user)
     return await _assignment_result(db, table, changed)
+
+
+@router.post('/{table_id}/open', summary='Stolni bir so‘rovda ochish va mavjud hisobini olish')
+async def open_waiter_table(table_id: int, db=Depends(get_db), user=Depends(require_role('waiter'))):
+    from app.core.table_assignment import assign_table, open_accounts
+    from app.routers.orders import load_order_full, build_order_response
+    table, changed = await assign_table(db, table_id, user)
+    accounts = (await open_accounts(db, [table_id]))[table_id]
+    orders = [build_order_response(await load_order_full(db, row[0].id)) for row in accounts]
+    response = await _assignment_result(db, table, changed)
+    return {'table': response, 'orders': orders}
 
 
 @router.post('/{table_id}/release-claim', response_model=TableResponse)
