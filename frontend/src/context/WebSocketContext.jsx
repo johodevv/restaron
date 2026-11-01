@@ -238,20 +238,25 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
     });
     // A stalled Upgrade must not hold up staff until every WebSocket retry fails.
     if (!socketReady) fallbackTimer = setTimeout(startFallback, 4000);
-    connectionRef.current = connection;
-    const resume = () => connection.resume();
+    const controls = { retryNow() { if (navigator.onLine === false) return; connection.retryNow(); fallback?.retryNow(); } };
+    connectionRef.current = controls;
+    const resume = () => { if (navigator.onLine === false) return; connection.resume(); fallback?.resume(); };
+    const offline = () => { connection.pause(); fallback?.pause(); socketReady = false; fallbackReady = false; publishState(false); };
     const onVisible = () => { if (document.visibilityState === 'visible') resume(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', resume);
+    window.addEventListener('offline', offline);
     window.addEventListener('pageshow', resume);
+    if (navigator.onLine === false) offline();
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', resume);
+      window.removeEventListener('offline', offline);
       window.removeEventListener('pageshow', resume);
       connection.dispose();
       clearTimeout(fallbackTimer);
       fallback?.dispose();
-      if (connectionRef.current === connection) connectionRef.current = null;
+      if (connectionRef.current === controls) connectionRef.current = null;
     };
   }, [token, user?.id, user?.role, user?.restaurant_id, restaurantId, tableId, qrToken, playChime, addNotification]);
 

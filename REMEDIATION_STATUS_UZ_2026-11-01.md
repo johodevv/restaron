@@ -1,5 +1,27 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Offline va qayta ulanish — 2026-11-02
+
+| Tuzatish / sinov | Natija |
+|---|---|
+| HTTP fallback resume va manual retry | Online/visible/pageshow va tugma ikkala transportni boshqaradi; kechikkan reader yangi oqimni buzmaydi |
+| Offline ko‘rsatkichi | Ochiq oqim turganida ham offline hodisasi ulanish/timerlarni yopadi; sarlavha nofaol; online qaytganda qayta ochiladi |
+| Frontend tekshiruvi | **87 passed**, ajratilgan production build manba fingerprintiga mos |
+| HTTP fallback, 18 s offline | Online 289 ms; manual retry 285 ms; ikkala holatda o‘tkazib yuborilgan buyurtma avtomatik yangilandi |
+| Native WebSocket, 18 s offline | Online 76 ms, o‘tkazib yuborilgan hisob yangilandi; native manual browser izolyatsiyasi tasdiqlanmagan, unit testi o‘tdi |
+| 30 ofitsiant ×10 va backup | 300 paid, 1 200 porsiya, 18 150 000 so‘m, 1 200 done job/arxiv mos; integrity=ok, FK/HTTP/measurement/klient fon xatosi=0; navbat=0; backup current |
+
+Yuklama sikllari 120,16 s va navbat drain 22,255 s; 24 soatlik sinov emas.
+Native/HTTP tiklanish vaqtlari loopback bo‘yicha, fizik Wi-Fi kafolati emas.
+Qolgan mezonlar: barcha API p95≤2 s, fizik printer, telefon uyqusi va zal
+tarmog‘i, 24 soat/smena, boshqa Windows boot/tiklash. Ko‘chirish keyinga qoldirilgan.
+
+Batafsil va testdagi ajratish cheklovlari: `REALTIME_RESUME_FIX_2026-11-02.md`.
+Manba kompyuterda so‘nggi preflight `localhost:8000` connection refused,
+RestAron supervisor/backend jarayonlari 0 va `RestAron Server` scheduled task
+topilmaganini ko‘rsatdi. Bu to‘xtash sababi isbotlangani emas. Tekshirilgan
+backup, build va scoped startup bilan tiklash natijasi mahalliy release daliliga yoziladi.
+
 ## Sessiya va POS hisoblash ishini kamaytirish — 2026-11-02
 
 | O‘zgarish / sinov | Natija |

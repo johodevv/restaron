@@ -2,7 +2,7 @@
 export function openSocketConnection({ url, onState, onMessage, onDenied, onRetry = () => {}, Socket = WebSocket,
   now = Date.now, later = setTimeout, cancelLater = clearTimeout,
   repeat = setInterval, cancelRepeat = clearInterval, random = Math.random }) {
-  let socket, retry, heartbeat, deadline, disposed = false, denied = false, attempts = 0, lastSeen = 0, connectingSince = 0;
+  let socket, retry, heartbeat, deadline, disposed = false, paused = false, denied = false, attempts = 0, lastSeen = 0, connectingSince = 0;
   let lastManualRetry = -Infinity, probe;
   const clearProbe = () => { cancelLater(probe); probe = undefined; };
   const clearTimers = () => { cancelLater(retry); cancelLater(deadline); cancelRepeat(heartbeat); clearProbe(); };
@@ -13,7 +13,7 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
     socket = null;
   };
   const schedule = () => {
-    if (disposed || denied) return;
+    if (disposed || paused || denied) return;
     cancelLater(retry);
     const delay = Math.min(1000 * 2 ** attempts++, 15000) + Math.floor(random() * 500);
     retry = later(connect, delay);
@@ -39,7 +39,7 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
     send(current, 'ping');
   };
   const connect = () => {
-    if (disposed || denied) return;
+    if (disposed || paused || denied) return;
     clearTimers(); retire();
     try {
       connectingSince = now();
@@ -79,10 +79,15 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
   };
   connect();
   return {
+    pause() {
+      if (disposed || denied || paused) return;
+      paused = true; clearTimers(); retire(); onState(false);
+    },
     retryNow() {
       // An explicit click must bypass the automatic backoff/handshake wait.
       // Throttle rapid clicks without changing phone lifecycle resume behavior.
-      if (disposed || denied || now() - lastManualRetry < 1000) return;
+      if (disposed || denied || (!paused && now() - lastManualRetry < 1000)) return;
+      paused = false;
       lastManualRetry = now();
       attempts = 0;
       onState(false);
@@ -90,6 +95,7 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
     },
     resume() {
       if (disposed || denied) return;
+      if (paused) { paused = false; attempts = 0; onState(false); connect(); return; }
       // visibilitychange, pageshow and online can arrive together. Preserve a
       // live handshake instead of repeatedly resetting its deadline.
       if (socket?.readyState === 0 && now() - connectingSince < 12000) return;

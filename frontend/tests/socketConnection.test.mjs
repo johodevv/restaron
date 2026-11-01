@@ -29,6 +29,27 @@ test('phone resume detects a silently dead open channel within five seconds', ()
   f.connection.dispose();
 });
 
+test('offline retires the socket and timers; online opens one new handshake', () => {
+  const f=fixture();f.sockets[0].open();const late=f.sockets[0].onclose;
+  f.connection.pause();f.connection.pause();
+  assert.equal(f.states.at(-1),false);assert.equal(f.sockets[0].readyState,3);
+  assert.equal(f.timers.size,0);
+  f.connection.resume();f.connection.resume();
+  assert.equal(f.sockets.length,2);
+  f.sockets[1].open();late({code:1006});
+  assert.equal(f.states.at(-1),true);
+  f.connection.dispose();assert.equal(f.timers.size,0);
+});
+
+test('manual retry after offline can resume a paused socket if online event was missed', () => {
+  const f=fixture();f.sockets[0].open();
+  f.connection.pause();f.connection.retryNow();
+  assert.equal(f.sockets.length,2);f.sockets[1].open();assert.equal(f.states.at(-1),true);
+  f.connection.pause();f.connection.retryNow();
+  assert.equal(f.sockets.length,3,'a real pause must bypass manual cooldown');
+  f.connection.dispose();assert.equal(f.timers.size,0);
+});
+
 test('resume bursts do not postpone the probe; a valid server reply cancels it', () => {
   const f=fixture();const ws=f.sockets[0];ws.open();f.connection.resume();
   const deadline=[...f.timers.keys()].find(key=>f.timers.get(key).ms===5000);
