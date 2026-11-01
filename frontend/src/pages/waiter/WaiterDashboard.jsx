@@ -1456,7 +1456,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       ) : useAdminOrderModes && browsingCounterOrders && orderType !== 'table' ? (
         <CounterOrderPicker orders={orders} type={orderType} label={label} loading={loading} openingOrderId={openingCounterOrderId} disabled={modeSwitchBusy} onCreate={createCounterOrder} onSelect={openCounterOrder} />
       ) : browsingTables && orderType === 'table' ? (
-        <WaiterTablePicker occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
+        <WaiterTablePicker showOccupiedDuration={isPrivileged} occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
           userId={user?.role === 'waiter' ? user.id : undefined} scope={tableScope}
           onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
           headingActions={!isPrivileged && <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>} tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={openTable} />
@@ -1861,7 +1861,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             <h2 id="pos-table-picker-title" className="text-xl font-bold">{label('Stol tanlash')}</h2>
             <button type="button" aria-label={label('Yopish')} onClick={() => setShowTableBrowser(false)} className="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800"><X size={22} /></button>
           </div>
-          <WaiterTablePicker occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
+          <WaiterTablePicker showOccupiedDuration={isPrivileged} occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
             tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={table => {
             if (useAdminOrderModes && mutationQueueRef.current.pending) return;
             latestRequestIdRef.current += 1; selectionKeyRef.current = `table:${table.id}`;

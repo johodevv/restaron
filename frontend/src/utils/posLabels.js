@@ -1,6 +1,8 @@
 import { latinToCyrillic } from '../context/LanguageContext';
 
 const labels = [
+  ['soat', 'ч', 'hr'], ['daq', 'мин', 'min'],
+  ['Bandlik vaqti qayd etilmagan', 'Время занятия не записано', 'Occupied time not recorded'],
   ['Tanlandi', 'Выбрано', 'Selected'],
   ['Kategoriyalar', 'Категории', 'Categories'], ['Kategoriya tanlash', 'Выбрать категорию', 'Choose category'],
   ['Tez tanlov', 'Быстрый выбор', 'Quick picks'], ['Stollarim', 'Мои столы', 'My tables'],

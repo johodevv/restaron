@@ -5,6 +5,7 @@ import api, { BASE_URL } from '../../utils/api';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { tableDirectory, tableStatus, tableZone, normalizeQrBaseUrl, qrAddressKind } from '../../utils/tableDirectory';
 import './TablesTab.css';
+import OccupiedDuration from '../../components/OccupiedDuration';
 
 const statuses = {
   available: { label: "Bo‘sh", color: 'text-emerald-200', badge: 'bg-emerald-500/15 border-emerald-400/30' },
@@ -209,6 +210,7 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
             <div className="flex items-center justify-between gap-2"><span className="text-2xl font-extrabold text-slate-100 tabular-nums">Stol #{table.number}</span><span className={`inline-flex px-2 py-1 rounded-md border text-xs font-semibold ${info.color} ${info.badge}`}>{info.label}</span></div>
             <div className="text-xs text-slate-400 truncate mt-1">{table.name && !/^stol\s*#?\d+$/i.test(table.name) ? table.name : tableZone(table) || 'Zonasiz'}</div>
             <div className="inline-flex items-center gap-1.5 text-xs text-slate-400 mt-2"><Users size={14}/>{table.capacity} kishilik</div>
+            {state === 'occupied' && <OccupiedDuration since={table.occupied_since} />}
             {!directQrAccess && !table.is_unlocked && table.current_pin && <p className="text-xs text-amber-200 mt-2">Tasdiq kutilmoqda</p>}
           </button>
           <div className="px-3.5 pb-3.5 space-y-2">

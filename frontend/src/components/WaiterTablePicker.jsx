@@ -1,7 +1,8 @@
 import React, { useMemo, useEffect } from 'react';
 import { tablePickerDirectory, tableWaiterId } from '../utils/tableDirectory';
+import OccupiedDuration from './OccupiedDuration';
 
-export default function WaiterTablePicker({ tables, zone, onZone, onSelect, label, loading, disabled = false, transfer = false, headingActions, occupiedOnly = false, onOccupiedOnlyChange, userId, scope = 'zone', onScopeChange, openingTableId }) {
+export default function WaiterTablePicker({ tables, zone, onZone, onSelect, label, loading, disabled = false, transfer = false, headingActions, occupiedOnly = false, onOccupiedOnlyChange, userId, scope = 'zone', onScopeChange, openingTableId, showOccupiedDuration = false }) {
   const showingOccupied = !!onOccupiedOnlyChange && occupiedOnly;
   const timeBucket = Math.floor(Date.now()/15000);
   const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId}), [tables, zone, showingOccupied, scope, userId, timeBucket]);
@@ -47,6 +48,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
                 <strong className="block text-2xl text-white">{table.name || `${label('Stol #')}${table.number}`}</strong>
                 {(showingOccupied || transfer || scopedTitle) && <span className="block mt-1 text-sm text-slate-300 break-words">{table.room?.trim() || label('Zonasiz')}</span>}
                 {table.assigned_waiter_name && owner != null && <span className={`block mt-1 text-sm break-words ${blocked ? 'text-amber-200' : 'text-slate-300'}`}>{table.assigned_waiter_name}</span>}
+                {showOccupiedDuration && busy && <OccupiedDuration since={table.occupied_since} label={label} />}
                 {openingTableId === table.id && <span role="status" className="block text-sm text-emerald-200">{label('Stol ochilmoqda...')}</span>}
                 <span className={`block mt-2 text-sm font-semibold ${busy ? 'text-red-300' : reserved ? 'text-amber-300' : 'text-emerald-300'}`}>{label(maintenance ? 'Ta’mirda' : busy ? (transfer ? 'Bandga qo‘shish' : 'Band') : reserved ? 'Bron qilingan' : "Bo'sh")}</span>
               </button>;

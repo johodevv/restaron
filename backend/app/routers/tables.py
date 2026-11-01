@@ -438,6 +438,7 @@ async def table_responses_with_accounts(db, tables):
         response = TableResponse.model_validate(table)
         current = accounts[table.id]
         count = len(current)
+        response.occupied_since = min((row[0].created_at for row in current if row[0].created_at), default=None)
         order_id = current[0][0].id if count == 1 else None
         response.assigned_waiter_id = owner_id(table, current)
         response.assigned_waiter_name = names.get(response.assigned_waiter_id)
