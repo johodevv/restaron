@@ -146,7 +146,7 @@ async def test_job_execution_failure_backoff_and_alert():
 
     async with AsyncSessionLocal() as session:
         updated = await session.get(PrintJob, job_id)
-        assert updated.status == "pending"
+        assert updated.status == "paused"
         assert updated.attempts == 5
         assert updated.last_error == "Connection timed out"
         assert updated.alerted is True
@@ -163,6 +163,12 @@ async def test_job_execution_failure_backoff_and_alert():
 
     # Endi shu alerted=True bo'lgan ish muvaffaqiyatli chop etilsa -> print_ok ketishi kerak
     ws_ok_mock = AsyncMock()
+    # A paused printer requires an explicit operator retry before execution.
+    async with AsyncSessionLocal() as session:
+        retry_job = await session.get(PrintJob, job_id)
+        retry_job.status = 'pending'
+        retry_job.attempts = 0
+        await session.commit()
     with patch(
         "app.core.printer_service.async_print_to_windows_printer",
         new=AsyncMock(return_value={"success": True}),

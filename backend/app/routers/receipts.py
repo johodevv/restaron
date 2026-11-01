@@ -194,7 +194,7 @@ async def get_print_jobs_summary(
     # 1. Hozirda kutayotgan yoki chop etilayotgan barcha ishlar
     stmt = (
         select(PrintJob)
-        .where(*base_filter, PrintJob.status.in_(["pending", "printing", "uncertain"]))
+        .where(*base_filter, PrintJob.status.in_(["pending", "printing", "uncertain", "paused"]))
         .order_by(PrintJob.created_at.asc())
     )
     res = await db.execute(stmt)
@@ -218,11 +218,14 @@ async def get_print_jobs_summary(
                 "oldest_age_seconds": max(0.0, round(age, 1)),
                 "last_error": None,
                 "uncertain_ids": [],
+                "paused_ids": [],
             }
 
         summary_map[p_name]["pending_count"] += 1
         if job.status == 'uncertain':
             summary_map[p_name]['uncertain_ids'].append(job.id)
+        if job.status == 'paused':
+            summary_map[p_name]['paused_ids'].append(job.id)
         if job.last_error and not summary_map[p_name]["last_error"]:
             summary_map[p_name]["last_error"] = job.last_error
 
@@ -276,8 +279,10 @@ async def resolve_print_job(job_id: int, action: Literal['printed', 'retry'],
     job = await db.scalar(select(PrintJob).where(PrintJob.id == job_id))
     if not job:
         raise HTTPException(404, 'Chop etish vazifasi topilmadi')
-    if job.status != 'uncertain':
+    if job.status not in ('uncertain', 'paused'):
         raise HTTPException(409, 'Bu vazifa uchun tasdiq talab qilinmaydi')
+    if job.status == 'paused' and action == 'printed':
+        raise HTTPException(409, 'To‘xtatilgan vazifani qayta yuborish kerak')
     job.status = 'done' if action == 'printed' else 'pending'
     job.printed_at = datetime.now(timezone.utc) if action == 'printed' else None
     if action == 'retry':
@@ -297,6 +302,7 @@ async def resolve_print_job(job_id: int, action: Literal['printed', 'retry'],
             options['print_document']['blocks'].insert(0, {'cells': ['ТАКРОР / ҚАЙТА ЮБОРИЛДИ'], 'role': 'header'})
             job.options = options
         job.next_attempt_at = datetime.now(timezone.utc)
+        job.attempts = 0
     job.alerted = False
     job.last_error = None
     await log_audit_event(db=db, restaurant_id=job.restaurant_id, action='print_delivery_resolved',

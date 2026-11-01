@@ -175,7 +175,7 @@ async def _send_cancellation_receipt(
     printers = {
         'hot_kitchen': (getattr(settings, 'printer_kitchen1_name', '') or '').strip(),
         'cold_kitchen': (getattr(settings, 'printer_kitchen2_name', '') or '').strip(),
-        'bar': customer, 'kassa': customer,
+        'bar': (getattr(settings, 'printer_bar_name', '') or customer).strip(), 'kassa': customer,
     }
     targets = ['hot_kitchen', 'cold_kitchen'] if station == 'all' else [station]
     if any(not printers.get(target) for target in targets):
@@ -2002,7 +2002,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
         from app.models.print_job import PrintJob
         outstanding = await db.scalar(select(func.count(PrintJob.id)).where(
             PrintJob.order_id == order_id, PrintJob.ticket_type.in_(['kitchen', 'bar']),
-            PrintJob.status.in_(['pending', 'printing', 'uncertain'])))
+            PrintJob.status.in_(['pending', 'printing', 'uncertain', 'paused'])))
         if outstanding:
             raise HTTPException(409, "Chek hali navbatda yoki natijasi noaniq. Printer holatini tekshiring")
 
@@ -2076,7 +2076,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     k2_printer = (getattr(settings, "printer_kitchen2_name", None) or "").strip()
     kassa_printer = (getattr(settings, "printer_customer_name", None) or "").strip()
     # Bar printeri sozlanmagan bo'lsa — kassa printeriga chiqadi.
-    bar_printer = kassa_printer
+    bar_printer = (getattr(settings, 'printer_bar_name', None) or kassa_printer).strip()
 
     auto_print = getattr(settings, "auto_print_kitchen", True)
     popts = printer_options(settings)
@@ -2591,10 +2591,13 @@ async def checkout_order(
         details=audit_details,
     )
 
+    customer_job = None
+    print_error = None
+    print_status = 'disabled' if not getattr(settings, 'auto_print_customer_bill', True) else 'skipped'
     if payload.print_receipt and getattr(settings, "auto_print_customer_bill", True):
         cust_printer = (getattr(settings, "printer_customer_name", None) or "").strip()
         if cust_printer:
-            await enqueue_print_job(
+            customer_job = await enqueue_print_job(
                 db,
                 restaurant_id=order.restaurant_id,
                 order_id=order.id,
@@ -2604,11 +2607,17 @@ async def checkout_order(
                 options=popts,
             )
         else:
+            print_error = 'To‘lov qabul qilindi, lekin kassa printeri sozlanmagan. Chekni arxivdan chiqaring.'
+            print_status = 'error'
             logger.warning("checkout_order: Mijoz kassa cheki navbatga qo'yilmadi — printer sozlanmagan (printer_customer_name)")
 
     full_order = await load_order_full(db, order.id) or order
     res = {
         "success": True,
+        "payment_status": "paid",
+        "print_status": "queued" if customer_job else print_status,
+        "print_job_id": customer_job.id if customer_job else None,
+        "print_error": print_error,
         "order_id": order.id,
         "order_number": order.order_number,
         "total": total,

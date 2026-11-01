@@ -29,6 +29,21 @@ _printer_locks: Dict[str, asyncio.Lock] = {}
 _busy_printers: Set[str] = set()
 _active_job_ids: Set[int] = set()
 _running_tasks: Set[asyncio.Task] = set()
+MAX_AUTO_ATTEMPTS = 5
+OPEN_PRINT_STATES = ('pending', 'printing', 'uncertain', 'paused')
+
+
+async def eligible_print_jobs(session, now):
+    """FIFO per physical printer, including aliases and unresolved deliveries."""
+    heads = select(func.min(PrintJob.id)).where(
+        PrintJob.status.in_(OPEN_PRINT_STATES)).group_by(PrintJob.printer_name)
+    jobs = (await session.scalars(select(PrintJob).where(
+        PrintJob.id.in_(heads)).order_by(PrintJob.id))).all()
+    physical_heads = {}
+    for job in jobs:
+        physical_heads.setdefault(get_printer_key(job.printer_name), job)
+    return [job for job in physical_heads.values()
+            if job.status == 'pending' and job.next_attempt_at <= now][:50]
 
 
 def get_wake_event() -> asyncio.Event:
@@ -199,9 +214,9 @@ async def _execute_print_job(job_id: int):
             job.attempts += 1
             job.last_error = error_msg or "Chop etishda noma'lum xatolik"
             # min(30, 2 * attempts) soniya kutish
-            delay_sec = min(30, 2 * job.attempts)
+            delay_sec = min(60, 2 ** min(job.attempts, 6))
             job.next_attempt_at = now + timedelta(seconds=delay_sec)
-            job.status = "pending"
+            job.status = 'paused' if job.attempts >= MAX_AUTO_ATTEMPTS else 'pending'
             logger.warning(
                 f"PrintJob #{job_id} xato berdi (attempts={job.attempts}, keyingi urinish: {delay_sec}s): {job.last_error}"
             )
@@ -214,7 +229,7 @@ async def _execute_print_job(job_id: int):
                     select(func.count(PrintJob.id)).where(
                         PrintJob.restaurant_id == restaurant_id,
                         PrintJob.printer_name == printer_name,
-                        PrintJob.status.in_(["pending", "printing"]),
+                        PrintJob.status.in_(OPEN_PRINT_STATES),
                     )
                 )
                 pending_count = cnt_res.scalar() or 1
@@ -302,21 +317,7 @@ async def _worker_loop():
 
             now = datetime.now(timezone.utc)
             async with AsyncSessionLocal() as session:
-                # Select the oldest due job per configured printer before the
-                # global batch limit; a broken printer cannot hide another queue.
-                heads = (select(func.min(PrintJob.id)).where(
-                    PrintJob.status == 'pending', PrintJob.next_attempt_at <= now
-                ).group_by(PrintJob.printer_name))
-                stmt = (
-                    select(PrintJob)
-                    .where(
-                        PrintJob.id.in_(heads),
-                    )
-                    .order_by(PrintJob.id.asc())
-                    .limit(50)
-                )
-                res = await session.execute(stmt)
-                ready_jobs = res.scalars().all()
+                ready_jobs = await eligible_print_jobs(session, now)
 
             if not ready_jobs:
                 continue

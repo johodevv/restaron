@@ -28,7 +28,7 @@ export const PrinterStatusBanner = () => {
         //  filtrlaymiz
         const stuck = data.filter(
           (p) =>
-            p.uncertain_ids?.length || (p.oldest_age_seconds !== null &&
+            p.uncertain_ids?.length || p.paused_ids?.length || (p.oldest_age_seconds !== null &&
             p.oldest_age_seconds !== undefined &&
             Number(p.oldest_age_seconds) > 20)
         );
@@ -110,6 +110,10 @@ export const PrinterStatusBanner = () => {
               <span className="text-slate-400">#{id}</span>
               <button disabled={resolving !== null} onClick={() => resolve(id, 'printed')} className="min-h-[44px] px-3 rounded-lg border border-slate-600 hover:bg-slate-800 disabled:opacity-40">{label('Qog‘ozda chiqdi')}</button>
               <button disabled={resolving !== null} onClick={() => resolve(id, 'retry')} className="min-h-[44px] px-3 rounded-lg border border-amber-800 text-amber-300 hover:bg-slate-800 disabled:opacity-40">{label('Qayta yuborish')}</button>
+            </div>)}
+            {canCheckout && (printer.paused_ids || []).map(id => <div key={id} className="flex flex-wrap items-center gap-2 mt-3 border-t border-slate-700 pt-2 text-xs">
+              <span>#{id} · Printer xatolari sabab to‘xtatildi</span>
+              <button disabled={resolving !== null} onClick={() => resolve(id, 'retry')} className="min-h-[44px] px-3 rounded-lg border border-amber-800 text-amber-300 disabled:opacity-40">Printer tekshirildi — qayta yuborish</button>
             </div>)}
           </article>)}
         </div>

@@ -36,3 +36,16 @@ its previous file for shared/history references and database rollback safety.
 Validation: 18 upload, customer-security and hygiene tests passed. The first run
 exposed an incorrect test import (router instead of module); the import was fixed
 and the complete selected suite rerun successfully.
+
+## Stage 3 — printer delivery
+
+Queues now preserve FIFO across LAN aliases, retries and unresolved jobs. Five
+known failures pause a printer's head job persistently; an authorized operator
+can resume it from the banner. Unknown delivery still requires paper inspection.
+Bar orders and cancellation slips honor the configured bar printer. Checkout
+responses separate successful payment from queued/disabled/failed printing and
+show a persistent cashier notification when printing could not be queued.
+
+Validation: 38 printer/reliability/regression tests and all 56 frontend tests
+passed; production frontend compilation passed. Existing queue tests were updated
+to require explicit operator resumption after the new pause threshold.
