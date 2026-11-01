@@ -1,5 +1,28 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Windows ulanish resurslarini yopish — 2026-11-02
+
+Foydalanuvchi o‘rnatishni keyinga qoldirib, tuzatishni davom ettirishni so‘radi.
+Brauzer yopilishidagi Proactor WinError 10054 alohida nazoratda takrorlandi:
+shutdown xatosidan keyin close/detach bajarilmagan. Windows Python 3.12 socket
+transporti uchun startup mosligi qo‘shildi; boshqa protokol/close/shutdown
+xatolari yashirilmaydi, pipe transporti va boshqa platformalar o‘zgarmaydi.
+
+| Tekshiruv | Dalil / natija |
+|---|---|
+| Oldin/keyin callback regressiyasi | Oldin 3 failed / 2 passed; keyin kengaytirilgan 9 passed |
+| Haqiqiy Edge, bir xil oqim | Oldin serverda 1 callback xatosi; keyin 3 takror / 18 holatda 0 callback, HTTP yoki sahifa xatosi |
+| Qo‘shimcha Proactor TCP uzilish sinovi | 16 ataylab RST, kutilgan 16 stream reset; callback xatosi=0, socketlar yopiq, server active_count=0 |
+| To‘liq Python regressiyasi | **504 passed**, bitta Starlette/httpx deprecation ogohlantirishi |
+
+Bu aniq cleanup xatosi tuzatildi. Har qanday tarmoq uzilishi xatosiz bo‘ladi,
+30 foydalanuvchida tezlik mezoni bajarildi yoki boshqa kompyuterda o‘rnatildi
+degan da’vo yo‘q. A04 tezlik va haqiqiy qurilma/smena qabul shartlari ochiq.
+Batafsil: `WINDOWS_TRANSPORT_FIX_2026-11-02.md` va
+`scratch/20261102-transport-verification.json`, `scratch/20261102-transport-full.xml`.
+Eski ko‘chirish ZIPi yangi tuzatishlarni avtomatik olmaydi; ko‘chirishdan oldin
+eng so‘nggi kod va baza asosida qayta yig‘iladi.
+
 ## Navbatdagi tekshirilgan o‘zgarishlar — 2026-11-02
 
 Foydalanuvchi siyosatni aniqlashtirdi: **cheklar arxivini faqat admin ko‘radi**.

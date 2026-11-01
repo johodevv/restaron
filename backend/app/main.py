@@ -37,6 +37,8 @@ async def _lifespan_unlocked(app: FastAPI):
     """Startup va shutdown hodisalari"""
     from app.core.logging import install_token_redaction
     install_token_redaction()
+    from app.core.windows_transport import install_windows_socket_cleanup
+    install_windows_socket_cleanup()
     # Jadvallarni yaratish
     await create_tables()
     if settings.AUTO_SEED:
