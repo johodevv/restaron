@@ -1,7 +1,7 @@
 import os
 import re
 import secrets
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
 # backend/ papkasining absolyut yo'li (bu fayl: backend/app/core/config.py)
@@ -59,9 +59,8 @@ class Settings(BaseSettings):
     def trusted_proxy_set(self) -> set[str]:
         return {ip.strip() for ip in self.TRUSTED_PROXY_IPS.split(",") if ip.strip()}
 
-    class Config:
-        env_file = os.path.join(BACKEND_DIR, ".env")
-        env_file_encoding = "utf-8"
+    model_config = SettingsConfigDict(
+        env_file=os.path.join(BACKEND_DIR, '.env'), env_file_encoding='utf-8')
 
 
 def _absolutize_sqlite(url: str) -> str:

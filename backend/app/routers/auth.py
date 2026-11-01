@@ -30,11 +30,17 @@ async def login_rate_limit_key(request: Request) -> str:
     return f"login:{ip}:{username}"
 
 
+def login_ip_budget_key(request: Request) -> str:
+    return f'login-ip-budget:{get_client_ip(request)}'
+
+
 @router.post(
     "/login",
     response_model=TokenResponse,
     summary="Login qilish",
     dependencies=[
+        Depends(RateLimiter(times=120, seconds=60, key_func=login_ip_budget_key,
+            detail='Bu tarmoqdan kirish urinishlari meʼyordan oshdi. Bir daqiqa kuting.')),
         Depends(
             RateLimiter(
                 times=10,
@@ -45,7 +51,7 @@ async def login_rate_limit_key(request: Request) -> str:
         )
     ],
 )
-async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
+async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db, scope="function")):
     """Username va parol bilan login (brute-force himoyasi bilan)"""
     username_clean = payload.username.strip().lower()
     result = await db.execute(
@@ -114,7 +120,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
 async def logout(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Foydalanuvchi tokenni qora ro'yxatga kiritib tizimdan chiqadi"""
     token = credentials.credentials
@@ -122,7 +128,7 @@ async def logout(
     revoke_token(token)
     from app.core.security import decode_token
     from app.models.token_revocation import TokenRevocation
-    from jose import jwt
+    import jwt
     from app.core.config import settings
     payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     if payload.get('jti') and await db.get(TokenRevocation, payload['jti']) is None:

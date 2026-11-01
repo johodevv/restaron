@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest==9.2.0
+# Starlette's synchronous test client uses the supported HTTPX2 adapter.
+# Application integrations and ASGI load tests continue to use httpx 0.28.1.
+httpx2==2.16.0

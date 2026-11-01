@@ -32,7 +32,7 @@ def pos_preferences(user):
 
 
 @router.get('/me/pos-preferences')
-async def read_pos_preferences(db=Depends(get_db), user=Depends(require_role('waiter', 'admin', 'cashier', 'developer'))):
+async def read_pos_preferences(db=Depends(get_db, scope="function"), user=Depends(require_role('waiter', 'admin', 'cashier', 'developer'))):
     from app.models.menu import MenuItem, Category
     result = pos_preferences(user)
     query = select(MenuItem.id).join(Category).where(MenuItem.id.in_(result['favorite_menu_ids']), MenuItem.is_deleted == False)
@@ -44,7 +44,7 @@ async def read_pos_preferences(db=Depends(get_db), user=Depends(require_role('wa
 
 
 @router.put('/me/pos-preferences')
-async def save_pos_preferences(payload: PosPreferencesUpdate, db=Depends(get_db),
+async def save_pos_preferences(payload: PosPreferencesUpdate, db=Depends(get_db, scope="function"),
         user=Depends(require_role('waiter', 'admin', 'cashier', 'developer'))):
     if payload.favorite_menu_ids is not None:
         from app.models.menu import MenuItem, Category
@@ -107,7 +107,7 @@ def check_user_access(current_user: User, target_user: User) -> None:
 )
 async def create_user(
     payload: UserCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """
@@ -158,7 +158,7 @@ async def create_user(
 async def list_users(
     role: Optional[UserRole] = None,
     is_active: Optional[bool] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Barcha xodimlar ro'yxati (admin faqat o'z restorani va no-developerlarni ko'radi)"""
@@ -184,7 +184,7 @@ async def list_users(
 @router.get("/{user_id}", response_model=UserResponse, summary="Xodim ma'lumoti")
 async def get_user(
     user_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Xodim ma'lumotlarini olish (admin faqat o'z restorani, developer emas)"""
@@ -201,7 +201,7 @@ async def get_user(
 async def update_user(
     user_id: int,
     payload: UserUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Xodim ma'lumotlarini yangilash"""
@@ -272,7 +272,7 @@ async def update_user(
 async def reset_user_password(
     user_id: int,
     payload: UserPasswordReset,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """
@@ -317,7 +317,7 @@ async def reset_user_password(
 @router.delete("/{user_id}", summary="Xodimni nofaol qilish")
 async def delete_user(
     user_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """
@@ -390,7 +390,7 @@ async def delete_user(
 async def approve_user(
     user_id: int,
     is_approved: bool = True,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Admin yoki Developer yangi ro'yxatdan o'tgan xodim akkauntini tasdiqlaydi yoki rad etadi"""

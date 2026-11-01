@@ -5,7 +5,7 @@ import { openHttpEventConnection } from '../utils/httpEventConnection';
 
 const WebSocketContext = createContext(null);
 
-export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }) => {
+export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, qrToken = null }) => {
   const { user, token } = useAuth();
   const [connected, setConnected] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -117,7 +117,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
     setConnected(false);
     setConnectionPhase('connecting');
     setConnectionError(null);
-    if (!targetRestId || (!token && !tableId) || (token && !user)) return;
+    if (!targetRestId || (!token && (!tableId || !qrToken)) || (token && !user)) return;
 
     let wsUrl = '';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -137,6 +137,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
     const params = new URLSearchParams();
     if (token) params.append('token', token);
     if (tableId) params.append('table_id', tableId);
+    if (!token && qrToken) params.append('qr_token', qrToken);
 
     wsUrl = `${baseWs.replace(/\/+$/, '')}/${targetRestId}?${params.toString()}`;
 
@@ -252,7 +253,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
       fallback?.dispose();
       if (connectionRef.current === connection) connectionRef.current = null;
     };
-  }, [token, user?.id, user?.role, user?.restaurant_id, restaurantId, tableId, playChime, addNotification]);
+  }, [token, user?.id, user?.role, user?.restaurant_id, restaurantId, tableId, qrToken, playChime, addNotification]);
 
   const addEventListener = useCallback((type, callback) => {
     if (!listenersRef.current.has(type)) {

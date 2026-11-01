@@ -12,7 +12,7 @@ router = APIRouter(prefix='/kitchen', tags=['Oshpaz ekrani'])
 
 
 @router.get('/orders')
-async def kitchen_orders(db=Depends(get_db), user=Depends(require_role('chef', 'admin', 'cashier', 'developer'))):
+async def kitchen_orders(db=Depends(get_db, scope="function"), user=Depends(require_role('chef', 'admin', 'cashier', 'developer'))):
     settings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == user.restaurant_id))
     if not settings or not settings.enable_chef_kds:
         raise HTTPException(403, "Oshpaz ekrani admin tomonidan o'chirilgan")

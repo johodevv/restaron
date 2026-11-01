@@ -3,7 +3,8 @@ import time
 import bcrypt
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict
-from jose import JWTError, jwt
+import jwt
+from jwt.exceptions import PyJWTError as JWTError
 from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -142,7 +143,7 @@ async def session_is_valid(db, payload, user):
 async def get_current_user(
     request: Request = None,
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     from app.models.user import User
 
@@ -206,7 +207,7 @@ async def get_current_user(
 async def get_optional_current_user(
     request: Request = None,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_optional),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Autentifikatsiya ixtiyoriy bo'lgan endpointlar uchun (masalan, buyurtma kuzatish)"""
     if not credentials or not credentials.credentials:

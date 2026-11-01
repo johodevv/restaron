@@ -34,7 +34,7 @@ class ReviewCreate(BaseModel):
 
 
 @router.post("/", status_code=201, summary="Baho qo'yish (mijoz)", dependencies=[Depends(RateLimiter(times=20, seconds=60))])
-async def create_review(payload: ReviewCreate, db: AsyncSession = Depends(get_db)):
+async def create_review(payload: ReviewCreate, db: AsyncSession = Depends(get_db, scope="function")):
     """Mijoz taom va/yoki ofitsiantga baho beradi (auth kerak emas)"""
     settings = await db.scalar(select(RestaurantSettings).where(
         RestaurantSettings.restaurant_id == payload.restaurant_id))
@@ -99,7 +99,7 @@ async def create_review(payload: ReviewCreate, db: AsyncSession = Depends(get_db
 @router.get("/restaurant/{restaurant_id}", summary="Restoran reytinglari (path param)")
 async def list_reviews(
     restaurant_id: Optional[int] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user=Depends(require_role("admin", "developer")),
 ):
     target_id = restaurant_id or current_user.restaurant_id or 1

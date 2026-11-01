@@ -178,7 +178,7 @@ def _remove_upload_file(url: Optional[str]) -> None:
              summary="Kategoriya qo'shish")
 async def create_category(
     payload: CategoryCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     category = Category(**payload.model_dump())
@@ -191,7 +191,7 @@ async def create_category(
 @router.get("/categories", response_model=List[CategoryResponse], summary="Kategoriyalar ro'yxati")
 async def list_categories(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     result = await db.execute(
         select(Category)
@@ -205,7 +205,7 @@ async def list_categories(
             summary="Kategoriya va taomlar")
 async def get_category_with_items(
     category_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     result = await db.execute(
         select(Category)
@@ -220,7 +220,7 @@ async def get_category_with_items(
 
 @router.get("/full/{restaurant_id}", response_model=List[CategoryWithItems],
             summary="To'liq menyu (QR sahifasi uchun)")
-async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db)):
+async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db, scope="function")):
     """Mijoz QR orqali kirganida to'liq menyuni oladi (auth kerak emas)"""
     result = await db.execute(
         select(Category)
@@ -236,7 +236,7 @@ async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db)):
 async def update_category(
     category_id: int,
     payload: CategoryUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Category).where(Category.id == category_id))
@@ -253,7 +253,7 @@ async def update_category(
 @router.delete("/categories/{category_id}", status_code=204, summary="Kategoriyani o'chirish")
 async def delete_category(
     category_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Category).where(Category.id == category_id))
@@ -292,7 +292,7 @@ async def delete_category(
              summary="Taom qo'shish")
 async def create_menu_item(
     payload: MenuItemCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     item = MenuItem(**payload.model_dump())
@@ -319,7 +319,7 @@ async def create_menu_item(
 async def upload_item_image(
     item_id: int,
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     ext = check_image_upload(file)
@@ -342,7 +342,7 @@ async def upload_item_image(
 async def update_menu_item(
     item_id: int,
     payload: MenuItemUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(MenuItem).where(MenuItem.id == item_id))
@@ -366,7 +366,7 @@ async def update_menu_item(
 @router.delete("/items/{item_id}", status_code=204, summary="Taomni o'chirish")
 async def delete_menu_item(
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(MenuItem).where(MenuItem.id == item_id))
@@ -384,7 +384,7 @@ async def delete_menu_item(
 @router.patch("/items/{item_id}/toggle-stop-list", response_model=MenuItemResponse, summary="Stop-List (Tugadi / Mavjud) 1 bosishda")
 async def toggle_stop_list(
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "chef", "developer")),
 ):
     """Admin, Ofitsiant yoki Oshpaz taomni 1 bosish bilan Stop-listga kiritadi yoki chiqaradi"""

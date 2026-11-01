@@ -130,7 +130,7 @@ async def test_guest_wrong_restaurant_table_closes_4403():
     client = TestClient(app)
     # Stol 201 restoran 2 ga tegishli, lekin restoran 1 ga ulanmoqchi
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect("/api/v1/ws/1?table_id=201") as rejected:
+        with client.websocket_connect("/api/v1/ws/1?table_id=201&qr_token=qr-token-201") as rejected:
             rejected.receive_json()
     assert exc_info.value.code == 4403
 
@@ -183,7 +183,7 @@ async def test_guest_never_receives_broadcast_to_restaurant_or_roles():
     """4: broadcast_to_restaurant va broadcast_to_roles guest ulanishlariga HECH QACHON yubormasin"""
     client = TestClient(app)
 
-    with client.websocket_connect("/api/v1/ws/1?table_id=101") as guest_ws:
+    with client.websocket_connect("/api/v1/ws/1?table_id=101&qr_token=qr-token-101") as guest_ws:
         init_msg = guest_ws.receive_json()
         assert init_msg["type"] == "connection_established"
         assert init_msg["role"] == "guest"
@@ -208,7 +208,7 @@ async def test_broadcast_to_table_sanitizes_sensitive_keys():
     """5: broadcast_to_table da telefon, ofitsiant ulushi, pin va mijoz ma'lumotlari filtrlanishi"""
     client = TestClient(app)
 
-    with client.websocket_connect("/api/v1/ws/1?table_id=101") as guest_ws:
+    with client.websocket_connect("/api/v1/ws/1?table_id=101&qr_token=qr-token-101") as guest_ws:
         init_msg = guest_ws.receive_json()
         assert init_msg["type"] == "connection_established"
 

@@ -65,7 +65,7 @@ class OrderServiceFeeRequest(BaseModel):
 
 @router.patch('/{order_id}/service-fee', response_model=OrderResponse)
 async def set_order_service_fee(order_id: int, payload: OrderServiceFeeRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(require_role('admin', 'cashier', 'developer'))):
     from app.core.audit import log_audit_event
     await lock_rows(db, Order, [order_id])
@@ -546,7 +546,7 @@ def sanitize_order_response_for_guest(resp: OrderResponse) -> OrderResponse:
         )
     ],
 )
-async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db),
+async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, scope="function"),
                        idempotency: IdempotencyHandler = Depends(get_idempotency_handler)):
     """QR orqali yoki onlayn kirgan mijoz buyurtma beradi (auth talab qilinmaydi, rate-limit va validatsiya bilan)"""
     cached = await idempotency.get_cached_response(None)
@@ -900,7 +900,7 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db),
 @router.post("/waiter-create", response_model=OrderResponse, status_code=201, summary="Buyurtma yaratish (Ofitsiant / Kassa POS)")
 async def waiter_create_order(
     payload: WaiterOrderCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -1176,7 +1176,7 @@ async def waiter_create_order(
 async def waiter_add_items(
     order_id: int,
     payload: WaiterAddItemsRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -1308,7 +1308,7 @@ async def update_item_quantity(
     order_id: int,
     item_id: int,
     payload: UpdateItemQtyRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     # 1. Buyurtma qatorini qulflash (race condition oldini olish)
@@ -1418,7 +1418,7 @@ async def update_item_delta(
     order_id: int,
     item_id: int,
     payload: UpdateItemDeltaRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -1583,7 +1583,7 @@ async def update_item_weight(
     order_id: int,
     item_id: int,
     payload: UpdateItemWeightRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Tortiladigan taom (baliq, go'sht) narxini belgilash.
@@ -1674,7 +1674,7 @@ async def update_item_size(
     order_id: int,
     item_id: int,
     payload: UpdateItemSizeRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Ofitsiant o'lchanadigan taomning hajmini kiritadi: "1.5 L", "1.4 kg".
@@ -1718,7 +1718,7 @@ async def update_item_size(
 async def delete_order_item(
     order_id: int,
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     await lock_rows(db, Order, [order_id])
@@ -1828,7 +1828,7 @@ async def delete_order_item(
 async def update_order_notes(
     order_id: int,
     payload: OrderNoteUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     await lock_rows(db, Order, [order_id])
@@ -1855,7 +1855,7 @@ async def update_order_notes(
 @router.post("/{order_id}/print-bill", summary="Buyurtma hisob chekini chiqarish (Kassa / Mijoz)")
 async def print_order_bill(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -1968,7 +1968,7 @@ async def print_order_bill(
 @router.post("/{order_id}/send-to-kitchen", summary="Oshxonaga yuborish (Xprinter Begunok)")
 async def send_to_kitchen(
     order_id: int, reprint: bool = False,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -2273,7 +2273,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
 async def checkout_order(
     order_id: int,
     payload: OrderCheckoutRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -2767,7 +2767,7 @@ def call_waiter_ip_key(request: Request) -> str:
         ),
     ],
 )
-async def call_waiter(payload: CallWaiterRequest, db: AsyncSession = Depends(get_db)):
+async def call_waiter(payload: CallWaiterRequest, db: AsyncSession = Depends(get_db, scope="function")):
     """Mijoz stolidan ofitsiantni chaqiradi (rate-limit va spam himoyasi bilan)"""
     # Serialize call creation/resolution for this table across PostgreSQL workers.
     # SQLite write requests already hold BEGIN IMMEDIATE.
@@ -2890,7 +2890,7 @@ async def call_waiter(payload: CallWaiterRequest, db: AsyncSession = Depends(get
 @router.get("/calls", response_model=List[WaiterCallResponse], summary="Faol chaqiruvlar ro'yxati")
 async def list_waiter_calls(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer")),
 ):
     """Ofitsiant va Admin uchun barcha faol (o'qilmagan / yakunlanmagan) chaqiruvlar"""
@@ -3004,7 +3004,7 @@ async def _finish_table_calls(db, restaurant_id, table_id):
 @router.post("/calls/{call_id}/resolve", summary="Ofitsiant chaqiruvini yakunlash")
 async def resolve_waiter_call(
     call_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer")),
 ):
     """Ofitsiant yoki Admin chaqiruv bo'yicha mijozga xizmat ko'rsatganini tasdiqlaydi"""
@@ -3088,7 +3088,7 @@ async def resolve_waiter_call(
 async def get_table_active_orders(
     table_id: int,
     qr_token: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Mijoz yoki xodim ushbu stoldagi barcha faol (to'lanmagan) buyurtmalarni ko'radi"""
@@ -3149,7 +3149,7 @@ async def list_orders(
     limit: int = Query(default=100, ge=1, le=300, description="Qaytariladigan buyurtmalar soni"),
     offset: int = Query(default=0, ge=0, description="O'tkazib yuboriladigan buyurtmalar soni"),
     include_items: bool = Query(default=False, description="Tarkibidagi taomlar ro'yxatini ham yuklash"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "chef", "developer")),
 ):
     current_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
@@ -3283,7 +3283,7 @@ async def list_orders(
     summary="12 soatdan beri ochiq qolgan buyurtmalar ro'yxati",
 )
 async def get_stale_orders(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """
@@ -3371,7 +3371,7 @@ async def get_stale_orders(
 async def get_order(
     order_id: int,
     qr_token: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Buyurtma holatini ko'rish (mijoz va xodimlar uchun)"""
@@ -3419,7 +3419,7 @@ async def get_order(
 async def deliver_order(
     order_id: int,
     payload: Optional[OrderDeliverRequest] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer")),
 ):
     """
@@ -3525,7 +3525,7 @@ async def deliver_order(
 async def update_order_status(
     order_id: int,
     payload: OrderStatusUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "chef", "developer", "cashier")),
 ):
     await lock_rows(db, Order, [order_id])
@@ -3744,7 +3744,7 @@ async def mark_item_prepared(
     order_id: int,
     item_id: int,
     payload: PrepareItemRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("chef", "admin")),
 ):
     await lock_rows(db, Order, [order_id])
@@ -3853,7 +3853,7 @@ async def mark_item_prepared(
 @router.patch("/{order_id}/call/complete", summary="Chaqiruvni yakunlash")
 async def complete_waiter_call(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin")),
 ):
     """Ofitsiant chaqiruv bo'yicha mijoz oldiga bordi va yordam berdi"""

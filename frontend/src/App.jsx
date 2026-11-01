@@ -182,7 +182,7 @@ export const App = () => {
   }
 
   return (
-    <WebSocketProvider restaurantId={restaurantId} tableId={tableInfo?.id}>
+    <WebSocketProvider restaurantId={restaurantId} tableId={tableInfo?.id} qrToken={tableInfo?.qr_token}>
       <CartProvider>
         <div className={`${user ? 'staff-viewport' : 'min-h-screen'} bg-theme-bg text-theme-text transition-colors duration-300`}>
           <ToastContainer />

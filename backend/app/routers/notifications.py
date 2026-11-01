@@ -52,7 +52,7 @@ async def list_notifications(
     background_tasks: BackgroundTasks,
     unread_only: bool = False,
     limit: int = Query(default=50, le=200),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(get_current_user),
 ):
     check_restaurant(restaurant_id, current_user)
@@ -105,7 +105,7 @@ async def list_notifications(
 @router.patch("/{notification_id}/read", summary="O'qildi deb belgilash")
 async def mark_read(
     notification_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(get_current_user),
 ):
     await db.execute(
@@ -119,7 +119,7 @@ async def mark_read(
 @router.patch("/mark-all-read", summary="Hammasini o'qildi belgilash")
 async def mark_all_read(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(get_current_user),
 ):
     check_restaurant(restaurant_id, current_user)
@@ -138,7 +138,7 @@ async def mark_all_read(
 async def cleanup_old_notifications(
     restaurant_id: int,
     days: int = Query(default=7, ge=1, le=365),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(get_current_user),
 ):
     """

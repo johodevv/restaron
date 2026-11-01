@@ -40,7 +40,7 @@ async def list_debts(
     search: Optional[str] = Query(None, description="Mijoz ismi yoki telefon raqami"),
     limit: int = Query(50, le=200),
     offset: int = 0,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """Qarzlar ro'yxatini filtrlash va qidirish bilan olish"""
@@ -67,7 +67,7 @@ async def list_debts(
 @router.get("/stats", response_model=DebtStatsResponse, summary="Qarzlar bo'yicha umumiy statistika")
 async def get_debt_stats(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """Umumiy qarz summasi, yig'ilgan summa va qarzdorlar soni"""
@@ -94,7 +94,7 @@ async def get_debt_stats(
 @router.post("/", response_model=DebtResponse, status_code=201, summary="Yangi qarz qo'shish")
 async def create_debt(
     payload: DebtCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """Yangi qarzdor qaydini yaratish (faqat admin, cashier, developer)"""
@@ -149,7 +149,7 @@ async def create_debt(
 @router.get("/{debt_id}", response_model=DebtResponse, summary="Alohida qarz ma'lumoti")
 async def get_debt(
     debt_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     result = await db.execute(select(Debt).where(Debt.id == debt_id))
@@ -163,7 +163,7 @@ async def get_debt(
 async def pay_debt(
     debt_id: int,
     payload: DebtPayment,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -235,7 +235,7 @@ async def pay_debt(
 async def send_debt_sms(
     debt_id: int,
     payload: Optional[SendSMSRequest] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Admin qarzdorning telefon raqamiga eslatma SMS yuboradi"""
@@ -287,7 +287,7 @@ async def send_debt_sms(
 @router.delete("/{debt_id}", status_code=204, summary="Qarzni o'chirish")
 async def delete_debt(
     debt_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     await lock_rows(db, Debt, [debt_id])

@@ -86,7 +86,7 @@ class SettingsUpdate(BaseModel):
 @router.post("/", status_code=201, summary="Yangi restoran yaratish")
 async def create_restaurant(
     payload: RestaurantCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("developer")),
 ):
     """Faqat developer yangi restoran qo'sha oladi"""
@@ -110,7 +110,7 @@ async def create_restaurant(
 
 @router.get("/", summary="Restoranlar ro'yxati")
 async def list_restaurants(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("developer")),
 ):
     result = await db.execute(select(Restaurant).order_by(Restaurant.created_at.desc()))
@@ -132,7 +132,7 @@ async def list_restaurants(
 @router.get("/{restaurant_id}", summary="Restoran ma'lumoti")
 async def get_restaurant(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user = Depends(get_optional_current_user),
 ):
     result = await db.execute(
@@ -166,7 +166,7 @@ async def get_restaurant(
 async def update_restaurant(
     restaurant_id: int,
     payload: RestaurantUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
@@ -183,7 +183,7 @@ async def update_restaurant(
 async def update_settings(
     restaurant_id: int,
     payload: SettingsUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(
@@ -224,7 +224,7 @@ class CommissionRateUpdate(BaseModel):
 
 @router.get("/commissions/summary", summary="Platforma komissiyalari xulosasi (Developer)")
 async def get_commissions_summary(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("developer")),
 ):
     """Barcha restoranlar bo'yicha umumiy aylanma va komissiyalar hisoboti"""
@@ -297,7 +297,7 @@ async def get_commissions_summary(
 async def record_commission_payment(
     restaurant_id: int,
     payload: CommissionPayRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("developer")),
 ):
     """Restoran dasturchiga komissiya to'laganini qayd qilish"""
@@ -329,7 +329,7 @@ async def record_commission_payment(
 async def update_commission_rate(
     restaurant_id: int,
     payload: CommissionRateUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("developer")),
 ):
     result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
@@ -349,7 +349,7 @@ async def update_commission_rate(
 @router.patch("/{restaurant_id}/toggle-status", summary="Restoran holatini yoqish/o'chirish (Developer)")
 async def toggle_restaurant_status(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("developer")),
 ):
     result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))

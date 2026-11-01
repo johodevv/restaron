@@ -1,17 +1,10 @@
-# ─── RestAron Backend — Kutubxonalar ro'yxati ──────────────────────────────
-# O'CHIRILGANLAR (xavfsiz, ishlatilmayotgan):
-#   alembic==1.13.1       → manual ALTER TABLE (database.py) ishlatilgan; Alembic yo'q
-#   asyncpg==0.29.0       → SQLite ishlatilmoqda, PostgreSQL drayveri kerak emas
-#   psycopg2-binary==2.9.9→ SQLite ishlatilmoqda, PostgreSQL drayveri kerak emas
-#   APScheduler==3.10.4   → hech qayerda ishlatilmaydi
-#   passlib[bcrypt]==1.7.4→ bcrypt to'g'ridan-to'g'ri import qilingan (security.py)
-#   websockets==12.0      → FastAPI o'zining WS implementatsiyasini ishlatadi
-#
-# PostgreSQL'ga o'tganda qaytarish: asyncpg, psycopg2-binary, alembic
+# RestAron backend. Python 3.11+ (Windows installer uses Python 3.12).
+# Security versions verified together in an isolated environment on 2026-11-01.
 
 # ─── Core Framework ──────────────────────────────────────────────────────────
-fastapi==0.111.0
-uvicorn[standard]==0.29.0
+fastapi==0.162.0
+starlette==1.10.0
+uvicorn[standard]==0.54.0
 
 # ─── ORM & Database ──────────────────────────────────────────────────────────
 sqlalchemy==2.0.30
@@ -20,23 +13,23 @@ asyncpg>=0.29.0            # PostgreSQL async drayveri (Production High-Concurre
 psycopg2-binary>=2.9.9     # PostgreSQL sync drayveri (Migratsiya va utilities)
 
 # ─── Auth & Security ─────────────────────────────────────────────────────────
-python-jose[cryptography]==3.5.0   # JWT token; security fixes
+PyJWT[crypto]==2.15.1      # HS256 tokens remain compatible; no unused JWE/ecdsa dependency
 bcrypt>=4.0.0                       # Parol xeshlash (security.py da to'g'ridan-to'g'ri)
 
 # ─── Validation & Config ─────────────────────────────────────────────────────
-pydantic[email]==2.7.1
-pydantic-settings==2.2.1
-python-dotenv==1.0.1
-python-multipart==0.0.32   # File upload; malformed-boundary DoS fixes
+pydantic[email]==2.14.2
+pydantic-settings==2.16.2
+python-dotenv==1.2.4
+python-multipart==0.0.33
 
 # ─── Image & QR & PDF ────────────────────────────────────────────────────────
-Pillow==10.3.0
+Pillow==13.0.0
 qrcode[pil]==7.4.2
 reportlab>=4.0.0               # Kassa cheklari uchun PDF generatsiya (receipts_archive)
 
 # ─── HTTP & Async Utils ──────────────────────────────────────────────────────
 aiofiles==23.2.1
-httpx==0.27.0              # Telegram bot, tashqi API chaqiruvlar
+httpx==0.28.1              # Telegram bot, tashqi API chaqiruvlar
 
 # ─── System ──────────────────────────────────────────────────────────────────
 psutil==5.9.8              # Server monitoring (server_manager.py)

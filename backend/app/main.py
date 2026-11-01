@@ -132,6 +132,8 @@ def build_cors_regex() -> str:
 
 
 # CORS — Restoran ichki Wi-Fi tarmog'i, mobil telefonlar va xavfsiz domenlar
+from app.core.request_limits import RequestSizeLimitMiddleware
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=build_cors_regex(),

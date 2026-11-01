@@ -9,8 +9,8 @@ The pre-change source and private recovery bundle are stored outside Git in `bac
 | Stage | Status | Evidence / remaining work |
 |---|---|---|
 | 0. Recovery baseline | Verified locally | Source snapshot and live SQLite backup restored into an isolated directory. |
-| 1. Printer reprints and warnings | Verified locally; ready to push | Original reproductions failed as expected. Final full backend suite: 341 passed; frontend: 71 passed; production build passed. Browser test confirmed the waiter sees two uncertain printers and cannot resolve them. Snapshot copies, 20 parallel reprint retries, raw/archive bypass guards, ownership and tenant boundaries passed. |
-| 2. Security | Pending | Compatible dependency updates, multipart bounds, table-scoped guest tokens, aggregate login budget. |
+| 1. Printer reprints and warnings | Pushed: 59449c5 | Full backend: 341 passed; frontend: 71 passed; build passed. Browser verified waiter warnings and restricted resolution. Snapshot copies, 20 parallel retries, raw/archive bypass guards and ownership/tenant boundaries passed. GitHub commit and remote branch SHA verified. |
+| 2. Security | Verified locally; ready to push | Full backend: 349 passed without warnings; frontend: 71 passed; portability/supervision: 50 passed; build passed. OSV checked 55 installed packages with no advisory matches. Old HS256 token format and commit-before-response behavior passed. |
 | 3. Live updates | Pending | Bound scheduler delay, cashier events, reconnection verification. |
 | 4. Dates | Pending | Tashkent calendar dates for reports and KPI. |
 | 5. Measurements | Pending | Real server-process telemetry, SQL/gate/pool timings and transport diagnosis. |
@@ -26,3 +26,7 @@ User constraints: target peak load is 30 waiters. The server will move to anothe
 Stage 1 evidence: `scratch/stage1_backend_tests_verified.txt`, `scratch/stage1_frontend_tests.txt`, `scratch/stage1_build.txt`, `scratch/stage1_waiter_printer_warning.png` (local-only). Backend first full run caught an outdated role expectation; it was updated to assert that cashier and developer also receive printer alerts, and the entire suite was rerun successfully.
 
 Earlier audit correction: admin/cashier POS already has PrinterStatusBanner; the missing visibility was on the waiter screen. Do not report the admin panel as absent.
+
+Stage 2 evidence: `scratch/stage2_backend_tests.txt`, `scratch/stage2_frontend_tests.txt`, `scratch/stage2_portability_tests.txt`, `scratch/stage2_build.txt`, `scratch/stage2_osv_scan.json` (local-only). Six security reproductions failed on the old implementation. Dependencies were installed into `scratch/stage2_venv`; the live environment was not replaced. Existing waiter browser session continued working after the isolated test server switched to the new environment. The user confirmed the phone test URL opened after USB forwarding was re-established.
+
+FastAPI upgrade compatibility: DB dependencies explicitly use function scope so transactions commit/rollback before response headers and slow clients do not retain SQLite writer ownership. See https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/ .

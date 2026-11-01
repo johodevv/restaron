@@ -6,7 +6,7 @@ class RedactTokenFilter(logging.Filter):
     def filter(self, record):
         def redact(value):
             if isinstance(value, str):
-                return re.sub(r'(token=)[^&\s\"\']+', r'\1[redacted]', value)
+                return re.sub(r'(\b(?:token|qr_token|table)=)[^&\s\"\']+', r'\1[redacted]', value)
             return value
 
         # Uvicorn's AccessFormatter reads the original five positional args.

@@ -82,7 +82,7 @@ async def _queue_kitchen_reprint(db, source, user):
 
 
 @router.post('/print-jobs/{job_id}/reprint', summary='Oshxona chekini asl stansiyaga xavfsiz qayta chiqarish')
-async def reprint_kitchen_job(job_id: int, db: AsyncSession = Depends(get_db),
+async def reprint_kitchen_job(job_id: int, db: AsyncSession = Depends(get_db, scope="function"),
         current_user: User = Depends(require_role('admin', 'cashier', 'waiter', 'developer')),
         idempotency: IdempotencyHandler = Depends(get_idempotency_handler)):
     cached = await idempotency.get_cached_response(current_user.id)
@@ -189,7 +189,7 @@ async def list_receipts(
     to_day: Optional[date] = None,
     limit: int = Query(50, le=200),
     offset: int = 0,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """Arxivdagi cheklarni qidirish va filtrlash"""
@@ -234,7 +234,7 @@ async def list_receipts(
 @router.get("/print-jobs/summary", summary="Printerlar bo'yicha chop etish navbati xulosasi")
 async def get_print_jobs_summary(
     restaurant_id: Optional[int] = Query(None, description="Restoran ID"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """
@@ -331,7 +331,7 @@ async def get_print_jobs_summary(
 
 @router.post('/print-jobs/{job_id}/resolve')
 async def resolve_print_job(job_id: int, action: Literal['printed', 'retry'],
-                            db=Depends(get_db), user=Depends(require_role('admin', 'cashier', 'developer'))):
+                            db=Depends(get_db, scope="function"), user=Depends(require_role('admin', 'cashier', 'developer'))):
     from app.core.transactions import lock_rows
     from app.core.audit import log_audit_event
     await lock_rows(db, PrintJob, [job_id])
@@ -374,7 +374,7 @@ async def resolve_print_job(job_id: int, action: Literal['printed', 'retry'],
 @router.get("/print-jobs", summary="Chop etish ishlari holati (status va attempts)")
 async def get_print_jobs_by_ids(
     ids: str = Query(..., description="Vergul bilan ajratilgan job ID lar (masalan: 1,2,3)"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """
@@ -419,7 +419,7 @@ async def get_print_jobs_by_ids(
 @router.get("/{receipt_id}", response_model=ReceiptArchiveResponse, summary="Alohida chek tafsilotlari")
 async def get_receipt(
     receipt_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     result = await db.execute(select(ReceiptArchive).where(ReceiptArchive.id == receipt_id))
@@ -433,7 +433,7 @@ async def get_receipt(
 async def reprint_receipt(
     receipt_id: int,
     paper_width: Optional[int] = Query(None, description="58 yoki 80 mm"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """Xprinter uchun chek matnini qayta yuklab berish"""
@@ -480,7 +480,7 @@ class CodepageTestRequest(BaseModel):
 @router.post("/printers/codepage-test", summary="Kirill kod sahifalarini sinab ko'rish")
 async def codepage_test(
     payload: CodepageTestRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """
@@ -541,7 +541,7 @@ async def scan_lan_printers(
 @router.get("/printers/health", summary="Barcha sozланган printerlar holati (USB va LAN)")
 async def get_printers_health(
     printer: Optional[str] = Query(None, description="Alohida printerni tekshirish (ixtiyoriy)"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """
@@ -613,7 +613,7 @@ class PrinterTestPrintRequest(BaseModel):
 @router.post("/printers/test-print", summary="Printerni 80mm test cheki bilan sinash")
 async def test_print_printer(
     payload: PrinterTestPrintRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """
@@ -681,7 +681,7 @@ async def test_print_printer(
 async def print_receipt_usb(
     receipt_id: int,
     printer_name: Optional[str] = Query(None, description="Printer nomi (masalan: Xprinter)"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -749,7 +749,7 @@ async def print_receipt_usb(
 @router.get("/{receipt_id}/pdf", summary="Arxivlangan kassa chekining PDF faylini yuklab olish")
 async def get_receipt_pdf(
     receipt_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "developer", "cashier")),
 ):
     """Kassa to'lov chekining serverda saqlangan PDF nusxasini qaytaradi"""
@@ -834,7 +834,7 @@ async def get_receipt_pdf(
 @router.post("/print-raw-usb", summary="Ixtiyoriy chek matnini to'g'ridan-to'g'ri USB Xprinter'ga chop etish")
 async def print_raw_usb(
     payload: DirectPrintRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
@@ -937,7 +937,7 @@ async def print_raw_usb(
 @router.post("/shift-report", response_model=ShiftReportResponse, summary="Kassa smena hisobotini yaratish (X/Z Report)")
 async def create_shift_report(
     payload: ShiftReportCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer", "cashier")),
 ):
     """
@@ -1250,7 +1250,7 @@ async def create_shift_report(
 @router.get("/shift-report/current", summary="Joriy ochiq smenaning jonli hisoboti (Live X-Report preview)")
 async def get_current_shift_preview(
     restaurant_id: int = Query(..., description="Restoran ID"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer", "cashier")),
 ):
     """
@@ -1408,7 +1408,7 @@ async def get_current_shift_preview(
 @router.get("/shift-reports/all", response_model=List[ShiftReportResponse], summary="Barcha smena hisobotlari")
 async def list_shift_reports(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(
@@ -1423,7 +1423,7 @@ async def list_shift_reports(
 @router.post("/shift-reports/{report_id}/print-usb", summary="Smena hisobotini to'g'ridan-to'g'ri USB printerga qayta chop etish")
 async def print_shift_report_usb(
     report_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Tanlangan smena hisobotini Xprinter orqali qayta chop etish."""

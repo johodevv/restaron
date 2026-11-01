@@ -65,7 +65,7 @@ class IdempotencyHandler:
 
 
 async def get_idempotency_handler(
-    request: Request, db: AsyncSession = Depends(get_db),
+    request: Request, db: AsyncSession = Depends(get_db, scope="function"),
     idempotency_key: Optional[str] = Header(None, alias='Idempotency-Key'),
 ) -> IdempotencyHandler:
     body = await request.body()

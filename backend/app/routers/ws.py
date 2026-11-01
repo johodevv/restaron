@@ -117,11 +117,12 @@ async def websocket_endpoint(
     restaurant_id: int,
     token: Optional[str] = Query(None),
     table_id: Optional[int] = Query(None),
+    qr_token: Optional[str] = Query(None),
 ):
     """
     Real-time WebSocket ulanish nuqtasi:
     - Xodimlar (Ofitsiant, Oshpaz, Admin): ?token=<JWT_TOKEN>
-    - Mijozlar (Stoldagi QR orqali): ?table_id=<TABLE_ID>
+    - Mijozlar (Stoldagi QR orqali): ?table_id=<TABLE_ID>&qr_token=<QR_TOKEN>
     """
     user: Optional[User] = None
     role = "guest"
@@ -155,7 +156,7 @@ async def websocket_endpoint(
     else:
         # Token umuman yo'q bo'lsa faqat guest (mijoz) rejimi.
         # 3. Guest uchun table_id majburiy va shu restoranga tegishli stol bo'lishi kerak (bazada tekshir); aks holda 4403.
-        if not table_id:
+        if not table_id or not qr_token or len(qr_token) > 200:
             await websocket.accept()
             await websocket.close(code=4403)
             return
@@ -165,6 +166,8 @@ async def websocket_endpoint(
                 select(Table.id).where(
                     Table.id == table_id,
                     Table.restaurant_id == restaurant_id,
+                    Table.qr_token == qr_token,
+                    Table.is_active == True,
                 )
             )
             table_row = result.scalar_one_or_none()

@@ -50,7 +50,7 @@ router = APIRouter(prefix="/tables", tags=["🪑 Stollar"])
 
 
 @router.get('/qr-image/{qr_token}')
-async def qr_image(qr_token: str, base_url: str = Query(..., max_length=512), db=Depends(get_db)):
+async def qr_image(qr_token: str, base_url: str = Query(..., max_length=512), db=Depends(get_db, scope="function")):
     from urllib.parse import urlparse
     parsed = urlparse(base_url)
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
@@ -174,7 +174,7 @@ async def ensure_table_number_free(
 )
 async def create_table(
     payload: TableCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Yangi stol yaratish va avtomatik QR kod generatsiya"""
@@ -256,7 +256,7 @@ async def _zone_rows(db: AsyncSession, restaurant_id: int) -> List[TableZoneResp
 
 
 @router.get("/zones", response_model=List[TableZoneResponse], summary="Zonalar (stol kategoriyalari) ro'yxati")
-async def list_zones(restaurant_id: int = 1, db: AsyncSession = Depends(get_db)):
+async def list_zones(restaurant_id: int = 1, db: AsyncSession = Depends(get_db, scope="function")):
     """Zonalar ro'yxati.
 
     Eski stollarda zona nomi faqat matn sifatida saqlangan edi. Shuning
@@ -289,7 +289,7 @@ async def list_zones(restaurant_id: int = 1, db: AsyncSession = Depends(get_db))
 @router.post("/zones", response_model=TableZoneResponse, status_code=201, summary="Yangi zona qo'shish")
 async def create_zone(
     payload: TableZoneCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     name = (payload.name or "").strip()
@@ -325,7 +325,7 @@ async def create_zone(
 async def update_zone(
     zone_id: int,
     payload: TableZoneUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     res = await db.execute(select(TableZone).where(TableZone.id == zone_id))
@@ -378,7 +378,7 @@ async def update_zone(
 @router.delete("/zones/{zone_id}", status_code=204, summary="Zonani o'chirish")
 async def delete_zone(
     zone_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     res = await db.execute(select(TableZone).where(TableZone.id == zone_id))
@@ -408,7 +408,7 @@ async def delete_zone(
 @router.get("/", response_model=List[TableResponse], summary="Stollar ro'yxati")
 async def list_tables(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "developer", "cashier")),
 ):
     result = await db.execute(
@@ -458,7 +458,7 @@ class TableAssignmentRequest(BaseModel):
 
 
 @router.get('/waiters')
-async def assignment_waiters(restaurant_id: int, db=Depends(get_db),
+async def assignment_waiters(restaurant_id: int, db=Depends(get_db, scope="function"),
         user=Depends(require_role('admin', 'cashier', 'developer'))):
     if user.role != UserRole.DEVELOPER and restaurant_id != user.restaurant_id:
         raise HTTPException(403, 'Boshqa restoran xodimlarini ko‘rish mumkin emas')
@@ -482,14 +482,14 @@ async def _assignment_result(db, table, changed):
 
 
 @router.post('/{table_id}/claim', response_model=TableResponse)
-async def claim_table(table_id: int, db=Depends(get_db), user=Depends(require_role('waiter'))):
+async def claim_table(table_id: int, db=Depends(get_db, scope="function"), user=Depends(require_role('waiter'))):
     from app.core.table_assignment import assign_table
     table, changed = await assign_table(db, table_id, user)
     return await _assignment_result(db, table, changed)
 
 
 @router.post('/{table_id}/open', summary='Stolni bir so‘rovda ochish va mavjud hisobini olish')
-async def open_waiter_table(table_id: int, db=Depends(get_db), user=Depends(require_role('waiter'))):
+async def open_waiter_table(table_id: int, db=Depends(get_db, scope="function"), user=Depends(require_role('waiter'))):
     from app.core.table_assignment import assign_table, open_accounts
     from app.routers.orders import load_order_full, build_order_response
     table, changed = await assign_table(db, table_id, user)
@@ -500,14 +500,14 @@ async def open_waiter_table(table_id: int, db=Depends(get_db), user=Depends(requ
 
 
 @router.post('/{table_id}/release-claim', response_model=TableResponse)
-async def release_table_claim(table_id: int, db=Depends(get_db), user=Depends(require_role('waiter'))):
+async def release_table_claim(table_id: int, db=Depends(get_db, scope="function"), user=Depends(require_role('waiter'))):
     from app.core.table_assignment import assign_table
     table, changed = await assign_table(db, table_id, user, release=True)
     return await _assignment_result(db, table, changed)
 
 
 @router.post('/{table_id}/assignment', response_model=TableResponse)
-async def reassign_table(table_id: int, payload: TableAssignmentRequest, db=Depends(get_db),
+async def reassign_table(table_id: int, payload: TableAssignmentRequest, db=Depends(get_db, scope="function"),
                          user=Depends(require_role('admin', 'cashier', 'developer'))):
     from app.core.table_assignment import assign_table
     table, changed = await assign_table(db, table_id, user, waiter_id=payload.waiter_id, admin=True)
@@ -529,7 +529,7 @@ async def reassign_table(table_id: int, payload: TableAssignmentRequest, db=Depe
         )
     ],
 )
-async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db)):
+async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db, scope="function")):
     # Faqat noyob UUID qr_token bo'yicha qidirish (raqam bilan skan qilish xavfsizlik sababli o'chirildi)
     result = await db.execute(
         select(Table).where(Table.qr_token == qr_token, Table.is_active == True)
@@ -609,7 +609,7 @@ async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db)):
 )
 async def unlock_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "cashier", "developer")),
 ):
     """Ofitsiant stolga borib kodni ko'rib stolni faollashtiradi"""
@@ -647,7 +647,7 @@ async def unlock_table(
 @router.post("/{table_id}/lock", summary="Stolni qayta qulflash va yangi PIN berish")
 async def lock_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer")),
 ):
     """Ofitsiant yoki Admin stolni qayta bloklaydi va yangi PIN generatsiya qiladi"""
@@ -680,7 +680,7 @@ async def lock_table(
 async def get_table_bill(
     table_id: int,
     qr_token: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Mijoz, Ofitsiant yoki Admin stol hisobi va chekini ko'radi"""
@@ -895,7 +895,7 @@ class TableCheckoutRequest(BaseModel):
 async def checkout_table(
     table_id: int,
     payload: Optional[TableCheckoutRequest] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     from app.routers.orders import checkout_order
@@ -927,7 +927,7 @@ class RemoveBillItemsRequest(BaseModel):
 async def remove_bill_items(
     table_id: int,
     payload: RemoveBillItemsRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Mijoz taomni qaytarib bersa — uni hisobdan olib tashlash.
@@ -1072,7 +1072,7 @@ class TableServiceFeeRequest(BaseModel):
 async def set_table_service_fee(
     table_id: int,
     payload: TableServiceFeeRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """Shu stolning OCHIQ hisobiga boshqa xizmat haqi foizini qo'yish.
@@ -1161,7 +1161,7 @@ async def set_table_service_fee(
 @router.post("/{table_id}/print-bill", summary="Stol hisob chekini Printer 1 ga chop etish (Kassa / Mijoz)")
 async def print_table_bill(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Admin yoki ofitsiant stol hisob chekini (1-Printer: Mijoz cheki) to'g'ridan-to'g'ri chop etadi"""
@@ -1353,7 +1353,7 @@ async def print_table_bill(
 @router.get("/{table_id}", response_model=TableResponse, summary="Stol ma'lumoti")
 async def get_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "developer")),
 ):
     result = await db.execute(select(Table).where(Table.id == table_id))
@@ -1367,7 +1367,7 @@ async def get_table(
 async def update_table(
     table_id: int,
     payload: TableUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     await lock_rows(db, Table, [table_id])
@@ -1411,7 +1411,7 @@ async def update_table(
 async def reserve_table(
     table_id: int,
     payload: TableReserveRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Stolni bron qilish va mijoz ma'lumotlari hamda zakalat summasini saqlash"""
@@ -1461,7 +1461,7 @@ async def update_table_status(
     table_status: Optional[str] = Query(None),
     payload: Optional[Dict[str, Any]] = Body(None),
     force: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Ofitsiant yoki Admin stol holatini (available, occupied, reserved) o'zgartiradi"""
@@ -1548,14 +1548,14 @@ async def update_table_status(
 
 
 @router.get('/{from_table_id}/merge-preview/{to_table_id}')
-async def preview_table_merge(from_table_id: int, to_table_id: int, db: AsyncSession = Depends(get_db),
+async def preview_table_merge(from_table_id: int, to_table_id: int, db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(require_role('waiter', 'admin', 'developer', 'cashier'))):
     return (await read_merge(db, from_table_id, to_table_id, user))[-1]
 
 
 @router.post('/{from_table_id}/merge/{to_table_id}')
 async def merge_table_accounts(from_table_id: int, to_table_id: int, payload: MergeAccountsRequest,
-    db: AsyncSession = Depends(get_db), user: User = Depends(require_role('waiter', 'admin', 'developer', 'cashier')),
+    db: AsyncSession = Depends(get_db, scope="function"), user: User = Depends(require_role('waiter', 'admin', 'developer', 'cashier')),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler)):
     return await merge_accounts(db, from_table_id, to_table_id, payload, user, idempotency)
 
@@ -1564,7 +1564,7 @@ async def merge_table_accounts(from_table_id: int, to_table_id: int, payload: Me
 async def transfer_table(
     from_table_id: int,
     to_table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Buyurtmalarni boshqa stolga ko'chirish va stollar holatini sinxronlash"""
@@ -1708,7 +1708,7 @@ async def transfer_table(
 async def clear_table(
     table_id: int,
     force: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Mijoz ketganidan keyin stolni bo'sh deb belgilash"""
@@ -1771,7 +1771,7 @@ async def clear_table(
 @router.post("/{table_id}/regenerate-qr", response_model=TableResponse, summary="QR kodni yangilash")
 async def regenerate_qr(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Stol uchun yangi QR kod generatsiya"""
@@ -1795,7 +1795,7 @@ async def regenerate_qr(
 @router.delete("/{table_id}", status_code=204, summary="Stolni o'chirish")
 async def delete_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Table).where(Table.id == table_id))

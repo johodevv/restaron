@@ -485,7 +485,7 @@ async def test_g_tokenless_websocket_never_receives_restaurant_order_broadcast()
     assert exc_info.value.code == 4403
 
     # 2. Stol orqali tokensiz guest sifatida ulanish
-    with client.websocket_connect("/api/v1/ws/1?table_id=307") as guest_ws:
+    with client.websocket_connect("/api/v1/ws/1?table_id=307&qr_token=qr-conc-307") as guest_ws:
         init_msg = guest_ws.receive_json()
         assert init_msg["type"] == "connection_established"
         assert init_msg["role"] == "guest"

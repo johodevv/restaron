@@ -101,7 +101,7 @@ async def get_lan_info():
 @router.get("/dashboard", summary="Admin Dashboard")
 async def get_dashboard(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Asosiy statistika (kunlik)"""
@@ -173,7 +173,7 @@ async def get_top_items(
     restaurant_id: int,
     limit: int = Query(default=10, le=50),
     days: int = Query(default=30, description="Necha kunlik hisobot"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Qaysi taomdan ko'p sotilyapti"""
@@ -219,7 +219,7 @@ async def get_top_items(
 async def get_revenue_chart(
     restaurant_id: int,
     days: int = Query(default=7, ge=1, le=366, description="Necha kunlik"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Har kunlik daromad (grafik uchun bitta SQL so'rov bilan)"""
@@ -265,7 +265,7 @@ async def get_revenue_chart(
 async def get_waiter_performance(
     restaurant_id: int,
     days: int = Query(default=30, ge=1, le=365),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Har bir ofitsiantning ishlash statistikasi (tanlangan davr bo'yicha)"""
@@ -328,7 +328,7 @@ async def get_payments_report(
     start_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     end_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     waiter_id: Optional[int] = Query(None),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer", "waiter")),
 ):
     """
@@ -494,7 +494,7 @@ async def get_waiter_kpi_detail(
     restaurant_id: int,
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Ofitsiantlarning aniq savdosi, xizmat haqi va daromadlari tahlili (bitta SQL query bilan)"""
