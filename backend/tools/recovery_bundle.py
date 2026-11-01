@@ -83,6 +83,10 @@ def create_bundle(database, output, sources):
     with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=5)) as src:
         with closing(sqlite3.connect(output / 'database.db')) as dst:
             src.backup(dst)
+            # A WAL-mode source also copies its journal-mode header. Finalize
+            # only this isolated copy so it has no machine-specific WAL/SHM files.
+            if dst.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
+                raise ValueError('Recovery database could not be finalized')
     baseline = database_inventory(output / 'database.db')
     for label, source in sources.items():
         source = Path(source).resolve(strict=True)

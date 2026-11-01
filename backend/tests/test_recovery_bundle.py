@@ -39,6 +39,9 @@ def test_backup_includes_committed_wal_rows(recovery):
         live.commit()
         create_bundle(database, bundle, {})
         assert verify_bundle(bundle)['baseline']['tables']['sales']['rows'] == 3
+        assert {p.name for p in bundle.iterdir()} == {'database.db', 'manifest.json'}
+        assert live.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+        assert database_inventory(bundle / 'database.db') == database_inventory(database)
 
 
 @pytest.mark.parametrize('file', ['database.db', 'uploads/dish.jpg', 'settings'])

@@ -143,3 +143,9 @@ The update task also preserves the zero-delay boot behavior. Focused validation:
 12 backend cleanup/recovery tests, 37 Windows/update/package tests and two
 environment portability tests passed. Three PowerShell sections passed without
 registering a task, launching a browser or changing firewall rules.
+
+Building against the real snapshot exposed WAL/SHM sidecars absent from the
+initial package fixture. Recovery creation now finalizes only its isolated copy
+in DELETE journal mode before hashing. A WAL-source regression verifies the
+committed rows remain intact, the live journal mode stays WAL and the bundle
+contains no sidecars. Both WAL and DELETE source packaging are exercised.
