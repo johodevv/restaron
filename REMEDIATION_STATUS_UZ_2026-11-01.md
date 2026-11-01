@@ -1,5 +1,18 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Manba serverga qo‘llash — 2026-11-02
+
+Oxirgi tekshirilgan kod `3e3268b` va unga mos frontend manba kompyuterida
+ishga tushirildi. Oldin /health connection refused va 0 loyiha jarayoni
+kuzatilgan; to‘xtash sababi aniqlangan deb aytilmaydi. Tekshirilgan recovery
+bundle/oldingi frontend/rollback kod saqlandi. Keyingi lokal va domen /health
+healthy/ready=true, readonly POS 200, HTTP event welcome va WSS ping/pong o‘tdi.
+Buyurtma, qator, qarz, depozit, chek arxivi, user va stol (QR tokenlari bilan)
+nazorat summalari o‘zgarmagan. Fizik qurilma va boshqa Windows tekshiruvi emas.
+Batafsil: `LOCAL_RELEASE_2026-11-02.md`, mahalliy dalil
+`scratch/20261102-local-release.json`. Quyidagi oldingi tarqatilmagan degan
+qaydlar o‘sha bosqich davriga tegishli; yangi kompyuterga ko‘chirish hanuz bajarilmagan.
+
 ## Offline va qayta ulanish — 2026-11-02
 
 | Tuzatish / sinov | Natija |
