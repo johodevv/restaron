@@ -72,6 +72,22 @@ export const AdminDashboard = () => {
   const { activeThemes, setActiveThemes, allThemes } = useTheme();
   const { addEventListener, playChime } = useWebSocket();
   const [activePrintAlert, setActivePrintAlert] = useState(null);
+  const [reprintingJobId, setReprintingJobId] = useState(null);
+  const reprintLockRef = useRef(false);
+  const reprintKitchenTicket = async ticket => {
+    if (reprintLockRef.current) return;
+    reprintLockRef.current = true;
+    setReprintingJobId(ticket.job_id);
+    try {
+      await api.post(`/receipts/print-jobs/${ticket.job_id}/reprint`, {});
+      alert('TAKROR chek asl oshxona printeri navbatiga qo‘shildi.');
+    } catch (error) {
+      alert(error.message || 'Chek qayta chiqarilishi tasdiqlanmadi.');
+    } finally {
+      reprintLockRef.current = false;
+      setReprintingJobId(null);
+    }
+  };
   const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
@@ -733,23 +749,18 @@ export const AdminDashboard = () => {
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-auto">
-            {activePrintAlert.raw_text && (
+            {(activePrintAlert.tickets || []).filter(ticket => ticket.job_id).map(ticket => (
               <button
+                key={ticket.job_id}
                 type="button"
-                onClick={async () => {
-                  try {
-                    await api.post('/receipts/print-raw-usb', { text: activePrintAlert.raw_text, print_document: activePrintAlert.print_document, restaurant_id: restaurantId });
-                    alert("✅ Chek printerga qayta yuborildi!");
-                  } catch (e) {
-                    alert("Xatolik: " + e.message);
-                  }
-                }}
+                disabled={reprintingJobId !== null}
+                onClick={() => reprintKitchenTicket(ticket)}
                 className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Qayta chop etish</span>
+                <span>{ticket.station_title || 'Oshxona'} — {reprintingJobId === ticket.job_id ? 'Yuborilmoqda…' : 'Qayta chop etish'}</span>
               </button>
-            )}
+            ))}
             <button
               type="button"
               onClick={() => setActivePrintAlert(null)}

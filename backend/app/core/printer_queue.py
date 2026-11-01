@@ -225,7 +225,7 @@ async def _execute_print_job(job_id: int):
                 f"PrintJob #{job_id} xato berdi (attempts={job.attempts}, keyingi urinish: {delay_sec}s): {job.last_error}"
             )
 
-            # attempts 5 ga yetganda bir marta WebSocket orqali admin va waiter rollariga bildirishnoma
+            # Alert every affected staff role once, including the cashier at POS.
             if job.attempts >= 5 and not job.alerted:
                 job.alerted = True
                 should_send_alert = True
@@ -245,7 +245,7 @@ async def _execute_print_job(job_id: int):
         if should_send_alert:
             await ws_manager.broadcast_to_roles(
                 restaurant_id=restaurant_id,
-                roles=["admin", "waiter"],
+                roles=["admin", "cashier", "waiter", "developer"],
                 message={
                     "type": "print_alert",
                     "printer": printer_name,
@@ -256,7 +256,7 @@ async def _execute_print_job(job_id: int):
         elif should_send_ok:
             await ws_manager.broadcast_to_roles(
                 restaurant_id=restaurant_id,
-                roles=["admin", "waiter"],
+                roles=["admin", "cashier", "waiter", "developer"],
                 message={
                     "type": "print_ok",
                     "printer": printer_name,

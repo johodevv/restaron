@@ -123,7 +123,9 @@ async function request(endpoint, options = {}) {
       endpoint.includes('/send-to-kitchen') ||
       endpoint.includes('/checkout') || endpoint === '/orders/'
     )) || (method === 'PATCH' && (endpoint.endsWith('/delta') || /^\/debts\/\d+\/pay$/.test(endpoint))) ||
-    (method === 'POST' && /^\/orders\/\d+\/print-bill$/.test(endpoint))
+    (method === 'POST' && (/^\/orders\/\d+\/print-bill$/.test(endpoint) ||
+      /^\/receipts\/print-jobs\/\d+\/reprint$/.test(endpoint) ||
+      /^\/receipts\/\d+\/print-usb(?:\?|$)/.test(endpoint) || endpoint === '/receipts/print-raw-usb'))
   );
 
   // A new login changes jti/iat, but an unresolved operation still belongs to

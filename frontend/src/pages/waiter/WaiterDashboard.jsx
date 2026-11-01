@@ -1265,7 +1265,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       )}
 
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
-      {isPrivileged && <PrinterStatusBanner />}
+      <PrinterStatusBanner />
 
       {/* ─── Yuqori panel ──────────────────────────────────────────── */}
       {!insideAdminOrder && (isPrivileged || activeTab !== 'pos') && <header className={`min-h-[52px] py-1 bg-emerald-950/80 border-b border-emerald-800/60 px-2 sm:px-4 flex items-center justify-between shadow-lg backdrop-blur-md shrink-0 ${useAdminOrderModes ? 'flex-wrap gap-2' : ''}`}>

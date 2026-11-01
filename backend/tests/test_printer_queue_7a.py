@@ -158,7 +158,7 @@ async def test_job_execution_failure_backoff_and_alert():
     # WebSocket alert yuborilganini tekshirish
     ws_mock.assert_called_once()
     call_args = ws_mock.call_args[1]
-    assert call_args["roles"] == ["admin", "waiter"]
+    assert set(call_args["roles"]) == {"admin", "cashier", "waiter", "developer"}
     assert call_args["message"]["type"] == "print_alert"
     assert call_args["message"]["printer"] == "192.168.1.130:9100"
     assert call_args["message"]["error"] == "Connection timed out"
@@ -186,6 +186,7 @@ async def test_job_execution_failure_backoff_and_alert():
 
     ws_ok_mock.assert_called_once()
     ok_call = ws_ok_mock.call_args[1]
+    assert set(ok_call["roles"]) == {"admin", "cashier", "waiter", "developer"}
     assert ok_call["message"]["type"] == "print_ok"
     assert ok_call["message"]["printer"] == "192.168.1.130:9100"
 

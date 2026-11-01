@@ -60,11 +60,25 @@ async def test_styles_are_independent_and_snapshot_survives_settings_change(env,
     assert (await req('PATCH', f'/restaurants/{rid}/settings', {f'{kind}_receipt_style': 'dunyo'})).status_code == 200
     detail = await req('GET', f'/receipts/{archive_id}')
     assert detail.json()['print_document'] == snapshot
+    if kind == 'kitchen':
+        # A snapshot may only be reprinted once its first delivery is resolved.
+        blocked = await req('POST', f'/receipts/{archive_id}/print-usb')
+        assert blocked.status_code == 409
+        async with AsyncSessionLocal() as db:
+            original = await db.scalar(select(PrintJob).where(
+                PrintJob.order_id == order['id'], PrintJob.ticket_type == 'kitchen'))
+            original.status = 'done'
+            await db.commit()
     reprint = await req('POST', f'/receipts/{archive_id}/print-usb')
     assert reprint.status_code == 200, reprint.text
     async with AsyncSessionLocal() as db:
         job = await db.get(PrintJob, reprint.json()['job_id'])
-        assert job.options['print_document'] == snapshot
+        if kind == 'kitchen':
+            assert job.options['print_document']['blocks'][1:] == snapshot['blocks']
+            assert job.printer_name == '192.0.2.10' and 'TAKROR' in job.raw_text
+        else:
+            assert job.options['print_document'] == snapshot
+    assert (await req('GET', f'/receipts/{archive_id}')).json()['print_document'] == snapshot
     pdf = await req('GET', f'/receipts/{archive_id}/pdf')
     assert pdf.status_code == 200 and pdf.content.startswith(b'%PDF')
 

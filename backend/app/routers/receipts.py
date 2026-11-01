@@ -4,6 +4,7 @@ Xprinter uchun chek formatlash va qayta chop etish
 """
 import asyncio
 import base64
+import copy
 from datetime import date, datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,8 @@ from typing import List, Optional, Literal
 
 from app.core.database import get_db
 from app.core.security import require_role
+from app.core.idempotency import IdempotencyHandler, get_idempotency_handler
+from app.core.transactions import lock_rows
 from app.models.receipt import ReceiptArchive, ShiftReport
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.restaurant import Restaurant, RestaurantSettings
@@ -32,11 +35,67 @@ from app.core.printer_service import (
     detect_transport, get_printer_health, receipt_columns,
     _center_line, _pad_line,
 )
-from app.core.printer_queue import enqueue_print_job, wake_printer_worker
+from app.core.printer_queue import enqueue_print_job, wake_printer_worker, get_printer_key, OPEN_PRINT_STATES
 from app.core.receipt_styles import (ReceiptAppearance, ReceiptDocument, layout_settings,
                                      font_status, validate_fonts, png_bytes, appearance_defaults)
 
 router = APIRouter(prefix="/receipts", tags=["🖨️ Cheklar Arxivi va Kassa Hisobotlari"])
+
+
+async def _queue_kitchen_reprint(db, source, user):
+    """Reprint the immutable ticket on its original physical printer, under its order lock."""
+    if source.order_id is None or source.ticket_type not in ('kitchen', 'bar'):
+        raise HTTPException(409, 'Buyurtmaga bog‘langan oshxona cheki topilmadi')
+    await lock_rows(db, Order, [source.order_id])
+    order = await db.get(Order, source.order_id)
+    if order is None or order.restaurant_id != source.restaurant_id:
+        raise HTTPException(409, 'Chekning buyurtmasi topilmadi; printer navbatini tekshiring')
+    if user.role == UserRole.WAITER and (order.waiter_id != user.id or order.is_paid):
+        raise HTTPException(403, 'Bu hisobni qayta chiqarish uchun ruxsat yo‘q')
+    if order.status == OrderStatus.CANCELLED:
+        raise HTTPException(409, 'Bekor qilingan buyurtmani oshxonaga qayta yuborib bo‘lmaydi')
+    if source.status != 'done':
+        raise HTTPException(409, 'Chek hali navbatda yoki natijasi noaniq. Printer holatini tekshiring')
+    outstanding = (await db.scalars(select(PrintJob).where(
+        PrintJob.order_id == order.id,
+        PrintJob.ticket_type.in_(('kitchen', 'bar')),
+        PrintJob.status.in_(OPEN_PRINT_STATES)))).all()
+    physical_printer = get_printer_key(source.printer_name)
+    if any(get_printer_key(job.printer_name) == physical_printer for job in outstanding):
+        raise HTTPException(409, 'Shu oshxona cheki hali navbatda yoki natijasi noaniq')
+    options = copy.deepcopy(source.options or {})
+    options['source_print_job_id'] = options.get('source_print_job_id', source.id)
+    repeat = '*** TAKROR / QAYTA CHOP ETILDI ***'
+    raw = source.raw_text if source.raw_text.startswith(repeat) else repeat + '\n' + source.raw_text
+    document = options.get('print_document')
+    if document and not any('ТАКРОР' in str(block.get('cells', '')) for block in document.get('blocks', [])[:1]):
+        document['blocks'].insert(0, {'cells': ['ТАКРОР / ҚАЙТА ЧОП ЭТИЛДИ'], 'role': 'header'})
+    job = await enqueue_print_job(db, restaurant_id=source.restaurant_id, order_id=order.id,
+        ticket_type=source.ticket_type, printer_name=source.printer_name, raw_text=raw, options=options)
+    from app.core.audit import log_audit_event
+    await log_audit_event(db, source.restaurant_id, 'kitchen_ticket_reprinted', user=user,
+        entity_type='print_job', entity_id=job.id,
+        details={'source_job_id': source.id, 'order_id': order.id, 'printer': source.printer_name})
+    return {'success': True, 'job_id': job.id, 'status': 'queued', 'order_id': order.id,
+            'printer': job.printer_name, 'printer_name': job.printer_name,
+            'message': 'TAKROR chek asl oshxona printeri navbatiga qo‘shildi'}
+
+
+@router.post('/print-jobs/{job_id}/reprint', summary='Oshxona chekini asl stansiyaga xavfsiz qayta chiqarish')
+async def reprint_kitchen_job(job_id: int, db: AsyncSession = Depends(get_db),
+        current_user: User = Depends(require_role('admin', 'cashier', 'waiter', 'developer')),
+        idempotency: IdempotencyHandler = Depends(get_idempotency_handler)):
+    cached = await idempotency.get_cached_response(current_user.id)
+    if cached is not None:
+        return cached
+    source = await db.scalar(select(PrintJob).where(PrintJob.id == job_id))
+    if source is None:
+        raise HTTPException(404, 'Chek vazifasi topilmadi')
+    response = await _queue_kitchen_reprint(db, source, current_user)
+    await idempotency.save_response(current_user.id, response)
+    await db.commit()
+    wake_printer_worker()
+    return response
 
 
 class DirectPrintRequest(BaseModel):
@@ -624,11 +683,29 @@ async def print_receipt_usb(
     printer_name: Optional[str] = Query(None, description="Printer nomi (masalan: Xprinter)"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
+    cached = await idempotency.get_cached_response(current_user.id)
+    if cached is not None:
+        return cached
     result = await db.execute(select(ReceiptArchive).where(ReceiptArchive.id == receipt_id))
     r = result.scalar_one_or_none()
     if not r or not r.raw_text:
         raise HTTPException(status_code=404, detail="Chek matni topilmadi")
+
+    if r.receipt_type == 'kitchen':
+        source = await db.scalar(select(PrintJob).where(PrintJob.order_id == r.order_id,
+            PrintJob.restaurant_id == r.restaurant_id, PrintJob.raw_text == r.raw_text,
+            PrintJob.ticket_type.in_(('kitchen', 'bar'))).order_by(PrintJob.id).limit(1))
+        if source is None:
+            raise HTTPException(409, 'Asl printer vazifasi arxivlangan. Buyurtma orqali qayta chiqaring')
+        if printer_name and get_printer_key(printer_name) != get_printer_key(source.printer_name):
+            raise HTTPException(409, 'Oshxona chekini boshqa printerga yo‘naltirish mumkin emas')
+        response = await _queue_kitchen_reprint(db, source, current_user)
+        await idempotency.save_response(current_user.id, response)
+        await db.commit()
+        wake_printer_worker()
+        return response
 
     set_res = await db.execute(
         select(RestaurantSettings).where(RestaurantSettings.restaurant_id == r.restaurant_id)
@@ -655,10 +732,7 @@ async def print_receipt_usb(
         raw_text=r.raw_text,
         options=popts,
     )
-    await db.commit()
-    wake_printer_worker()
-
-    return {
+    response = {
         "success": True,
         "job_id": job.id,
         "status": "queued",
@@ -666,6 +740,10 @@ async def print_receipt_usb(
         "printer_name": target_printer,
         "message": f"Chek {target_printer} printeri navbatiga qo'shildi",
     }
+    await idempotency.save_response(current_user.id, response)
+    await db.commit()
+    wake_printer_worker()
+    return response
 
 
 @router.get("/{receipt_id}/pdf", summary="Arxivlangan kassa chekining PDF faylini yuklab olish")
@@ -758,7 +836,29 @@ async def print_raw_usb(
     payload: DirectPrintRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
+    cached = await idempotency.get_cached_response(current_user.id)
+    if cached is not None:
+        return cached
+    # Old clients and archive previews must not bypass the kitchen delivery guard.
+    if payload.text and not payload.sample_receipt:
+        archive = await db.scalar(select(ReceiptArchive).where(
+            ReceiptArchive.restaurant_id == payload.restaurant_id,
+            ReceiptArchive.receipt_type == 'kitchen', ReceiptArchive.raw_text == payload.text).limit(1))
+        if archive is not None:
+            source = await db.scalar(select(PrintJob).where(PrintJob.order_id == archive.order_id,
+                PrintJob.restaurant_id == archive.restaurant_id, PrintJob.raw_text == archive.raw_text,
+                PrintJob.ticket_type.in_(('kitchen', 'bar'))).order_by(PrintJob.id).limit(1))
+            if source is None:
+                raise HTTPException(409, 'Asl printer vazifasi arxivlangan. Buyurtma orqali qayta chiqaring')
+            if payload.printer_name and get_printer_key(payload.printer_name) != get_printer_key(source.printer_name):
+                raise HTTPException(409, 'Oshxona chekini boshqa printerga yo‘naltirish mumkin emas')
+            response = await _queue_kitchen_reprint(db, source, current_user)
+            await idempotency.save_response(current_user.id, response)
+            await db.commit()
+            wake_printer_worker()
+            return response
     # Shrift va kod sahifasi sozlamalardan olinadi (so'rovda berilmasa)
     set_res = await db.execute(
         select(RestaurantSettings).where(
@@ -819,10 +919,7 @@ async def print_raw_usb(
             "cut_paper": payload.cut_paper,
         },
     )
-    await db.commit()
-    wake_printer_worker()
-
-    return {
+    response = {
         "success": True,
         "job_id": job.id,
         "status": "queued",
@@ -830,6 +927,10 @@ async def print_raw_usb(
         "printer_name": target_printer,
         "message": f"Sinov cheki {target_printer} printeri navbatiga qo'shildi",
     }
+    await idempotency.save_response(current_user.id, response)
+    await db.commit()
+    wake_printer_worker()
+    return response
 
 
 # ─── Smena hisoboti (X-Report va Z-Report) ──────────────────────
