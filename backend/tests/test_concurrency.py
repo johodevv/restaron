@@ -5,8 +5,8 @@ Fayl: backend/tests/test_concurrency.py
 Qamrab olingan holatlar:
 a) bir stolga 20 ta bir vaqtdagi waiter-create -> shu stolda aynan 1 ta ochiq buyurtma, taomlar yig'indisi to'g'ri;
 b) 20 ta bir vaqtdagi delta=+1 -> miqdor aynan +20;
-c) 5 ta bir vaqtdagi send-to-kitchen -> har taom uchun bitta print_job;
-d) 5 ta bir vaqtdagi checkout -> faqat bittasi 200, qolganlari 409, bitta Debt;
+c) 20 ta bir vaqtdagi send-to-kitchen -> har taom uchun bitta print_job;
+d) 20 ta bir vaqtdagi checkout -> faqat bittasi 200, qolganlari 409, bitta Debt;
 e) waiter token bilan status=paid -> 400/403;
 f) waiter bilan /tables/{id}/clear (ochiq hisob bor) -> 409;
 g) tokensiz WebSocket restoran kanalida order xabarini OLMASLIGI.
@@ -301,15 +301,15 @@ async def test_c_concurrent_send_to_kitchen_single_print_job_per_station():
         assert init_resp.status_code in (200, 201)
         order_id = init_resp.json()["id"]
 
-        # 5 ta bir vaqtdagi send-to-kitchen so'rovi
+        # 20 ta bir vaqtdagi send-to-kitchen so'rovi
         tasks = [
             client.post(f"/api/v1/orders/{order_id}/send-to-kitchen", headers=headers)
-            for _ in range(5)
+            for _ in range(20)
         ]
         responses = await asyncio.gather(*tasks, return_exceptions=True)
 
     success_codes = [r.status_code for r in responses if isinstance(r, httpx.Response)]
-    assert len(success_codes) == 5
+    assert len(success_codes) == 20
     assert all(code == 200 for code in success_codes)
 
     # PrintJob larni tekshirish:
@@ -319,18 +319,18 @@ async def test_c_concurrent_send_to_kitchen_single_print_job_per_station():
             select(PrintJob).where(PrintJob.order_id == order_id)
         )
         jobs = pj_res.scalars().all()
-        # Dublikat bo'lmasligi kerak (5 x 2 = 10 emas, aynan 2 ta!)
+        # Dublikat bo'lmasligi kerak: aynan 2 ta!
         assert len(jobs) == 2, f"Dublikat print_job lar paydo bo'ldi! Kutilgan 2, topilgan: {len(jobs)}"
         ticket_types = {j.ticket_type for j in jobs}
         assert "kitchen" in ticket_types or "bar" in ticket_types
 
 
 @pytest.mark.anyio
-async def test_d_concurrent_checkout_one_succeeds_four_conflict_and_single_debt():
+async def test_d_concurrent_checkout_one_succeeds_nineteen_conflict_and_single_debt():
     """
-    d) 5 ta bir vaqtdagi checkout (nasiya / qarz to'lovi):
+    d) 20 ta bir vaqtdagi checkout (nasiya / qarz to'lovi):
        - Faqat bittasi 200 OK qaytarishi kerak.
-       - Qolgan 4 tasi 409 Conflict qaytarishi kerak ("allaqachon to'langan").
+       - Qolgan 19 tasi 409 Conflict qaytarishi kerak ("allaqachon to'langan").
        - Bazada aynan bitta Debt (qarz) yozuvi yaratilishi shart.
     """
     table_id = 304
@@ -361,25 +361,25 @@ async def test_d_concurrent_checkout_one_succeeds_four_conflict_and_single_debt(
             "debt_note": "Nasiya tekshiruvi",
         }
 
-        # 5 ta bir vaqtdagi checkout so'rovi
+        # 20 ta bir vaqtdagi checkout so'rovi
         tasks = [
             client.post(
                 f"/api/v1/orders/{order_id}/checkout",
                 json=checkout_payload,
                 headers=headers,
             )
-            for _ in range(5)
+            for _ in range(20)
         ]
         responses = await asyncio.gather(*tasks, return_exceptions=True)
 
     status_codes = [r.status_code for r in responses if isinstance(r, httpx.Response)]
-    assert len(status_codes) == 5
+    assert len(status_codes) == 20
 
     count_200 = status_codes.count(200)
     count_409 = status_codes.count(409)
 
     assert count_200 == 1, f"Faqat bitta checkout 200 qaytarishi kerak, ammo {count_200} ta 200 bo'ldi! Kodlar: {status_codes}"
-    assert count_409 == 4, f"Qolgan 4 tasi 409 Conflict qaytarishi kerak, ammo {count_409} ta 409 bo'ldi! Kodlar: {status_codes}"
+    assert count_409 == 19, f"Qolgan 19 tasi 409 Conflict qaytarishi kerak, ammo {count_409} ta 409 bo'ldi! Kodlar: {status_codes}"
 
     # Bazada qarz va buyurtma holatini tekshirish
     async with AsyncSessionLocal() as session:

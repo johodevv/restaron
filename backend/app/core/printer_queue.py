@@ -299,7 +299,7 @@ async def _worker_loop():
             cutoff = datetime.now(timezone.utc) - timedelta(days=7)
             await session.execute(
                 delete(PrintJob)
-                .where(PrintJob.status == "done", PrintJob.created_at < cutoff)
+                .where(PrintJob.status == "done", func.coalesce(PrintJob.printed_at, PrintJob.created_at) < cutoff)
             )
             await session.commit()
             logger.info("Printer worker: start tozalash yakunlandi (printing->uncertain belgilandi, 7+ kunlik done o'chirildi)")

@@ -26,7 +26,8 @@ def get_free_disk_mb(path: Optional[str] = None) -> float:
         return free / (1024 * 1024)
     except Exception as e:
         logger.warning(f"Disk hajmini aniqlashda xatolik: {e}")
-        return 999999.0  # Aniqlab bo'lmasa o'tkazib yuborish
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server diskidagi bo‘sh joyni tekshirib bo‘lmadi. Disk holatini tekshiring.") from e
 
 
 def ensure_disk_space(required_mb: int = MIN_FREE_DISK_MB, path: Optional[str] = None) -> None:

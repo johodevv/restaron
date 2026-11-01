@@ -37,6 +37,7 @@ def options():
     parser.add_argument('--keepalive-expiry', type=float, default=2)
     parser.add_argument('--client-pools', choices=['per-user', 'shared'], default='per-user')
     parser.add_argument('--screen-mode', choices=['separate', 'snapshot'], default='separate')
+    parser.add_argument('--maintenance-interval', type=int, default=3600)
     args = parser.parse_args()
     args.state = Path(args.state).resolve()
     if not args.state.is_relative_to(ROOT / 'scratch') or 'test' not in args.state.name:
@@ -44,6 +45,8 @@ def options():
     args.counts = [int(n) for n in args.counts.split(',')]
     if not args.counts or not all(1 <= n <= 100 for n in args.counts) or not 1 <= args.repeats <= 30:
         parser.error('Counts must be 1..100 and repeats 1..30')
+    if not 5 <= args.maintenance_interval <= 3600:
+        parser.error('Test maintenance interval must be 5..3600 seconds')
     return args
 
 
@@ -89,6 +92,16 @@ def serve(args):
     marker = json.loads((args.state / 'load_marker.json').read_text(encoding='utf-8'))
     assert marker['kind'] == 'isolated_tcp_load'
     environment(args.state, marker['secret'])
+    import app.core.maintenance as maintenance
+    # Recovery exercises must never copy this computer's real private settings.
+    test_backend = args.state/'test_config/backend'
+    test_backend.mkdir(parents=True,exist_ok=True)
+    (test_backend/'.env').write_text('AUTO_SEED=false\n# SYNTHETIC ACCEPTANCE SETTINGS\n',encoding='utf-8')
+    maintenance.BACKEND_DIR = str(test_backend)
+    normal_maintenance = maintenance.maintenance_loop
+    async def test_maintenance():
+        await normal_maintenance(interval=args.maintenance_interval)
+    maintenance.maintenance_loop = test_maintenance
     from app.main import app
     app.router.routes = [route for route in app.router.routes
                         if getattr(route, 'path', None) not in ('/', '/{full_path:path}')]
@@ -194,6 +207,7 @@ async def load(args, process):
               'keepalive_expiry': args.keepalive_expiry,
               'client_pools': args.client_pools,
               'screen_mode': args.screen_mode,
+              'maintenance_interval_seconds': args.maintenance_interval,
               'sniffio_available': __import__('importlib.util', fromlist=['find_spec']).find_spec('sniffio') is not None,
               'rounds': [], 'errors': [], 'measurement_errors': []}
     files = list((ROOT/'backend/app').rglob('*.py')) + [ROOT/'backend/requirements.txt']
@@ -217,7 +231,10 @@ async def load(args, process):
             username = 'load_admin' if identity == 1001 else f'load_waiter_{identity}'
             client = clients[1001 if args.client_pools == 'shared' else identity]
             response = await client.post('/api/v1/auth/login', json={
-                'username': username, 'password': 'IsolatedLoad2026!'})
+                'username': username, 'password': 'IsolatedLoad2026!'},
+                # This admin connection is used only for login; payments use the
+                # waiter-device pools. Do not retain an unused idle transport.
+                headers={'Connection': 'close'} if identity == 1001 else {})
             row = {'status': response.status_code, 'ms': (perf_counter()-started)*1000}
             if response.status_code != 200:
                 raise RuntimeError(f'Isolated login failed for {username}: {response.status_code}')
@@ -225,6 +242,7 @@ async def load(args, process):
             return row
         result['login'] = summary(await asyncio.gather(*(login(identity) for identity in [*range(1, max(args.counts)+1), 1001])))
         result['authentication'] = 'Actual /auth/login sessions, including JTI revocation checks; tokens never written to results'
+        result['login_connection_policy'] = 'Close the login-only admin connection; workload pools retain their configured keep-alive behavior'
         async def request(method, path, uid=1001, body=None, key=None, pool_key=None):
             start = perf_counter()
             trace_events = []
@@ -383,10 +401,53 @@ async def load(args, process):
         result['verified'] = (result['integrity'] == [('ok',)] and not result['foreign_key_errors']
             and result['totals'] == {'orders': expected, 'paid': expected, 'revenue': expected*60500, 'cash': expected*60500}
             and result['portions'] == expected*4 and result['print_jobs'] == {'done': expected*4} and result['archives'] == expected*4)
+        async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=30) as status_client:
+            health = await status_client.get('/health')
+            health.raise_for_status()
+            result['backup'] = health.json().get('backup')
+        if args.maintenance_interval < 3600:
+            result['verified'] = bool(result['verified'] and result['backup']
+                and result['backup']['last_success_at'] and not result['backup']['last_error'])
         (args.state/'results.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
         (args.state/'requests.json').write_text(json.dumps(raw, indent=2), encoding='utf-8')
         if not result['verified']:
             raise RuntimeError('Persisted totals did not match; inspect results.json')
+
+
+def run_client(args, process):
+    """Include asynchronous transport callback failures in the acceptance result."""
+    loop_errors = []
+    completed = False
+
+    async def execute():
+        loop = asyncio.get_running_loop()
+
+        def record_error(loop, context):
+            error = context.get('exception')
+            loop_errors.append({'message': context.get('message'),
+                'exception_type': type(error).__name__ if error else None,
+                'detail': str(error) if error else None})
+            # Keep the original traceback visible; never suppress transport errors.
+            loop.default_exception_handler(context)
+
+        loop.set_exception_handler(record_error)
+        await load(args, process)
+
+    try:
+        asyncio.run(execute())
+        completed = True
+    finally:
+        (args.state/'client_loop_errors.json').write_text(
+            json.dumps(loop_errors, indent=2), encoding='utf-8')
+        result_path = args.state/'results.json'
+        if result_path.exists():
+            result = json.loads(result_path.read_text(encoding='utf-8'))
+            result['client_event_loop_errors'] = loop_errors
+            result['client_run_completed'] = completed
+            result['verified'] = bool(result.get('verified') and completed and not loop_errors)
+            result_path.write_text(json.dumps(result, indent=2), encoding='utf-8')
+    if loop_errors:
+        raise RuntimeError('Client event-loop errors occurred; preserved evidence, acceptance failed')
 
 
 def main():
@@ -400,7 +461,8 @@ def main():
     (args.state/'load_marker.json').write_text(json.dumps({'kind': 'isolated_tcp_load', 'secret': secrets.token_hex(32)}), encoding='utf-8')
     log = (args.state/'server.log').open('w', encoding='utf-8')
     command = [sys.executable, '-B', str(Path(__file__).resolve()), '--serve',
-               '--state', str(args.state), '--port', str(args.port)]
+               '--state', str(args.state), '--port', str(args.port),
+               '--maintenance-interval', str(args.maintenance_interval)]
     if args.profile:
         command.append('--profile')
     if args.protocol_trace:
@@ -408,7 +470,7 @@ def main():
     process = subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     try:
-        asyncio.run(load(args, process))
+        run_client(args, process)
     finally:
         import httpx
         try:

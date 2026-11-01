@@ -65,7 +65,7 @@ async def test_parallel_retries_apply_once(env, operation):
     elif operation=='checkout':
         path+='checkout';body={'payment_method':'cash','print_receipt':False}
     else: path+='add-items'
-    responses=await asyncio.gather(*[req(method,path,body,key='same-operation') for _ in range(10)])
+    responses=await asyncio.gather(*[req(method,path,body,key='same-operation') for _ in range(20)])
     assert all(r.status_code==200 for r in responses), [r.text for r in responses]
     result=(await req('GET',f"/orders/{order['id']}")).json()
     assert result['items'][0]['quantity']==(1 if operation=='checkout' else 2)
