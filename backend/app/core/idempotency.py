@@ -41,9 +41,11 @@ class IdempotencyHandler:
             result = await self.db.execute(insert(IdempotencyKey).values(
                 key=scoped_key, user_id=user_id, endpoint=self.endpoint,
                 status_code=102, response_json='null', request_hash=self.request_hash,
-            ).on_conflict_do_nothing(index_elements=['key']))
-            self.claimed = result.rowcount == 1
-            self.record = await self.db.scalar(select(IdempotencyKey).where(IdempotencyKey.key == scoped_key))
+            ).on_conflict_do_nothing(index_elements=['key']).returning(IdempotencyKey))
+            self.record = result.scalar_one_or_none()
+            self.claimed = self.record is not None
+            if not self.claimed:
+                self.record = await self.db.scalar(select(IdempotencyKey).where(IdempotencyKey.key == scoped_key))
         else:
             self.record = legacy
         if self.record.request_hash and self.record.request_hash != self.request_hash:

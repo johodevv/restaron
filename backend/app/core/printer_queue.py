@@ -111,10 +111,12 @@ async def enqueue_print_job(
     printer_name: str,
     raw_text: str,
     options: Optional[Dict[str, Any]] = None,
+    flush: bool = True,
 ) -> PrintJob:
     """
     Chop etish ishini berilgan sessiyaga qo'shadi va flush qiladi.
     DIQQAT: commit QILMAYDI, chaqiruvchi commit qilishi kerak!
+    flush=False ishlatilsa, caller job.id ni o'qishdan oldin guruhni flush qiladi.
     Commit'dan keyin `wake_printer_worker()` chaqiriladi.
     """
     document = getattr(raw_text, 'print_document', None)
@@ -133,9 +135,10 @@ async def enqueue_print_job(
         alerted=False,
     )
     db.add(job)
-    await db.flush()
-    # INSERT ... RETURNING already supplies the id and server timestamp.
-    # Keep the job in this transaction without an extra read per ticket.
+    if flush:
+        await db.flush()
+        # INSERT ... RETURNING supplies the id and server timestamp.
+        # Keep the job in this transaction without an extra read per ticket.
     return job
 
 

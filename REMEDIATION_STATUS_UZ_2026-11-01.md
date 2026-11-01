@@ -1,5 +1,38 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## SQL qatnovlarini kamaytirish — 2026-11-02
+
+| O‘zgarish | Tekshiruv |
+|---|---|
+| Yangi idempotency yozuvi INSERT RETURNING bilan olinadi; ortiqcha SELECT yo‘q | Oldin query-budget testi 2 SELECT sabab yiqildi; keyin 1 SELECT; legacy replay, user/endpoint scope, request hash, pending 409 va rollback o‘tdi |
+| Oshxona stansiyalari uchun joblar bir flush guruhida saqlanadi | Oldin [1,1,1], keyin [3]; har bir job ID/stansiya saqlangan, oxirgi stansiyadagi xatoda job/arxiv/sent_quantity/replay kaliti rollback bo‘lgan, o‘sha kalit bilan retry ishlagan |
+| Stollar ro‘yxati allaqachon join qilingan ofitsiant ismini qayta ishlatadi | Takroriy users SELECT olib tashlandi; bo‘sh claim va expiry uchun fallback sinovlari o‘tdi |
+| To‘liq regressiya | **514 passed**, 1 Starlette/httpx deprecation ogohlantirishi; `scratch/20261102-roundtrips-full.xml` |
+| TCP yuklama | Har variant 30 ofitsiant ×3; 90 paid, 360 porsiya, 5 445 000 so‘m, 360 done job va 360 arxiv; FK/HTTP/klient fon xatosi 0 |
+| Edge va real HTTP readback | 375/1440 px admin/kassir/ofitsiant 6 holati o‘tdi; faol stol egasi ismi to‘g‘ri, boshqa ofitsiant buyurtmasi yashirin, callback xatosi 0 |
+
+Bir xil kontrol/variant 3 takrorning p95 oralig‘i, ms:
+
+| Variant | Create | Add | Send | POS | Checkout |
+|---|---:|---:|---:|---:|---:|
+| c043484 kontrol | 1139–2152 | 1007–1800 | 1291–1864 | 1393–2153 | 1804–2639 |
+| Barcha yangi SQL o‘zgarishlari | 1281–2325 | 1029–2019 | 1428–1976 | 1213–2125 | 1790–2514 |
+
+Har yangi create/add/send/checkout uchun 1 tadan SQL qatnovi, POS uchun ham
+1 qatnov kamaydi. Timing o‘zgaruvchan; barcha amallar tezlashdi yoki ≤2 s
+mezoni bajarildi deb aytilmaydi. A04 ochiq qoladi. Keyingi ish: target serverda
+profil va SQLite navbati bo‘yicha tezlikni yakunlash, haqiqiy printer va
+uzoq smena/Wi-Fi qabul sinovlari. PostgreSQL serverida ushbu o‘zgarishlar
+alohida integratsion sinovdan o‘tkazilmagan.
+
+Dalillar: `scratch/20261102-roundtrips-before.log`,
+`scratch/20261102-roundtrips-after-all.log`, `scratch/20261102-table-reads-before.log`,
+`scratch/perf_test_20261102_c043484_control30/results.json`,
+`scratch/perf_test_20261102_batched_names30/results.json`,
+`scratch/qa_test_roundtrips_browser_20261102/browser_results.json`,
+`scratch/20261102-roundtrips-readback.json`.
+Ishchi serverga yoki boshqa kompyuterga ushbu bosqich tarqatilmadi.
+
 ## Windows ulanish resurslarini yopish — 2026-11-02
 
 Foydalanuvchi o‘rnatishni keyinga qoldirib, tuzatishni davom ettirishni so‘radi.

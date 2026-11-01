@@ -431,8 +431,14 @@ async def table_responses_with_accounts(db, tables):
     from app.core.table_assignment import open_accounts, owner_id
     accounts = await open_accounts(db, ids)
     owner_ids = {owner_id(table, accounts[table.id]) for table in tables} - {None}
-    names = dict((await db.execute(select(User.id, User.full_name).where(
-        User.id.in_(owner_ids)))).all()) if owner_ids else {}
+    # Open accounts already join the waiter name. Only empty claims or an
+    # explicit assignment differing from the account owner need a lookup.
+    names = {row[0].waiter_id: row[1] for rows in accounts.values() for row in rows
+             if row[0].waiter_id in owner_ids}
+    missing_names = owner_ids - names.keys()
+    if missing_names:
+        names.update((await db.execute(select(User.id, User.full_name).where(
+            User.id.in_(missing_names)))).all())
     responses = []
     for table in tables:
         response = TableResponse.model_validate(table)

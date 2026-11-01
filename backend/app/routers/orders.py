@@ -2177,6 +2177,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
         })
 
     generated_tickets = []
+    ticket_jobs = []
     for item_data in prepared_tickets:
         st_key = item_data["station"]
         st_title = item_data["station_title"]
@@ -2200,6 +2201,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
                 printer_name=st_printer,
                 raw_text=ticket_text,
                 options=popts,
+                flush=False,
             )
         else:
             print_error = None  # Explicit KDS-only delivery mode.
@@ -2211,12 +2213,19 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
             "items": st_items,
             "raw_text": ticket_text,
             "print_document": getattr(ticket_text, 'print_document', None),
-            "job_id": job.id if job else None,
+            "job_id": None,
             "status": "queued" if job else "display",
             "printed": False,
             "queued": True if job is not None else False,
             "print_error": print_error,
         })
+        ticket_jobs.append(job)
+
+    # Persist every station snapshot and job together. IDs are available before
+    # the replay response is saved; the caller still owns the atomic commit.
+    await db.flush()
+    for ticket, job in zip(generated_tickets, ticket_jobs):
+        ticket['job_id'] = job.id if job is not None else None
 
     print_document = None
     documents = [t['print_document'] for t in generated_tickets if t.get('print_document')]
