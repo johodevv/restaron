@@ -1,5 +1,26 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Sessiya va POS hisoblash ishini kamaytirish — 2026-11-02
+
+| O‘zgarish / sinov | Natija |
+|---|---|
+| Foydalanuvchi va token revocation bir SQLda | Auth 2 SELECTdan 1ga tushdi; har so‘rov bazadan tekshiriladi, cache yo‘q |
+| Xavfsizlik holatini o‘zgartirish | Revoke, auth_version, nofaol user, rol/tasdiq o‘zgarsa keyingi mandatory va optional auth rad etadi; boshqa valid JTI saqlanadi |
+| POS typed serializer | JSON mavjud endpointlar bilan teng; 100 stol uchun faqat serialization CPU mediani 5,809→0,356 ms |
+| Haqiqiy Edge va HTTP readback | 375/1440 px, 6 rol/o‘lcham holati o‘tdi; egasi nomi va boshqa ofitsiant hisobini yashirish to‘g‘ri; 0 HTTP/sahifa/callback xatosi |
+| To‘liq Python regressiyasi | **524 passed**, 1 Starlette/httpx deprecation ogohlantirishi |
+
+TCP nazoratning har variantida 90 paid, 360 porsiya, 5 445 000 so‘m,
+360 done job/arxiv mos. SQL yana 1 qatnovga kamaydi, lekin yangi variantda
+create p95 1184–2540 ms, POS 1374–2010 ms va checkout 2097–2624 ms;
+**barcha amallar ≤2 s bo‘lgani tasdiqlanmadi**. Bajarilgan ish serverga
+tarqatilgan yoki boshqa kompyuterga o‘rnatilgan degani emas.
+
+Batafsil sharoit/chegaralar: `AUTH_POS_PERFORMANCE_2026-11-02.md`.
+Dalillar: `scratch/20261102-auth-pos-full.xml`,
+`scratch/20261102-pos-serialization-measured.json`,
+`scratch/qa_test_auth_pos_browser_20261102/browser_results.json`.
+
 ## SQL qatnovlarini kamaytirish — 2026-11-02
 
 | O‘zgarish | Tekshiruv |

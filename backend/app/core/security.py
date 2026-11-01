@@ -134,13 +134,26 @@ def decode_token(token: str) -> dict:
         )
 
 
-async def session_is_valid(db, payload, user):
+async def _load_user_session(db, user_id, payload):
+    """Read the user and this token's persistent revocation in one round trip."""
+    from app.models.user import User
+    from app.models.token_revocation import TokenRevocation
+    from sqlalchemy import literal
+    revoked = (select(TokenRevocation.jti).where(TokenRevocation.jti == payload['jti']).exists()
+               if payload.get('jti') else literal(False))
+    row = (await db.execute(select(User, revoked).where(User.id == user_id))).one_or_none()
+    return (row[0], bool(row[1])) if row is not None else (None, False)
+
+
+async def session_is_valid(db, payload, user, *, token_revoked=None):
     from app.models.token_revocation import TokenRevocation
     if 'auth_version' in payload and payload['auth_version'] != (user.tokens_valid_after or 0):
         return False
     if (user.tokens_valid_after or 0) > 0 and float(payload.get('iat') or 0) <= user.tokens_valid_after:
         return False
-    if payload.get('jti') and await db.get(TokenRevocation, payload['jti']) is not None:
+    if token_revoked is None:
+        token_revoked = bool(payload.get('jti') and await db.get(TokenRevocation, payload['jti']) is not None)
+    if token_revoked:
         return False
     return True
 
@@ -150,8 +163,6 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    from app.models.user import User
-
     payload = decode_token(credentials.credentials)
     user_id: str = payload.get("sub")
     token_role: Optional[str] = payload.get("role")
@@ -170,15 +181,14 @@ async def get_current_user(
             detail="Token formati noto'g'ri",
         )
 
-    result = await db.execute(select(User).where(User.id == uid))
-    user = result.scalar_one_or_none()
+    user, token_revoked = await _load_user_session(db, uid, payload)
 
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Foydalanuvchi topilmadi",
         )
-    if not await session_is_valid(db, payload, user):
+    if not await session_is_valid(db, payload, user, token_revoked=token_revoked):
         raise HTTPException(401, 'Sessiya bekor qilingan. Qaytadan kiring.')
     if not user.is_active:
         raise HTTPException(
@@ -218,19 +228,16 @@ async def get_optional_current_user(
     if not credentials or not credentials.credentials:
         return None
     try:
-        from app.models.user import User
-
         payload = decode_token(credentials.credentials)
         user_id = payload.get("sub")
         token_role = payload.get("role")
         if not user_id:
             return None
 
-        result = await db.execute(select(User).where(User.id == int(user_id)))
-        user = result.scalar_one_or_none()
+        user, token_revoked = await _load_user_session(db, int(user_id), payload)
         if not user or not user.is_active:
             return None
-        if not await session_is_valid(db, payload, user):
+        if not await session_is_valid(db, payload, user, token_revoked=token_revoked):
             return None
 
         user_role_str = user.role.value if hasattr(user.role, "value") else str(user.role)
