@@ -60,3 +60,12 @@ strict FIFO queue. No real receipt was marked printed, deleted or reprinted.
 The already-running backend and served frontend build were not restarted or
 replaced. Activation and actual-printer acceptance remain operational steps;
 the source changes and automated validation are available on the GitHub branch.
+
+## Subsequent user confirmation
+
+The user then confirmed the 52 outstanding jobs were tests with disconnected
+printers. They were cancelled by exact snapshot identity, after a verified
+backup, with 52 audit entries. Other tables remained unchanged. The new transfer
+package includes the cancelled state so those test receipts cannot auto-print
+on the destination PC. See BOSHQA_KOMPYUTERGA_KOCHIRISH.md for the updated
+zero-delay boot, browser-at-logon and local-network installation workflow.

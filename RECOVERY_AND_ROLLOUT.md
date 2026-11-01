@@ -10,6 +10,13 @@ retry them without checking. Use the existing administrator resolution dialog.
 
 ## Backups
 
+Follow-up on 2026-11-01: the user confirmed that the original 52 outstanding
+receipts were tests made with disconnected printers. Their immutable contents
+were matched against the stage-1 snapshot and they were cancelled with audit
+entries and a pre-change backup. Sales/payment tables were unchanged. No
+in-flight send was force-cancelled. Future unknown deliveries still require
+operator inspection; this confirmation applies only to those original IDs.
+
 The private stage-1 bundle and its isolated restored copy are indexed by
 `backups/audit_stage1/latest.json`. They contain credentials and customer data;
 never commit or upload them to GitHub. Recovery manifests verify all file hashes
@@ -53,6 +60,11 @@ Generated scratch directories and prior build backups from earlier work were
 not mass-deleted: their ownership and recovery value must be checked individually.
 
 ## Boshqa Windows kompyuterga ko‘chirish
+
+Qisqa amaliy yo‘riqnoma: `BOSHQA_KOMPYUTERGA_KOCHIRISH.md`. Yangi o‘rnatuvchi
+Windows boot vazifasini qo‘shimcha 30 soniyalik kechikishsiz yaratadi va ish
+stoliga kirganda sayt tayyor bo‘lishini kutib brauzerni ochadi. Lokal telefonlar
+uchun 8000-port qoidasi Private/LocalSubnet bilan cheklangan.
 
 1. Eski kompyuterda yangi buyurtmalarni to‘xtating, cheklarni tekshiring va
    `RESTARON_XIZMATNI_TOXTATISH.bat` bilan xizmatni to‘xtating. Keyin butun

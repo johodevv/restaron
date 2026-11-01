@@ -123,3 +123,23 @@ Software changes and automated checks are complete. Activation is not automatic:
 outstanding real receipts require paper inspection before the new FIFO worker is
 started. Actual second-computer/printer acceptance is still required after
 installation using the documented two-step workflow.
+
+## Transfer follow-up
+
+The user confirmed the original 52 outstanding print jobs were disconnected-
+printer tests. The exact snapshot IDs/content were validated, a verified backup
+was taken, and all 52 were cancelled with audit entries. All other table digests
+were unchanged. The cleanup tool's three isolated tests passed after correcting
+its test backup-directory isolation.
+
+The Windows installer now creates a zero-delay boot trigger, a per-logon website
+launcher that waits for local readiness, and a Private/LocalSubnet port-8000
+firewall rule. PowerShell tests construct the task in memory, write a shortcut
+only in Temp and mock browser/firewall actions; no live task or firewall changed.
+A private transfer-package tool uses a fresh committed Git checkout and a
+verified recovery bundle. It excludes old Python environments and process files
+and checks every ZIP member's checksum. The transfer-package regression passed.
+The update task also preserves the zero-delay boot behavior. Focused validation:
+12 backend cleanup/recovery tests, 37 Windows/update/package tests and two
+environment portability tests passed. Three PowerShell sections passed without
+registering a task, launching a browser or changing firewall rules.

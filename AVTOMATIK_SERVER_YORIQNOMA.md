@@ -1,18 +1,23 @@
 # RestAron: Windows bilan avtomatik server
 
-2026-10-24. Server manzili: **https://dunyochoyxona.uz**.
+2026-11-01 da yangilandi. Server manzili: **https://dunyochoyxona.uz**.
+
+Boshqa kompyuter uchun avval [ko‘chirish yo‘riqnomasini](BOSHQA_KOMPYUTERGA_KOCHIRISH.md)
+bajaring: birinchi o‘rnatuvchi kutubxonalarni tayyorlaydi, ikkinchisi yangi
+kompyuterga avtomatik ishga tushishni o‘rnatadi.
 
 ## Bir marta o'rnatish
 
 1. `C:\RestAron\RESTARON_AVTO_SERVER.bat` ustiga o'ng tugma bosing va **Run as administrator** ni tanlang. Oddiy ochilsa ham administrator ruxsatini o'zi so'raydi; **Yes / Ha** ni bosing.
 2. Oynadagi tekshiruv tugashini kuting. O'rnatishda ishchi server qisqa muddat qayta ishga tushadi. `TAYYOR: lokal server va https://dunyochoyxona.uz javob bermoqda` xabari ikkala ulanish ham tekshirilganini bildiradi.
-3. Keyingi safar kompyuterni yoqing. Windows yuklanganidan 30 soniya keyin serverni ishga tushirish boshlanadi; hisobga kirish yoki alohida qora oynani ochib qo'yish kerak emas. Internet tayyor bo'lsa, odatda 1–2 daqiqada foydalanish mumkin. Aniq muddat kompyuter va tarmoq tezligiga bog'liq.
+3. Keyingi safar kompyuterni yoqing. Server Windows yuklangach qo‘shimcha 30 soniyalik kutishsiz ishga tushadi; hisobga kirish yoki alohida qora oynani ochib qo‘yish kerak emas. Ish stoliga kirganda sayt tayyor bo‘lishi kutilib, brauzer avtomatik ochiladi. Aniq muddat kompyuter va tarmoq tayyorligiga bog‘liq.
 
 BAT va `tools` papkasidagi yordamchi fayllar shu loyiha ichida qolsin. O'rnatilgandan keyin `C:\RestAron` papkasini ko'chirmang: vazifada mutlaq yo'llar saqlanadi. Mavjud `2_SERVERNI_ORNATISH.bat` ham shu yangi o'rnatuvchini chaqiradi.
 
 ## Nima sozlanadi
 
-- Windows Task Scheduler ichida **RestAron Server** vazifasi yaratiladi: SYSTEM, AtStartup, 30 soniya kutish, bir vaqtning o'zida bitta nusxa. Parol yoki avtomatik Windows login talab qilinmaydi.
+- Windows Task Scheduler ichida **RestAron Server** vazifasi yaratiladi: SYSTEM, AtStartup, qo‘shimcha kutishsiz, bir vaqtning o‘zida bitta nusxa. Serverga parol yoki avtomatik Windows login talab qilinmaydi.
+- Barcha foydalanuvchilar Startup papkasiga saytni tayyorligidan so‘ng ochadigan yorliq qo‘yiladi. LAN uchun 8000-port faqat Private profil va LocalSubnet doirasida ochiladi.
 - Vazifa Python virtual muhiti orqali `server_manager.py serve` ni fonda ishlatadi; frontend tayyor builddan ochiladi. Ishga tushishda pip/npm kutubxonalari qayta o'rnatilmaydi. Eskirgan build o'rnatish vaqtida xavfsiz tayyorlanadi.
 - Backend jarayoni to'xtasa nazoratchi uni qayta ochadi; Cloudflare jarayoni uzilsa qayta urinadi. Nazoratchining o'zi qulaganda uning backend va tunnel jarayonlari Windows Job Object orqali yopiladi, vazifa bir daqiqadan keyin qayta urinadi (999 urinishgacha).
 - Kompyuter elektr tarmog'ida turganda avtomatik uyqu va hibernatsiya vaqt cheklovlari o'chiriladi. Eski quvvat sozlamalari `backups\autostart\settings_*\power-before.pow` va `power-before.txt` ichida saqlanadi. Ekran, qopqoq va batareya rejimlari o'zgartirilmaydi. Uyqu yoki o'chirishni qo'lda tanlasangiz, sayt ham ishlamaydi.

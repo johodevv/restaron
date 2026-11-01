@@ -24,13 +24,54 @@ function New-RestAronTask {
     $action = New-ScheduledTaskAction -Execute $pythonPath `
         -Argument ('-X utf8 -u "{0}" serve' -f $managerPath) -WorkingDirectory $projectRoot
     $trigger = New-ScheduledTaskTrigger -AtStartup
-    $trigger.Delay = 'PT30S'
+    $trigger.Delay = 'PT0S'
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable `
         -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Hidden -Priority 5
     New-ScheduledTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
-        -Description 'RestAron va dunyochoyxona.uz Cloudflare tunneli. Windows yuklangach 30 soniyada, hisobga kirmasdan ishlaydi.'
+        -Description 'RestAron va dunyochoyxona.uz Cloudflare tunneli. Windows yuklangach, hisobga kirmasdan ishlaydi.'
+}
+
+function Get-RestAronBrowserShortcutPath {
+    Join-Path ([Environment]::GetFolderPath('CommonStartup')) 'RestAron Website.lnk'
+}
+
+function Set-RestAronLanFirewallRule([switch]$Delete, [switch]$ValidateOnly) {
+    $name = 'RestAron-LAN-8000'
+    $description = 'RestAron LAN: ' + $projectRoot
+    $existing = Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+    if ($null -ne $existing -and $existing.Description -ne $description) {
+        throw 'RestAron LAN firewall qoidasi boshqa papkaga tegishli. Unga tegilmadi.'
+    }
+    if ($ValidateOnly) { return }
+    if ($null -ne $existing) { Remove-NetFirewallRule -Name $name }
+    if (-not $Delete) {
+        New-NetFirewallRule -Name $name -DisplayName 'RestAron LAN (8000)' -Description $description `
+            -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow -Profile Private -RemoteAddress LocalSubnet | Out-Null
+    }
+}
+
+function Set-RestAronBrowserShortcut([switch]$Delete, [switch]$ValidateOnly) {
+    $path = Get-RestAronBrowserShortcutPath
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($path)
+    $target = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f (Join-Path $projectRoot 'tools\open_site_when_ready.ps1')
+    if ((Test-Path -LiteralPath $path) -and
+        ($shortcut.TargetPath -ne $target -or $shortcut.Arguments -ne $arguments)) {
+        throw 'RestAron Website yorlig‘i boshqa joyga tegishli. Unga tegilmadi.'
+    }
+    if ($ValidateOnly) { return }
+    if ($Delete) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+        return
+    }
+    $shortcut.TargetPath = $target
+    $shortcut.Arguments = $arguments
+    $shortcut.WorkingDirectory = $projectRoot
+    $shortcut.Description = 'RestAron tayyor bo‘lgach saytni ochish'
+    $shortcut.Save()
 }
 
 function Get-RestAronTask {
@@ -94,6 +135,8 @@ try {
     $existing = Get-RestAronTask
     Assert-RestAronTask $existing
     # Complete checks/build before touching the running service.
+    Set-RestAronBrowserShortcut -ValidateOnly
+    Set-RestAronLanFirewallRule -ValidateOnly
     if (-not $Remove) { Invoke-RestAronHelper 'prepare' }
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
     $backupDirectory = Join-Path $projectRoot ("backups\autostart\settings_$stamp")
@@ -124,6 +167,8 @@ try {
     if ($null -ne $existing) { Stop-ScheduledTask -TaskName $taskName -TaskPath '\' }
 
     if ($Remove) {
+        Set-RestAronBrowserShortcut -Delete
+        Set-RestAronLanFirewallRule -Delete
         if ($null -ne $existing) {
             Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
         }
@@ -134,6 +179,8 @@ try {
     try {
         Register-ScheduledTask -TaskName $taskName -TaskPath '\' -InputObject $definition -Force | Out-Null
         Start-ScheduledTask -TaskName $taskName -TaskPath '\'
+        Set-RestAronBrowserShortcut
+        Set-RestAronLanFirewallRule
     } catch {
         # Restore runtime if Task Scheduler rejects registration/start after migration.
         $startError = $_
@@ -158,7 +205,8 @@ try {
     }
     Write-Host ("Vazifa: {0}; holati: {1}; jurnal: {2}" -f $taskName, $installed.State, (Join-Path $projectRoot 'server.log'))
     Write-Host 'Keyingi safar Windows yuklangach, foydalanuvchi hisobiga kirmasdan fonda ishga tushadi.'
-    Write-Host 'Odatda 1-2 daqiqa: Windows yuklanishi va internet tayyorligiga bog''liq. Kompyuter o''chsa sayt ham o''chadi.'
+    Write-Host 'Qo''shimcha 30 soniyalik kutish yo''q. Sayt server tayyor bo''lgach ochiladi; domen internetga bog''liq.'
+    Write-Host 'Ish stoliga kirganda brauzer avtomatik ochiladi. Kompyuter o''chsa server ham to''xtaydi.'
     exit $readyCode
 } catch {
     Write-Host ("XATO: {0}" -f $_.Exception.Message) -ForegroundColor Red

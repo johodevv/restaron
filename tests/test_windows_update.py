@@ -347,7 +347,7 @@ delay=$d.Triggers[0].Delay;working=$d.Actions[0].WorkingDirectory} | ConvertTo-J
             self.assertEqual(definition['time'], 'PT0S')
             self.assertEqual(definition['instances'], 2)
             self.assertEqual(definition['restarts'], 999)
-            self.assertEqual(definition['delay'], 'PT30S')
+            self.assertEqual(definition['delay'], 'PT0S')
             self.assertEqual(definition['working'], str(root))
 
     def test_other_projects_task_cannot_be_disabled(self):

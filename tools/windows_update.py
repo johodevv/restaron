@@ -346,7 +346,7 @@ class WindowsTask:
         python, root = self.quote(self.python), self.quote(self.root)
         arguments = self.quote(f'-X utf8 -u "{self.root / "server_manager.py"}" serve')
         self.ps(f"$a=New-ScheduledTaskAction -Execute {python} -Argument {arguments} -WorkingDirectory {root}; "
-            "$t=New-ScheduledTaskTrigger -AtStartup; $t.Delay='PT30S'; "
+            "$t=New-ScheduledTaskTrigger -AtStartup; $t.Delay='PT0S'; "
             "$p=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest; "
             "$s=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -RestartCount 999 "
             "-RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) "
