@@ -61,19 +61,30 @@ async def assignment_audit(db, table, user, before, after):
 
 
 async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, release=False):
-    # Recheck membership after obtaining the locks; never act on an account
-    # which was closed/replaced between the first read and the lock acquisition.
-    initial = (await open_accounts(db, [table_id]))[table_id]
-    await lock_rows(db, Order, [row[0].id for row in initial])
-    await lock_rows(db, Table, [table_id])
-    table = await db.scalar(select(Table).where(Table.id == table_id).execution_options(populate_existing=True))
-    if table is None:
-        raise HTTPException(404, 'Stol topilmadi')
-    accounts = (await open_accounts(db, [table_id]))[table_id]
+    from app.core.database import serialized_sqlite_writer
+    if serialized_sqlite_writer(db):
+        # BEGIN IMMEDIATE already excludes every other SQLite writer, including
+        # other processes. Reuse the authenticated table read and inspect its
+        # complete account set once; retain the financial-integrity check.
+        table = await db.get(Table, table_id)
+        if table is None:
+            raise HTTPException(404, 'Stol topilmadi')
+        accounts = (await open_accounts(db, [table_id]))[table_id]
+        await lock_rows(db, Order, [row[0].id for row in accounts])
+    else:
+        # PostgreSQL and sessions without the original SQLite lock must recheck
+        # membership after acquiring row locks.
+        initial = (await open_accounts(db, [table_id]))[table_id]
+        await lock_rows(db, Order, [row[0].id for row in initial])
+        await lock_rows(db, Table, [table_id])
+        table = await db.scalar(select(Table).where(Table.id == table_id).execution_options(populate_existing=True))
+        if table is None:
+            raise HTTPException(404, 'Stol topilmadi')
+        accounts = (await open_accounts(db, [table_id]))[table_id]
+        if [row[0].id for row in initial] != [row[0].id for row in accounts]:
+            raise HTTPException(409, 'Stol hisobi o‘zgardi. Ro‘yxatni yangilab qayta kiring')
     if not admin and not accounts and (not table.is_active or table.status.value == 'maintenance'):
         raise HTTPException(409, 'Bu stol hozir buyurtma olish uchun ochiq emas')
-    if [row[0].id for row in initial] != [row[0].id for row in accounts]:
-        raise HTTPException(409, 'Stol hisobi o‘zgardi. Ro‘yxatni yangilab qayta kiring')
     if len(accounts) > 1:
         raise HTTPException(409, 'Stolda bir nechta ochiq hisob bor. Kassir tekshirishi kerak')
     previous = owner_id(table, accounts)
@@ -84,9 +95,14 @@ async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, relea
         return table, False
     target = waiter_id if admin else (None if release else user.id)
     if target is not None:
-        waiter = await db.scalar(select(User).where(User.id == target,
-            User.restaurant_id == table.restaurant_id, User.role == UserRole.WAITER,
-            User.is_active == True, User.is_approved == True))
+        if (serialized_sqlite_writer(db) and target == user.id and user.role == UserRole.WAITER
+                and user.restaurant_id == table.restaurant_id
+                and getattr(user, 'is_active', False) and getattr(user, 'is_approved', False)):
+            waiter = user
+        else:
+            waiter = await db.scalar(select(User).where(User.id == target,
+                User.restaurant_id == table.restaurant_id, User.role == UserRole.WAITER,
+                User.is_active == True, User.is_approved == True))
         if waiter is None:
             raise HTTPException(422, 'Shu restoranga tegishli faol, tasdiqlangan ofitsiantni tanlang')
     elif not admin and previous is None:

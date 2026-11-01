@@ -199,6 +199,8 @@ app.include_router(ws, prefix="/api/v1")
 app.include_router(debts, prefix="/api/v1")
 app.include_router(receipts, prefix="/api/v1")
 app.include_router(audit, prefix="/api/v1")
+from app.routers.pos import router as pos_router
+app.include_router(pos_router, prefix="/api/v1")
 from app.routers.kitchen import router as kitchen_router
 app.include_router(kitchen_router, prefix="/api/v1")
 

@@ -98,7 +98,7 @@ async function executeFetch(url, config, timeoutMs) {
     // and let the same safe retry path handle a connection lost during it.
     const text = await response.text();
     return { ok: response.ok, status: response.status, headers: response.headers,
-      json: async () => JSON.parse(text) };
+      json: async () => JSON.parse(text), text: async () => text };
   } catch (err) {
     if (timedOut || err.name === 'AbortError') {
       const timeoutErr = new Error("Server javobi kechikdi. Natija noma'lum — hisobni yangilab tekshiring; qayta urinishda shu amal kaliti saqlanadi.");
@@ -173,7 +173,7 @@ async function request(endpoint, options = {}) {
   const isGet = method === 'GET';
   // Peak-load measurements can exceed 25s on a busy SQLite host. This is a
   // recovery window, not a performance claim: retry keeps the same saved key.
-  const timeoutMs = isGet ? 15000 : (isIdempotent ? 60000 : 25000);
+  const timeoutMs = options.timeoutMs ?? (isGet ? 15000 : (isIdempotent ? 60000 : 25000));
 
   let response;
   try {
@@ -266,13 +266,14 @@ async function request(endpoint, options = {}) {
     return null;
   }
 
-  const result = await response.json();
+  const result = options.responseType === 'text' ? await response.text() : await response.json();
   if (isIdempotent) saveOperation(null);
   return result;
 }
 
 export const api = {
   get: (endpoint, options = {}) => request(endpoint, { ...options, method: 'GET' }),
+  getText: (endpoint, options = {}) => request(endpoint, { ...options, method: 'GET', responseType: 'text' }),
   post: (endpoint, body, options = {}) => request(endpoint, { ...options, method: 'POST', body }),
   patch: (endpoint, body, options = {}) => request(endpoint, { ...options, method: 'PATCH', body }),
   put: (endpoint, body, options = {}) => request(endpoint, { ...options, method: 'PUT', body }),

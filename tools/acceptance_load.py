@@ -36,6 +36,7 @@ def options():
     parser.add_argument('--protocol-trace', action='store_true')
     parser.add_argument('--keepalive-expiry', type=float, default=2)
     parser.add_argument('--client-pools', choices=['per-user', 'shared'], default='per-user')
+    parser.add_argument('--screen-mode', choices=['separate', 'snapshot'], default='separate')
     args = parser.parse_args()
     args.state = Path(args.state).resolve()
     if not args.state.is_relative_to(ROOT / 'scratch') or 'test' not in args.state.name:
@@ -192,6 +193,7 @@ async def load(args, process):
               'profiled': args.profile, 'trace_enabled': args.trace,
               'keepalive_expiry': args.keepalive_expiry,
               'client_pools': args.client_pools,
+              'screen_mode': args.screen_mode,
               'sniffio_available': __import__('importlib.util', fromlist=['find_spec']).find_spec('sniffio') is not None,
               'rounds': [], 'errors': [], 'measurement_errors': []}
     files = list((ROOT/'backend/app').rglob('*.py')) + [ROOT/'backend/requirements.txt']
@@ -325,6 +327,8 @@ async def load(args, process):
                     phases['send'] = summary([f[1] for f in flowed if f])
                     paths = ['/tables/?restaurant_id=1', '/orders/?restaurant_id=1&active_only=true&limit=300&include_items=true',
                              '/orders/?restaurant_id=1&ready_for_delivery=true&limit=300&include_items=true', '/orders/calls?restaurant_id=1']
+                    if args.screen_mode == 'snapshot':
+                        paths = ['/pos/state?restaurant_id=1']
                     reads = await asyncio.gather(*(request('GET', path, uid) for uid in range(1, count+1) for path in paths))
                     phases['screen_reads'] = summary([r for r, _ in reads])
                     async def pay(order, device):

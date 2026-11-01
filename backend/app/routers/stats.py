@@ -354,140 +354,36 @@ async def get_payments_report(
     start_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     end_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     waiter_id: Optional[int] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    before_id: Optional[int] = Query(None, gt=0),
+    search: str = Query('', max_length=100),
+    waiter_search: str = Query('', max_length=100),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer", "waiter")),
 ):
-    """
-    Kassa to'lovlar hisoboti (Ali Poster 'Отчет по оплатам' oynasining to'liq analogi):
-    Stol, Chek #, Naqd, Karta, Click, Nasiya, Sana, Ofitsiant, Ulush va Jami.
-    """
-    from sqlalchemy.orm import selectinload
-
+    from app.core.payment_reports import payment_page, report_scope
     s_date, e_date, start_utc, end_utc = _report_date_bounds(start_date, end_date)
+    restaurant_id, waiter_id = report_scope(restaurant_id, waiter_id, current_user)
+    result = await payment_page(db, restaurant_id, waiter_id, start_utc, end_utc,
+                                search, waiter_search, limit, before_id)
+    return {**result,
+        'start_date': (s_date or to_uz(start_utc).date()).isoformat(),
+        'end_date': (e_date or (to_uz(end_utc)-timedelta(seconds=1)).date()).isoformat()}
 
-    current_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
-    if current_role == "waiter":
-        waiter_id = current_user.id
 
-    if current_role != "developer" and current_user.restaurant_id:
-        restaurant_id = current_user.restaurant_id
-
-    # Filter shartlari
-    filters = [
-        Order.restaurant_id == restaurant_id,
-        func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
-        func.coalesce(Order.closed_at, Order.created_at) < end_utc,
-        Order.status != OrderStatus.CANCELLED,
-        Order.is_paid == True,
-    ]
-    if waiter_id:
-        filters.append(Order.waiter_id == waiter_id)
-
-    # 1. SQL Aggregation (COUNT, SUM) — buyurtmalarni Python xotirasiga yuklamasdan hisoblash
-    agg_query = (
-        select(
-            func.count(Order.id).label("orders_count"),
-            func.coalesce(func.sum(Order.total), 0.0).label("total_revenue"),
-            func.coalesce(func.sum(Order.cash_amount), 0.0).label("total_cash"),
-            func.coalesce(func.sum(Order.card_amount), 0.0).label("total_card"),
-            func.coalesce(func.sum(Order.click_amount), 0.0).label("total_click"),
-            func.coalesce(func.sum(Order.debt_amount), 0.0).label("total_debt"),
-            func.coalesce(func.sum(Order.waiter_share_amount), 0.0).label("total_waiter_earnings"),
-        )
-        .where(*filters)
-    )
-    agg_res = await db.execute(agg_query)
-    agg_row = agg_res.one()
-
-    # 2. Rows query — faqat kerakli ustunlar bilan outerjoin orqali
-    rows_query = (
-        select(
-            Order.id,
-            Order.order_number,
-            Order.hall_name,
-            Order.order_type,
-            Table.room.label("table_room"),
-            Table.number.label("table_number"),
-            Order.cash_amount,
-            Order.card_amount,
-            Order.click_amount,
-            Order.debt_amount,
-            Order.advance_amount,
-            Order.created_at,
-            Order.closed_at,
-            Order.total,
-            User.id.label("waiter_id"),
-            User.full_name.label("waiter_full_name"),
-            User.username.label("waiter_username"),
-            Order.waiter_share_amount,
-            Order.status,
-            Order.is_paid,
-        )
-        .outerjoin(Table, Order.table_id == Table.id)
-        .outerjoin(User, Order.waiter_id == User.id)
-        .where(*filters)
-        .order_by(Order.created_at.desc())
-    )
-    rows_res = await db.execute(rows_query)
-
-    rows = []
-    for r in rows_res.all():
-        tot = float(r.total or 0.0)
-        c_cash = float(r.cash_amount or 0.0)
-        c_card = float(r.card_amount or 0.0)
-        c_click = float(r.click_amount or 0.0)
-        c_debt = float(r.debt_amount or 0.0)
-        w_earn = float(r.waiter_share_amount or 0.0)
-
-        t_name = r.hall_name or ""
-        if r.table_number is not None:
-            t_room = r.table_room or ""
-            t_num = r.table_number
-            t_name = f"{t_name or t_room} #{t_num}".strip()
-        else:
-            t_name = r.order_type or "Olib ketish"
-
-        if r.waiter_id:
-            w_name = r.waiter_full_name or r.waiter_username or "—"
-        else:
-            w_name = "—"
-
-        rows.append({
-            "order_id": r.id,
-            "order_number": r.order_number,
-            "table_name": t_name,
-            "cash_amount": c_cash,
-            "card_amount": c_card,
-            "click_amount": c_click,
-            "debt_amount": c_debt,
-            "advance_amount": float(r.advance_amount or 0),
-            "created_at": format_uz(r.created_at, "%d.%m.%Y %H:%M"),
-            "closed_at": format_uz(r.closed_at, "%d.%m.%Y %H:%M") if r.closed_at else "Hali yopilmagan",
-            "total": tot,
-            "waiter_name": w_name,
-            "waiter_id": r.waiter_id,
-            "waiter_earning": w_earn,
-            "status": r.status.value if hasattr(r.status, "value") else str(r.status),
-            "is_paid": bool(r.is_paid),
-        })
-
-    from app.core.deposits import extra_cash_in_range
-    deposit_cash, debt_collections = await extra_cash_in_range(db, restaurant_id, start_utc, end_utc) if not waiter_id else (0, 0)
-    return {
-        "deposit_cash": deposit_cash,
-        "debt_collections": debt_collections,
-        "total_cash_in_drawer": round(float(agg_row.total_cash or 0) + deposit_cash + debt_collections, 2),
-        "start_date": (s_date or to_uz(start_utc).date()).strftime("%Y-%m-%d"),
-        "end_date": (e_date or (to_uz(end_utc) - timedelta(seconds=1)).date()).strftime("%Y-%m-%d"),
-        "orders_count": int(agg_row.orders_count or 0),
-        "total_revenue": round(float(agg_row.total_revenue or 0.0), 2),
-        "total_cash": round(float(agg_row.total_cash or 0.0), 2),
-        "total_card": round(float(agg_row.total_card or 0.0), 2),
-        "total_click": round(float(agg_row.total_click or 0.0), 2),
-        "total_debt": round(float(agg_row.total_debt or 0.0), 2),
-        "total_waiter_earnings": round(float(agg_row.total_waiter_earnings or 0.0), 2),
-        "rows": rows,
-    }
+@router.get('/payments-export', summary='Tanlangan to‘lovlarning to‘liq CSV eksporti')
+async def export_payments(
+    restaurant_id: int,
+    start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None),
+    waiter_id: Optional[int] = Query(None), search: str = Query('', max_length=100),
+    waiter_search: str = Query('', max_length=100),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role('admin', 'cashier', 'developer', 'waiter')),
+):
+    from app.core.payment_reports import payment_csv, report_scope
+    _, _, start_utc, end_utc = _report_date_bounds(start_date, end_date)
+    restaurant_id, waiter_id = report_scope(restaurant_id, waiter_id, current_user)
+    return await payment_csv(db, restaurant_id, waiter_id, start_utc, end_utc, search, waiter_search)
 
 
 @router.get("/waiter-kpi-detail", summary="Ofitsiantlar KPI va foiz daromadi batafsil")

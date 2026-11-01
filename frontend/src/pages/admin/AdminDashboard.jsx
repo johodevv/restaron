@@ -90,6 +90,8 @@ export const AdminDashboard = () => {
   };
   const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
+  const visibleTabRef = useRef(tab);
+  visibleTabRef.current = tab;
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
   useEffect(() => {
     panelRef.current?.closest('main')?.scrollTo({ top: 0 });
@@ -213,6 +215,8 @@ export const AdminDashboard = () => {
   // Faqat o'zgargan qismlarni (stollar, buyurtmalar, statistika) yengil va debounced yangilash
   useEffect(() => {
     const refresh = createRefreshScheduler(async () => {
+      // The POS child owns its own snapshot. Only these parent views use this data.
+      if (!['overview', 'tables'].includes(visibleTabRef.current)) return;
       try {
         const [tablesData, ordersData, statsData, callsData] = await Promise.all([
           api.get(`/tables/?restaurant_id=${restaurantId}`).catch(() => null),
@@ -235,13 +239,17 @@ export const AdminDashboard = () => {
   const refreshOrdersAndTables = useCallback(() => refreshTimerRef.current?.schedule(), []);
 
   useEffect(() => {
+    if (tab === 'overview' || tab === 'tables') refreshOrdersAndTables();
+  }, [tab, refreshOrdersAndTables]);
+
+  useEffect(() => {
     loadAll();
 
     const unsubscribe = addEventListener('*', (event) => {
       if (event.type === 'kitchen_item_cancelled' && user?.role !== 'cashier') {
         setKitchenCancellation(event);
       } else if (event.type === 'call_waiter' || event.type === 'call_completed') {
-        api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((d) => setWaiterCalls(d || [])).catch(() => {});
+        if (visibleTabRef.current === 'overview') refreshOrdersAndTables();
       } else if (event.type === 'stop_list_updated') {
         setCategories(groups => groups.map(group => ({ ...group, items: (group.items || []).map(item =>
           item.id === event.item_id ? { ...item, is_stop_list: event.is_stop_list, is_available: event.is_available } : item) })));

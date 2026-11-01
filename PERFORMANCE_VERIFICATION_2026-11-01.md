@@ -68,6 +68,31 @@ The final clean stage-5 baseline (`scratch/acceptance_test_stage5_final`) used a
 
 Creating an order executes 34 cursor operations. Its writer-gate p95 ranges from 3.30 to 4.02 seconds, while commit p95 is 6.17–7.00 milliseconds. For read bursts, connection acquisition p95 is 1.80–2.39 seconds. These observations justify reducing repeated queries, writer work and simultaneous screen requests. Weakening durability or simply increasing worker count is not justified by these measurements. The <=2s objective remains unmet.
 
+Stage 6 measured changes:
+
+- Shared authenticated `/pos/state` replaces four screen reads with one snapshot. Its parity/role/tenant test verifies the same view with at least four fewer cursor operations. Waiter startup/resume/polling is coalesced; menu is not reloaded on ordinary polling. The admin parent skips hidden overview/table refreshes while its POS child owns the screen. Initial admin bootstrap still loads its section data.
+- SQLite table assignment reuses authenticated reads only while the original `BEGIN IMMEDIATE` root transaction is held. After commit or in an unmarked session the shortcut is disabled; PostgreSQL row-lock/recheck path remains. Financial-integrity checks, idempotency, foreign keys and synchronous FULL remain in effect. Real-login three-item creates fell from 34 to 30 cursor operations; one-item regression from 28 to <=24.
+- Atomic pending->printing claim uses UPDATE RETURNING instead of another SELECT. Twenty competing claim attempts deliver once. Other printer failure/uncertainty guards remain.
+- Payment details default to 50 (maximum 200), descending ID cursor, server-side literal Unicode search and full filtered aggregates. Each SQLite response reads aggregates/rows from one snapshot even during concurrent checkout. Separate page requests reflect live data; this is not an immutable multi-page export snapshot. CSV reads a single snapshot in 1,000-row batches, caps at 100,000, neutralizes spreadsheet formulas and removes its private temporary file after sending.
+
+Stage 6, real login, 30 waiters repeated three times, snapshot screen mode:
+
+| Run | Create p95 s | Add p95 s | Send p95 s | Checkout p95 s | Screen p95 s |
+|---|---:|---:|---:|---:|---:|
+| 1 | 2.483 | 1.581 | 1.726 | 2.747 | 2.334 |
+| 2 | 2.033 | 1.196 | 1.264 | 2.310 | 1.721 |
+| 3 | 1.254 | 0.949 | 1.844 | 1.570 | 2.063 |
+
+Command: `scratch/stage2_venv/Scripts/python.exe -B tools/acceptance_load.py --state scratch/acceptance_test_stage6_snapshot --counts 30 --repeats 3 --screen-mode snapshot --trace --port 18085`. No concurrent build or regression suite; the idle phone fixture remained running. All 90 orders paid, 360 portions, revenue/cash 5,445,000, 360 done jobs/archives, integrity ok, no FK violations or unexpected HTTP/measurement errors. Queue drain 5.361s; peak sampled server RSS 148.5MiB. These are loopback and simulated physical-print timings. Host state varies and the user freed disk space between stages, so differences cannot be attributed solely to one source edit. The <=2s objective is still not consistently satisfied.
+
+A same-source control retained the previous four separate screen GETs (`--state scratch/acceptance_test_stage6_separate_control --screen-mode separate`, otherwise same command). Its three screen p95s were 2.343/2.203/2.241s; creates 1.181/2.110/2.004s. All 90 orders/360 portions/5,445,000 cash and 360 completed jobs/archives again matched; zero unexpected errors. Overlapping ranges do not prove a stable latency win for the snapshot alone. It does reduce request/authentication count, keeps one read snapshot and passed parity. No SQLite pool-size, durability or worker-count change was promoted.
+
+100,000-order history check (`scratch/stage6_history_seed.py`, `stage6_history_measure.py`; marked isolated state only): five serial TCP report requests returned 50 rows with all-history totals in 177.81–208.73ms, payload 17,578 bytes. Full CSV exported all 100,000 rows/10,000,000 total in 7.507s, 10,500,092 bytes. EXPLAIN for 10k/100k bounded aggregate checks used the existing paid-order index; exact counts/sums passed, warm SQL aggregate times 1.77–1.89ms / 28.38–31.63ms. No additional index justified by this check. These serial measurements do not certify 30 simultaneous large CSV exports. Initial too-wide date range was rejected by the existing 366-day guard and retained as a diagnostic, then corrected.
+
+Samsung Chrome, latest isolated stage-6 build: admin login, table picker, report page 1->2 and CSV download verified via user-authorized ADB. Reading the downloaded synthetic CSV confirmed all 273 daily rows and 27,300 total while UI was on page 2. Physical printer, restaurant Wi-Fi and full phone order/sleep recovery remain separate acceptance tasks.
+
+Verification: 437 combined backend/root tests passed (384 backend + 53 root); 81 frontend tests and isolated production build passed. No live deployment was performed. Rollback is the previous source commit plus a build matching that source; stage 6 adds no business schema migration. Do not restore an old business database after new sales merely to roll code back.
+
 Verification: all 370 backend tests passed in the combined run; after one updater unit test was made independent of the host disk, all 53 root/Windows/portability tests passed. A real low-disk/no-service-stop regression was added; the production 2GiB disk guard is unchanged. The commit-timing refinement passed 18 focused backend tests. All 78 frontend tests and the build passed. Diagnostic sources were ZIP archived and SHA256 verified, but automatic approval review rejected removing their original directories (generic policy block without detailed reason); both archive and originals remain.
 
 Instrumentation follows the documented SQLAlchemy [cursor-event timing approach](https://docs.sqlalchemy.org/en/20/faq/performance.html#query-profiling). The timing pool overrides the public `connect()` entry point, leaving queue implementation, capacity, timeout and transaction safety unchanged. SQLAlchemy [async event documentation](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html#using-events-with-the-asyncio-extension) explains sync-engine event listeners in async applications.

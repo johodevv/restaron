@@ -153,12 +153,12 @@ async def _execute_print_job(job_id: int):
     # 1. Bazadan ishni olish va status='printing' qilish
     async with write_session() as session:
         claimed = await session.execute(update(PrintJob).where(
-            PrintJob.id == job_id, PrintJob.status == 'pending').values(status='printing'))
-        if claimed.rowcount != 1:
+            PrintJob.id == job_id, PrintJob.status == 'pending').values(status='printing').returning(PrintJob))
+        job = claimed.scalar_one_or_none()
+        if job is None:
             await session.rollback()
             return
         await session.commit()
-        job = await session.get(PrintJob, job_id)
         if job.order_id is not None:
             from app.models.order import Order
             if await session.scalar(select(Order.id).where(Order.id == job.order_id, Order.restaurant_id == job.restaurant_id)) is None:

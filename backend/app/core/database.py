@@ -56,6 +56,8 @@ if is_sqlite:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=30000")
         cursor.close()
+        dbapi_connection.create_function('unicode_casefold', 1,
+            lambda value: str(value).casefold() if value is not None else '', deterministic=True)
 
 # Session factory
 AsyncSessionLocal = async_sessionmaker(
@@ -99,17 +101,26 @@ async def get_db(request: Request = None) -> AsyncSession:
             try:
                 if is_sqlite and writes:
                     await session.execute(text('BEGIN IMMEDIATE'))
+                    session.info['sqlite_writer_transaction'] = session.sync_session.get_transaction()
                 yield session
                 await session.commit()
             except Exception:
                 await session.rollback()
                 raise
             finally:
+                session.info.pop('sqlite_writer_transaction', None)
                 await session.close()
     finally:
         add_timing('session_ms', perf_counter() - transaction_start)
         if gate is not None:
             gate.release()
+
+
+def serialized_sqlite_writer(db):
+    """True only while our original BEGIN IMMEDIATE transaction is still held."""
+    transaction = db.sync_session.get_transaction()
+    return (db.bind.dialect.name == 'sqlite' and transaction is not None
+            and db.info.get('sqlite_writer_transaction') is transaction)
 
 
 def write_session():

@@ -78,3 +78,8 @@ test('GET recovers if the connection fails while receiving its body', async t =>
   assert.deepEqual(await api.get('/orders/'), { recovered: true });
   assert.equal(calls, 2);
 });
+
+test('authenticated CSV requests receive text through the same bounded transport', async t => {
+  setup(t, async () => new Response('Chek,Jami\n#1,10000\n', { headers: { 'Content-Type': 'text/csv' } }));
+  assert.equal(await api.getText('/stats/payments-export', { timeoutMs: 60000 }), 'Chek,Jami\n#1,10000\n');
+});

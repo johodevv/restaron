@@ -1,3 +1,4 @@
+import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { previewOrderTotals } from '../../utils/posTotals';
@@ -147,7 +148,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [savingFee, setSavingFee] = useState(false);
   const feeSaveLock = useRef(false);
   useEffect(() => { setFeeEditor(null); setFeeError(''); }, [activeOrder?.id]);
-  const initialLoadRef = useRef(false);
+  const initialLoadRef = useRef({ menu: true, visible: true });
+  const initialRefreshRef = useRef(null);
 
   // Tortiladigan taom (baliq, go'sht) og'irligini kiritish oynasi
   const [weightModalItem, setWeightModalItem] = useState(null);
@@ -532,46 +534,47 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     [selectedTable, activeOrder, orders]
   );
 
-  // 3. Load initial data (xatoni ushlaydi, bo'sh ro'yxat bilan jimgina davom etmaydi)
-  const loadInitialData = async () => {
-    if (initialLoadRef.current) return;
-    initialLoadRef.current = true;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [tablesData, menuData, callsData, ordersData, readyData] = await Promise.all([
-        api.get(`/tables/?restaurant_id=${restaurantId}`),
-        api.get(`/menu/full/${restaurantId}`),
-        user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`),
-        api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`),
-        api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`),
-      ]);
-
-      setTables(tablesData || []);
-      setCategories(menuData || []);
-      // Menyu rasmlarini fonda oldindan yuklaymiz — ofitsiant
-      // kategoriyani almashtirganda rasm kutib turmasin.
-      if (menuData && menuData.length > 0 && !selectedCatId) {
-        setSelectedCatId(previous => previous || menuData[0].id);
-      }
-      setCalls(callsData || []);
-      setOrders(ordersData || []);
-
-      setReadyOrders(readyData || []);
-
-      setLoadError(null);
-    } catch (err) {
-      console.error('Waiter load error:', err);
-      setLoadError(err?.message || "Ma'lumot yuklanmadi");
-    } finally {
-      initialLoadRef.current = false;
-      setLoading(false);
-    }
+  // Coalesce startup, resume, explicit reloads and polling into one in-flight read.
+  const loadInitialData = ({ includeMenu = true, showLoading = true } = {}) => {
+    if (includeMenu) initialLoadRef.current.menu = true;
+    if (showLoading) initialLoadRef.current.visible = true;
+    initialRefreshRef.current?.schedule();
   };
 
   useEffect(() => {
-    loadInitialData();
-  }, [restaurantId]);
+    initialLoadRef.current = { menu: true, visible: true };
+    const refresh = createRefreshScheduler(async () => {
+      const pending = initialLoadRef.current;
+      initialLoadRef.current = { menu: false, visible: false };
+      if (pending.visible) { setLoading(true); setLoadError(null); }
+      try {
+        const [snapshot, menuData] = await Promise.all([
+          api.get(`/pos/state?restaurant_id=${restaurantId}`),
+          pending.menu ? api.get(`/menu/full/${restaurantId}`) : Promise.resolve(null),
+        ]);
+        if (refresh.disposed) return;
+        setTables(snapshot.tables || []);
+        setOrders(snapshot.orders || []);
+        setReadyOrders(snapshot.ready_orders || []);
+        setCalls(snapshot.calls || []);
+        if (menuData !== null) {
+          setCategories(menuData || []);
+          if (menuData?.length) setSelectedCatId(previous => previous || menuData[0].id);
+        }
+        setLoadError(null);
+      } catch (error) {
+        if (!refresh.disposed && pending.visible) setLoadError(error?.message || "Ma'lumot yuklanmadi");
+      } finally {
+        if (!refresh.disposed && pending.visible) setLoading(false);
+      }
+    }, { delay: 100 });
+    initialRefreshRef.current = refresh;
+    refresh.schedule();
+    return () => {
+      refresh.dispose();
+      if (initialRefreshRef.current === refresh) initialRefreshRef.current = null;
+    };
+  }, [restaurantId, user?.role]);
 
   // Load active order for selected table (accepts table object or table id)
   const fetchTableActiveOrder = async (tblOrId) => {
@@ -653,25 +656,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('online', handleOnline);
 
-    const pollInterval = setInterval(async () => {
+    const pollInterval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        try {
-          const [freshTables, freshOrders, freshReady, freshCalls] = await Promise.all([
-            api.get(`/tables/?restaurant_id=${restaurantId}`),
-            api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`),
-            api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`),
-            user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`),
-          ]);
-          if (Array.isArray(freshTables)) {
-            setTables(freshTables);
-          }
-          if (Array.isArray(freshOrders)) {
-            setOrders(freshOrders);
-            if (selectedTableRef.current) await fetchTableActiveOrder(selectedTableRef.current);
-          }
-          if (Array.isArray(freshReady)) setReadyOrders(freshReady);
-          if (Array.isArray(freshCalls)) setCalls(freshCalls);
-        } catch (_) {}
+        loadInitialData({ includeMenu: false, showLoading: false });
+        if (selectedTableRef.current) fetchTableActiveOrder(selectedTableRef.current);
       }
     }, 30000);
 
