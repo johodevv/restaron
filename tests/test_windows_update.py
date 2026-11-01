@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -278,12 +279,30 @@ class RepositoryFixture(unittest.TestCase):
             self.assertEqual(action, 'info')
             return json.dumps({'database': str(self.db), 'domain': 'https://example.invalid', 'extra': []})
         instance.child = child
-        with patch.object(instance, 'stage', side_effect=update.UpdateError('simulated build failure')):
+        # Exercise the build-failure branch independently of this computer's free disk.
+        with patch.object(update.shutil, 'disk_usage', return_value=SimpleNamespace(free=10 * 1024**3)), \
+             patch.object(instance, 'stage', side_effect=update.UpdateError('simulated build failure')):
             with self.assertRaisesRegex(update.UpdateError, 'simulated build failure'):
                 instance.execute()
         self.assertEqual(calls, ['info'])
         self.assertEqual((self.root / 'backend/app/main.py').read_text(), '# LOCAL EDIT\n')
         self.assertEqual(self.command(self.root, 'rev-parse', 'HEAD'), self.old_head)
+        self.assert_data_preserved()
+
+    def test_low_disk_aborts_before_staging_and_leaves_the_running_service_alone(self):
+        self.write(self.root, 'tools/windows_autostart.py', '# helper fixture')
+        instance = update.Updater(self.root, self.root / 'backend/.venv/Scripts/python.exe')
+        instance.check = lambda: ('main', 'origin', 'refs/heads/main', 'refs/remotes/origin/main')
+        instance.child = lambda *args: json.dumps({'database': str(self.db), 'domain': 'https://example.invalid', 'extra': []})
+        instance.task_factory = lambda *args: SimpleNamespace(inspect=lambda: {'State': 4},
+            disable=lambda: self.fail('Low disk must not disable the service'),
+            start=lambda: self.fail('Low disk must not restart the service'))
+        with patch.object(update.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)), \
+             patch.object(instance, 'stage') as stage:
+            with self.assertRaisesRegex(update.UpdateError, '2 GB'):
+                instance.execute()
+            stage.assert_not_called()
+        self.assertEqual((self.root / 'backend/app/main.py').read_text(), '# LOCAL EDIT\n')
         self.assert_data_preserved()
 
 

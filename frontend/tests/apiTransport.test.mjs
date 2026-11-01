@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import api from '../src/utils/api.js';
+
+function setup(t, fetch) {
+  const original = Object.fromEntries(['fetch', 'localStorage', 'sessionStorage', 'window'].map(key => [key, globalThis[key]]));
+  const saved = new Map();
+  globalThis.localStorage = { getItem: () => null };
+  globalThis.sessionStorage = { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) };
+  globalThis.window = { location: { protocol: 'http:' }, dispatchEvent() {} };
+  globalThis.fetch = fetch;
+  t.after(() => Object.assign(globalThis, original));
+  return saved;
+}
+
+test('a transient closed connection retries GET and returns the recovered data', async t => {
+  let calls = 0;
+  setup(t, async () => {
+    if (++calls === 1) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify({ orders: [1] }), { headers: { 'Content-Type': 'application/json' } });
+  });
+  assert.deepEqual(await api.get('/orders/'), { orders: [1] });
+  assert.equal(calls, 2);
+});
+
+test('a checkout connection retry uses the exact same operation key', async t => {
+  const keys = [];
+  const saved = setup(t, async (url, options) => {
+    keys.push(options.headers['Idempotency-Key']);
+    if (keys.length === 1) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify({ paid: true }), { headers: { 'Content-Type': 'application/json' } });
+  });
+  assert.deepEqual(await api.post('/orders/10/checkout', { cash_amount: 10000 }), { paid: true });
+  assert.equal(keys.length, 2);
+  assert.ok(keys[0]);
+  assert.equal(keys[0], keys[1]);
+  assert.deepEqual(JSON.parse(saved.get('restaron_pending_operations')), {});
+});
+
+test('an operation without idempotency protection is never retried after an unknown result', async t => {
+  let calls = 0;
+  setup(t, async () => { calls++; throw new TypeError('Failed to fetch'); });
+  await assert.rejects(api.patch('/users/1', { full_name: 'Test' }), /Natija noma.lum/);
+  assert.equal(calls, 1);
+});
+
+test('the response body shares the deadline even when headers arrived immediately', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let body, signal;
+  setup(t, async (url, options) => {
+    signal = options.signal;
+    return new Response(new ReadableStream({ start(controller) {
+      body = controller;
+      signal.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')), { once: true });
+    } }), { headers: { 'Content-Type': 'application/json' } });
+  });
+  const pending = api.get('/orders/').then(value => ({ value }), error => ({ error }));
+  try {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(15000);
+    await new Promise(setImmediate);
+    assert.equal(signal.aborted, true, 'headers must not disable the body timeout');
+    assert.equal((await pending).error?.isTimeout, true);
+  } finally {
+    try { body.error(new Error('Test cleanup')); } catch {}
+    await pending;
+  }
+});
+
+test('GET recovers if the connection fails while receiving its body', async t => {
+  let calls = 0;
+  setup(t, async () => {
+    if (++calls === 1) return new Response(new ReadableStream({ start(controller) {
+      controller.error(new TypeError('Connection dropped during body'));
+    } }), { headers: { 'Content-Type': 'application/json' } });
+    return new Response('{"recovered":true}', { headers: { 'Content-Type': 'application/json' } });
+  });
+  assert.deepEqual(await api.get('/orders/'), { recovered: true });
+  assert.equal(calls, 2);
+});

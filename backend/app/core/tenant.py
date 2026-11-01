@@ -3,6 +3,8 @@ from fastapi import HTTPException
 from sqlalchemy import event, select, text, inspect
 from sqlalchemy.orm import Session, with_loader_criteria
 from functools import lru_cache
+from time import perf_counter
+from app.core.telemetry import add_timing
 
 
 def _models():
@@ -98,5 +100,7 @@ async def apply_tenant_scope(db, user):
     # One mutation at a time per restaurant also protects aggregate operations
     # (table moves, shift closing) across PostgreSQL workers.
     if db.bind.dialect.name == 'postgresql' and db.info.get('write_request'):
+        started = perf_counter()
         await db.execute(text('SELECT pg_advisory_xact_lock(73411, :rid)'),
                          {'rid': user.restaurant_id})
+        add_timing('tenant_lock_ms', perf_counter() - started)

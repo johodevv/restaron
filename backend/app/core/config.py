@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Nosozlikni qidirish uchun .env da DEBUG=True qilinadi.
     DEBUG: bool = False
     ENABLE_DOCS: bool = False
+    PERF_HEADERS: bool = False
 
     # CORS
     FRONTEND_URL: str = "http://localhost:5173"

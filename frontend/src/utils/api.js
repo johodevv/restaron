@@ -77,6 +77,7 @@ export function formatApiError(errorData) {
 
 async function executeFetch(url, config, timeoutMs) {
   const controller = new AbortController();
+  const forwardAbort = () => controller.abort();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -87,12 +88,17 @@ async function executeFetch(url, config, timeoutMs) {
     if (config.signal.aborted) {
       controller.abort();
     } else {
-      config.signal.addEventListener('abort', () => controller.abort());
+      config.signal.addEventListener('abort', forwardAbort, { once: true });
     }
   }
 
   try {
-    return await fetch(url, { ...config, signal: controller.signal });
+    const response = await fetch(url, { ...config, signal: controller.signal });
+    // fetch resolves at headers. Keep the deadline until the body is received,
+    // and let the same safe retry path handle a connection lost during it.
+    const text = await response.text();
+    return { ok: response.ok, status: response.status, headers: response.headers,
+      json: async () => JSON.parse(text) };
   } catch (err) {
     if (timedOut || err.name === 'AbortError') {
       const timeoutErr = new Error("Server javobi kechikdi. Natija noma'lum — hisobni yangilab tekshiring; qayta urinishda shu amal kaliti saqlanadi.");
@@ -103,6 +109,7 @@ async function executeFetch(url, config, timeoutMs) {
     throw err;
   } finally {
     clearTimeout(timer);
+    config.signal?.removeEventListener('abort', forwardAbort);
   }
 }
 

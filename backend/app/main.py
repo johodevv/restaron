@@ -143,6 +143,8 @@ app.add_middleware(
     expose_headers=["*"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+from app.core.telemetry import RequestTimingMiddleware
+app.add_middleware(RequestTimingMiddleware, detailed_headers=settings.PERF_HEADERS)
 
 # ─── Static fayllar (rasmlar, QR kodlar) ──────────────────────────
 #

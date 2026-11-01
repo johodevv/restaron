@@ -1,13 +1,14 @@
 import logging
 import asyncio
 import weakref
+from time import perf_counter
 from contextlib import asynccontextmanager
 from fastapi import Request
 from sqlalchemy import event, text, inspect
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import AsyncAdaptedQueuePool
 from app.core.config import settings
+from app.core.telemetry import TimedConnectionPool, instrument_engine, add_timing
 
 logger = logging.getLogger("database")
 
@@ -21,7 +22,7 @@ if is_sqlite:
         # SQLAlchemy 2.0.30 defaults to NullPool for file-based aiosqlite.
         # Reuse a bounded set of connections/worker threads instead of creating
         # and tearing down one for every request and printer status update.
-        "poolclass": AsyncAdaptedQueuePool,
+        "poolclass": TimedConnectionPool,
         "pool_size": 10,
         "max_overflow": 10,
         "pool_timeout": 30,
@@ -33,6 +34,7 @@ if is_sqlite:
 else:
     # PostgreSQL (asyncpg) uchun Connection Pooling — High Concurrency (10,000+ buyurtma va rush hour)
     engine_kwargs.update({
+        "poolclass": TimedConnectionPool,
         "pool_pre_ping": True,                      # Uzilgan ulanishlarni avtomatik aniqlash va tiklash
         "pool_size": getattr(settings, "DB_POOL_SIZE", 10),        # Asosiy doimiy faol ulanishlar soni
         "max_overflow": getattr(settings, "DB_MAX_OVERFLOW", 20),  # Rushtaymda qo'shimcha ochiladigan ulanishlar (jami 30 ta)
@@ -42,6 +44,7 @@ else:
 
 # Async engine
 engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs)
+instrument_engine(engine)
 
 if is_sqlite:
     @event.listens_for(engine.sync_engine, "connect")
@@ -86,7 +89,10 @@ async def get_db(request: Request = None) -> AsyncSession:
     if is_sqlite and writes:
         loop = asyncio.get_running_loop()
         gate = _sqlite_write_gates.setdefault(loop, asyncio.Lock())
+        waiting = perf_counter()
         await gate.acquire()
+        add_timing('gate_ms', perf_counter() - waiting)
+    transaction_start = perf_counter()
     try:
         async with AsyncSessionLocal() as session:
             session.info['write_request'] = writes
@@ -101,6 +107,7 @@ async def get_db(request: Request = None) -> AsyncSession:
             finally:
                 await session.close()
     finally:
+        add_timing('session_ms', perf_counter() - transaction_start)
         if gate is not None:
             gate.release()
 

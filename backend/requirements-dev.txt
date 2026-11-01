@@ -3,3 +3,6 @@ pytest==9.2.0
 # Starlette's synchronous test client uses the supported HTTPX2 adapter.
 # Application integrations and ASGI load tests continue to use httpx 0.28.1.
 httpx2==2.16.0
+# httpcore probes this optional module on each async synchronization primitive.
+# Avoid repeated failed filesystem imports in the TCP load generator on Windows.
+sniffio==1.3.1
