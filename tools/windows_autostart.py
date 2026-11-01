@@ -196,7 +196,7 @@ def health(url, timeout=4):
         req = Request(url.rstrip("/") + "/health", headers={"User-Agent": "Mozilla/5.0 RestAronStartupCheck"})
         with urlopen(req, timeout=timeout) as response:
             data = json.load(response)
-            return response.status == 200 and data.get("status") == "healthy"
+            return response.status == 200 and (data.get('ready') is True or data.get("status") == "healthy")
     except Exception:
         return False
 

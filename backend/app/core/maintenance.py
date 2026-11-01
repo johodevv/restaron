@@ -1,0 +1,93 @@
+"""Bounded housekeeping and hourly backups; business records are never deleted."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+import logging
+import os
+import re
+from pathlib import Path
+import shutil
+from sqlalchemy import delete, func
+from app.core.config import settings, BACKEND_DIR
+
+logger = logging.getLogger('maintenance')
+backup_state = {'last_success_at': None, 'last_error': None}
+
+
+async def cleanup_technical_records(now=None):
+    from app.core.database import write_session
+    from app.models.idempotency import IdempotencyKey
+    from app.models.token_revocation import TokenRevocation
+    from app.models.print_job import PrintJob
+    now = now or datetime.now(timezone.utc)
+    async with write_session() as db:
+        await db.execute(delete(TokenRevocation).where(TokenRevocation.expires_at < now.timestamp()))
+        await db.execute(delete(IdempotencyKey).where(IdempotencyKey.created_at < now-timedelta(hours=24)))
+        await db.execute(delete(PrintJob).where(PrintJob.status == 'done',
+            func.coalesce(PrintJob.printed_at, PrintJob.created_at) < now-timedelta(days=7)))
+
+
+def backup_cycle():
+    from tools.backup_db import main as backup_database
+    from tools.recovery_bundle import create_bundle, verify_bundle
+    from app.core.database import engine, is_sqlite
+    if not is_sqlite:
+        raise RuntimeError('PostgreSQL requires an externally configured pg_dump backup')
+    if backup_database() != 0:
+        raise RuntimeError('Hourly database backup failed; inspect the backup log')
+    root = Path(os.getenv('BACKUP_DIR') or Path(BACKEND_DIR) / 'zaxira').resolve()
+    now = datetime.now(timezone.utc)
+    bundles = []
+    for candidate in sorted(root.glob('full_*'), reverse=True):
+        if not re.fullmatch(r'full_\d{8}T\d{12}Z', candidate.name) or candidate.is_symlink():
+            continue
+        try:
+            manifest = verify_bundle(candidate)
+        except (OSError, ValueError):
+            logger.warning('Incomplete/damaged recovery bundle retained for inspection: %s', candidate.name)
+            continue
+        bundles.append((candidate, manifest))
+    latest = bundles[0][1] if bundles else None
+    if latest is None or now-datetime.fromisoformat(latest['created_at']) >= timedelta(days=1):
+        sources = {'uploads': settings.UPLOAD_DIR}
+        pdf = Path(settings.PDF_ARCHIVE_DIR or Path(BACKEND_DIR)/'receipts_archive/PDFs')
+        if pdf.parent.is_dir():sources['receipts_archive'] = pdf.parent
+        for label, path in [('settings', Path(BACKEND_DIR)/'.env'),
+                            ('tunnel_settings', Path(BACKEND_DIR).parent/'tunnel_sozlama.txt')]:
+            if path.is_file():sources[label] = path
+        bundle = root / ('full_' + now.strftime('%Y%m%dT%H%M%S%fZ'))
+        create_bundle(engine.url.database, bundle, sources)
+    else:
+        bundle = bundles[0][0]
+    extra = os.getenv('BACKUP_EXTRA_DIR')
+    if extra:
+        external = Path(os.path.expandvars(extra)).expanduser().resolve() / bundle.name
+        try:
+            copied = verify_bundle(external) == verify_bundle(bundle)
+        except (OSError, ValueError):
+            copied = False
+        if not copied:
+            # Resume an interrupted copy of this uniquely named bundle.
+            shutil.copytree(bundle, external, dirs_exist_ok=True)
+            verify_bundle(external)
+    # Only verified full bundles created by this worker are eligible for expiry.
+    for bundle, manifest in bundles:
+        if bundle.is_symlink() or bundle.resolve().parent != root:
+            continue
+        if now-datetime.fromisoformat(manifest['created_at']) > timedelta(days=14):
+            shutil.rmtree(bundle)
+    backup_state.update(last_success_at=now.isoformat(), last_error=None)
+
+
+async def maintenance_loop(interval=3600):
+    # Delay the first cycle: startup/restore must not run backups or housekeeping
+    # before schema initialization and normal request handling have completed.
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await cleanup_technical_records()
+            await asyncio.to_thread(backup_cycle)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            backup_state['last_error'] = 'Scheduled maintenance failed; inspect the server log'
+            logger.exception('Scheduled maintenance failed')

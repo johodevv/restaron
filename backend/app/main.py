@@ -53,11 +53,15 @@ async def _lifespan_unlocked(app: FastAPI):
     # WebSocket heartbeat monitorini ishga tushirish
     from app.websockets.manager import manager as ws_manager
     ws_manager.start_heartbeat(interval_seconds=25, timeout_seconds=60)
+    from app.core.maintenance import maintenance_loop
+    maintenance_task = asyncio.create_task(maintenance_loop())
 
     print(f"[OK] {settings.APP_NAME} ishga tushdi!")
     try:
         yield
     finally:
+        maintenance_task.cancel()
+        await asyncio.gather(maintenance_task, return_exceptions=True)
         await ws_manager.stop_heartbeat()
         await stop_printer_worker()
         from app.routers.orders import _bg_tasks
@@ -245,6 +249,11 @@ def read_app_version() -> dict:
 APP_VERSION = read_app_version()
 
 
+@app.get('/health/live', include_in_schema=False)
+async def liveness():
+    return {'status': 'alive'}
+
+
 @app.get("/health", tags=["🏥 Health Check"])
 async def health():
     """
@@ -260,12 +269,19 @@ async def health():
     db_status = "connected"
     db_latency_ms = None
     is_db_healthy = True
+    printer_counts = {}
+    oldest_print_age = 0
 
     start_time = datetime.now()
     try:
-        from sqlalchemy import text
+        from sqlalchemy import text, select, func
+        from app.models.print_job import PrintJob
         async with async_session_factory() as session:
             await session.execute(text("SELECT 1"))
+            rows = (await session.execute(select(PrintJob.status, func.count(PrintJob.id), func.min(PrintJob.created_at)).where(
+                PrintJob.status.in_(['pending', 'printing', 'paused', 'uncertain'])).group_by(PrintJob.status))).all()
+            printer_counts = {row[0]:row[1] for row in rows}
+            oldest_print_age = max([max(0, (datetime.now(timezone.utc)-row[2]).total_seconds()) for row in rows if row[2]] or [0])
         db_latency_ms = round((datetime.now() - start_time).total_seconds() * 1000, 2)
     except Exception as e:
         db_status = f"unhealthy: {str(e)}"
@@ -281,9 +297,18 @@ async def health():
         status_code = 503
     elif not disk_healthy:
         status_str = "warning_disk_low"
+    elif printer_counts.get('paused') or printer_counts.get('uncertain') or oldest_print_age > 60:
+        status_str = 'degraded_printer'
+    from app.core.maintenance import backup_state
+    if status_str == 'healthy' and backup_state['last_error']:
+        status_str = 'warning_backup'
 
     content = {
         "status": status_str,
+        "ready": is_db_healthy and disk_healthy,
+        "printer_queue": printer_counts,
+        "oldest_print_age_seconds": round(oldest_print_age, 1),
+        "backup": dict(backup_state),
         "database": {
             "status": db_status,
             "latency_ms": db_latency_ms,

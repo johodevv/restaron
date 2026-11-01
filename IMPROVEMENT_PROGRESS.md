@@ -89,3 +89,19 @@ Validation: 41 query-efficiency, staff, permission and audit tests passed. A
 100-line order requires fewer than ten ownership-ID SELECTs; receipt-list EXPLAIN
 uses the composite index without a temporary sort. Hardware speed claims are
 deferred to the final workload measurements.
+
+## Stage 7 — supervision, maintenance and deployment storage
+
+The supervisor probes event-loop liveness and rotates backend output. Readiness
+remains separate from printer/backup warnings. Hourly maintenance backs up SQLite
+and expires only technical records; daily full bundles include media and private
+settings. An interrupted external copy is resumed and verified. Completed daily
+bundles expire after 14 days; unresolved jobs and business history are preserved.
+Docker build contexts exclude credentials/runtime data, and PDF/backup storage
+has explicit volumes. See RECOVERY_AND_ROLLOUT.md for activation and limitations.
+
+Validation: 16 maintenance/backup/performance tests and 46 Windows/supervision
+tests passed; all three maintenance tests were rerun after adding interrupted
+external-copy recovery. A new private live full bundle (25 tables, 162 files)
+was verified and restored separately. External backup location still requires
+the user's directory; no external destination was guessed.

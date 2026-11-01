@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv
+venv
+__pycache__
+**/__pycache__
+.pytest_cache
+*.db
+*.db-*
+*.server.lock
+uploads
+receipts_archive
+zaxira
+tests
+*.log

@@ -359,7 +359,8 @@ class WindowsTask:
 def health(url):
     try:
         with urlopen(Request(url.rstrip('/') + '/health', headers={'User-Agent': 'Mozilla/5.0 RestAronUpdater'}), timeout=3) as response:
-            return response.status == 200 and json.load(response).get('status') == 'healthy'
+            data = json.load(response)
+            return response.status == 200 and (data.get('ready') is True or data.get('status') == 'healthy')
     except Exception:
         return False
 

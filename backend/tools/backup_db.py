@@ -38,7 +38,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("backup_db")
 
-FILENAME_REGEX = re.compile(r"^restaron_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})\.db$")
+FILENAME_REGEX = re.compile(r"^restaron_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(?:_\d{8})?\.db$")
 
 
 def format_size(size_bytes: int) -> str:
@@ -113,7 +113,7 @@ def clean_retention_backups(
                 continue
 
     # Sanasi bo'yicha saralash (eng yangisi oldinda)
-    parsed_files.sort(key=lambda x: x[0], reverse=True)
+    parsed_files.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
     kept: List[str] = []
     deleted: List[str] = []
@@ -248,7 +248,7 @@ def main() -> int:
     os.makedirs(backup_dir, exist_ok=True)
 
     now = datetime.now()
-    timestamp_str = now.strftime("%Y%m%d_%H%M")
+    timestamp_str = now.strftime("%Y%m%d_%H%M_%S%f")
     backup_filename = f"restaron_{timestamp_str}.db"
     backup_path = os.path.join(backup_dir, backup_filename)
 

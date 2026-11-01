@@ -27,6 +27,8 @@ import argparse
 from pathlib import Path
 from datetime import datetime
 from contextlib import contextmanager
+from logging.handlers import RotatingFileHandler
+import logging
 
 # Yollar
 BASE_DIR = Path(__file__).parent.resolve()
@@ -174,6 +176,54 @@ def kill_pid(pid: int, name: str = ""):
         log(f"  OK {name} (PID {pid}) toxtatildi")
     except Exception as e:
         log(f"  ! {name} (PID {pid}) toxtatib bolmadi: {e}")
+
+
+def backend_is_alive():
+    from urllib.request import urlopen
+    try:
+        with urlopen(f'http://127.0.0.1:{PORT}/health/live', timeout=3) as response:
+            return response.status == 200 and json.load(response).get('status') == 'alive'
+    except Exception:
+        return False
+
+
+def supervise_backend(proc, probe=backend_is_alive, interval=10, grace=60, failures_required=3):
+    """Restart a non-responsive owned child, not a printer with an offline cable."""
+    started = time.monotonic()
+    failures = 0
+    while True:
+        try:
+            return proc.wait(timeout=interval)
+        except subprocess.TimeoutExpired:
+            if time.monotonic()-started < grace:
+                continue
+            failures = 0 if probe() else failures+1
+            if failures < failures_required:
+                continue
+            log('Backend jonli javob bermayapti; boshqariladigan qayta ishga tushirish.')
+            proc.terminate()
+            try:
+                return proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                return proc.wait(timeout=5)
+
+
+def drain_backend_log(stream, path):
+    try:
+        handler = RotatingFileHandler(path, maxBytes=MAX_LOG_BYTES, backupCount=3, encoding='utf-8')
+        handler.setFormatter(logging.Formatter('%(message)s'))
+        handler.handleError = lambda record: None
+    except OSError:
+        handler = None
+    try:
+        for line in stream:
+            if handler:
+                handler.emit(logging.LogRecord('backend', logging.INFO, '', 0, line.rstrip(), (), None))
+    finally:
+        stream.close()
+        if handler:
+            handler.close()
 
 
 def wait_for_backend(timeout=60) -> bool:
@@ -670,14 +720,10 @@ def _serve_forever_locked():
         # u qulab tushsa SABABINI bilish imkoni yo'q edi. Endi alohida
         # faylga yoziladi va xato bo'lsa jurnalga ko'chiriladi.
         try:
-            uvicorn_log = open(UVICORN_LOG, "w", encoding="utf-8", errors="replace")
-        except Exception:
-            uvicorn_log = subprocess.DEVNULL
-
-        try:
             proc = subprocess.Popen(
                 cmd, cwd=str(BACKEND_DIR), env=env,
-                stdout=uvicorn_log, stderr=subprocess.STDOUT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding='utf-8', errors='replace',
                 stdin=subprocess.DEVNULL, creationflags=flags,
             )
         except Exception as e:
@@ -688,15 +734,13 @@ def _serve_forever_locked():
         log(f"  uvicorn PID {proc.pid} — port {PORT}")
         save_pids(proc.pid, 0)
         save_status("running", "", get_local_ip())
+        log_thread = threading.Thread(target=drain_backend_log, args=(proc.stdout, UVICORN_LOG), daemon=True)
+        log_thread.start()
 
-        code = proc.wait()          # jarayon tugaguncha kutamiz
+        code = supervise_backend(proc)
         uptime = time.time() - started_at
         restarts += 1
-        try:
-            if uvicorn_log is not subprocess.DEVNULL:
-                uvicorn_log.close()
-        except Exception:
-            pass
+        log_thread.join(timeout=5)
 
         log(f"  uvicorn to'xtadi (kod {code}, {uptime:.0f} sek ishladi). Qayta ishga tushirilmoqda...")
 

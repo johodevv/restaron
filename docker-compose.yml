@@ -33,6 +33,8 @@ services:
       DEBUG: "False"
     volumes:
       - ./backend/uploads:/app/uploads
+      - ./backend/receipts_archive:/app/receipts_archive
+      - ./backend/zaxira:/app/zaxira
     ports:
       - "8000:8000"
     depends_on:
