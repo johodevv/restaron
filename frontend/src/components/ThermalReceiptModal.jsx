@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer, X, Copy, Check, Zap, AlertCircle, CheckCircle } from 'lucide-react';
 import api from '../utils/api';
 import { receiptLines } from '../utils/receiptLines';
+import { useAuth } from '../context/AuthContext';
 
 const ReceiptText = ({ text }) => receiptLines(text).map((line, index) => <span key={index} className={line.total ? 'receipt-total-line' : line.table ? 'receipt-table-line' : undefined} style={{ display: 'block', minHeight: '1em' }}>{line.text || '\u00a0'}</span>);
 
@@ -15,7 +16,10 @@ export const ThermalReceiptModal = ({
   printDocument = null,
   imageData = null,
   restaurantId = 1,
+  receiptId = null,
 }) => {
+  const { user } = useAuth();
+  const canRawPrint = ['admin', 'developer'].includes(user?.role);
   paperWidth = printDocument?.paper_width || paperWidth;
   const [copied, setCopied] = useState(false);
   const [usbPrinting, setUsbPrinting] = useState(false);
@@ -88,7 +92,7 @@ export const ThermalReceiptModal = ({
     setUsbPrinting(true);
     setUsbStatus(null);
     try {
-      const res = await api.post('/receipts/print-raw-usb', {
+      const res = receiptId ? await api.post(`/receipts/${receiptId}/print-usb`, {}) : await api.post('/receipts/print-raw-usb', {
         text: rawText,
         cut_paper: true,
         print_document: printDocument,
@@ -200,7 +204,7 @@ export const ThermalReceiptModal = ({
 
           <div className="flex items-center gap-2">
             {/* Direct USB Print (No dialog) */}
-            <button
+            {(receiptId || canRawPrint) && <button
               type="button"
               onClick={handleUsbDirectPrint}
               disabled={usbPrinting || !!(printDocument && !imageReady)}
@@ -209,7 +213,7 @@ export const ThermalReceiptModal = ({
             >
               <Zap className="w-3.5 h-3.5 text-amber-300" />
               <span>{usbPrinting ? 'Yuborilmoqda...' : 'USB Xprinter'}</span>
-            </button>
+            </button>}
 
             {/* Standard Browser Print */}
             <button

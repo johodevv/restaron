@@ -35,7 +35,8 @@ def backup_status(now=None):
     except (ValueError, TypeError):
         pass
     return {**state, 'age_seconds': round(age,1) if age is not None else None,
-            'stale': age is not None and age > 7200,
+            'stale': age is None or age > 7200,
+            'status': 'missing' if age is None else 'stale' if age > 7200 else 'current',
             'extra_configured': bool(os.getenv('BACKUP_EXTRA_DIR', settings.BACKUP_EXTRA_DIR)),
             'independent_copy_status': 'not_verified'}
 
@@ -149,8 +150,10 @@ def backup_cycle():
 async def maintenance_loop(interval=3600):
     # Delay the first cycle: startup/restore must not run backups or housekeeping
     # before schema initialization and normal request handling have completed.
+    delay = min(interval, 60)
     while True:
-        await asyncio.sleep(interval)
+        await asyncio.sleep(delay)
+        delay = interval
         try:
             await cleanup_technical_records()
             await asyncio.to_thread(backup_cycle)

@@ -1,10 +1,19 @@
 """
 Foydalanuvchi sxemalari (Pydantic)
 """
-from pydantic import BaseModel, EmailStr, Field
-from typing import Optional
+from pydantic import BaseModel, EmailStr, Field, AfterValidator
+from typing import Optional, Annotated
 from datetime import datetime
 from app.models.user import UserRole
+
+
+def validate_password_bytes(value: str) -> str:
+    if len(value.encode('utf-8')) > 72:
+        raise ValueError('Parol UTF-8 formatida 72 baytdan oshmasligi kerak')
+    return value
+
+
+Password = Annotated[str, AfterValidator(validate_password_bytes)]
 
 
 class UserBase(BaseModel):
@@ -15,7 +24,7 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str = Field(..., min_length=6, max_length=100)
+    password: Password = Field(..., min_length=6, max_length=100)
     restaurant_id: Optional[int] = None
 
 
@@ -28,12 +37,12 @@ class UserUpdate(BaseModel):
 
 
 class UserPasswordChange(BaseModel):
-    old_password: str
-    new_password: str = Field(..., min_length=6)
+    old_password: Password
+    new_password: Password = Field(..., min_length=6)
 
 
 class UserPasswordReset(BaseModel):
-    new_password: str = Field(..., min_length=8, max_length=100)
+    new_password: Password = Field(..., min_length=8, max_length=100)
 
 
 class UserResponse(UserBase):
@@ -59,7 +68,7 @@ class UserPublic(BaseModel):
 
 class LoginRequest(BaseModel):
     username: str
-    password: str
+    password: Password
 
 
 class TokenResponse(BaseModel):

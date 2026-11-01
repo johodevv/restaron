@@ -135,7 +135,26 @@ def verify_bundle(bundle):
         raise ValueError('Unexpected files in recovery bundle')
     if database_inventory(bundle / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
         raise ValueError('Restored records differ from the recorded baseline')
+    if (bundle / 'uploads').is_dir():
+        verify_media_references(bundle)
     return manifest
+
+
+def verify_media_references(bundle):
+    """A matching inventory is insufficient if a snapshot points to missing media."""
+    from urllib.parse import unquote, urlsplit
+    targets = [('menu_items', 'image_url'), ('categories', 'image_url'),
+               ('restaurants', 'logo_url'), ('users', 'avatar_url')]
+    with closing(sqlite3.connect((bundle/'database.db').as_uri()+'?mode=ro', uri=True)) as db:
+        for table, column in targets:
+            columns = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
+            if column not in columns:
+                continue
+            for (url,) in db.execute(f'SELECT "{column}" FROM "{table}" WHERE "{column}" IS NOT NULL'):
+                if not isinstance(url, str) or not url.startswith('/uploads/'):
+                    continue
+                relative = unquote(urlsplit(url).path).removeprefix('/')
+                _safe_file(bundle, relative)
 
 
 def restore_isolated(bundle, destination):

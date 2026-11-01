@@ -1,5 +1,67 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Mustaqil audit bo‘yicha keyingi tuzatishlar — 2026-11-02
+
+Bu bo‘lim 2026-11-01 mustaqil auditining A01–A12 bandlariga tegishli.
+Quyidagi natijalar oldingi jadvallarning o‘rniga yangi tekshiruv dalillaridir;
+**30 ofitsiant uchun ishlab chiqarishga tayyorlik tasdiqlanmadi**.
+
+| Band | Tuzatish / dalil | Holat |
+|---|---|---|
+| A01 | Eski `.venv`da jwt yo‘qligi qayta ko‘rsatildi. Requirements’dan toza alohida runtime, offline wheel to‘plami va `pip check` tayyorlandi. To‘liq 487 Python testi shu yangi muhitda o‘tdi. | Ishchi runtime’ga qo‘llash va restart tasdig‘i quyida qayd etiladi |
+| A02 | Ixtiyoriy raw diagnostika faqat admin/developerga ruxsatli. Bo‘sh, sample va o‘zgartirilgan matn bilan waiter/cashier ham chetlab o‘tolmaydi. Arxiv oynasi source receipt ID bilan `print-usb` yo‘lidan foydalanadi. | Tuzatildi, API va brauzerda sinovdan o‘tdi |
+| A03 | Har ikki Windows WritePrinter yo‘lida qabul qilingan baytlar soni tekshiriladi. 42 baytdan 0/41/None qabul qilinsa job `uncertain`, printed_at=None; avtomatik takror yo‘q. | Soxta spoolerda tasdiqlandi; fizik printer sinovi qoladi |
+| A05 | Receipt limit 1–200 va offset≥0. Manfiy/nol/katta limitlar 422. | Tuzatildi |
+| A06 | Muvaffaqiyatli backup yo‘q bo‘lsa status=missing/stale=true va health warning_backup. Birinchi maintenance sikli endi ko‘pi bilan 60 soniyada boshlanadi. | Tuzatildi; mustaqil tashqi nusxa verified deb belgilanmaydi |
+| A07 | Compressor kontent hashli yangi nomga yozadi, eski URL faylini o‘chirmaydi va mavjud hashli faylni almashtirmaydi. Bundle tekshiruvi snapshotdagi mahalliy rasm havolalarini ham tekshiradi. | Aynan snapshot→compression→copy interleaving regressiyasi o‘tdi |
+| A08 | Standalone backup/restore readonly integrity bilan birga foreign_key_check’ni ham talab qiladi. Orphan bazalar rad etiladi. | Tuzatildi |
+| A09 | Qayta o‘lchovda 4,43 GiB bo‘sh joy bor edi; backupdan keyin 4,07 GiB. Ish fayllari yoki tiklash nusxalari o‘chirilmadi, updaterning 2 GiB himoyasi pasaytirilmadi. | Hozirgi disk sharti bajarilgan; doimiy monitoring kerak |
+| A10 | Login/create/reset/change sxemalarida 72 UTF-8 bayt chegarasi aniq tekshiriladi. Hash/verify ham jim truncation qilmaydi. Mavjud qisqa bcrypt hashlar saqlanadi. | ASCII, kirill va emoji chegaralari sinovdan o‘tdi |
+| A12 | Kassir initial/refresh/event yo‘llarida calls GET yubormaydi; Chaqiruvlar tugmalari ko‘rsatilmaydi. | 375/768/1440 px Edge: 0 calls GET, 0 HTTP/brauzer xatosi |
+| A11 | Ofitsiantning arxivda barcha restoran cheklarinimi yoki faqat o‘z cheklarinimi ko‘rishi haqida savol yuborilgan. Mavjud siyosat javobsiz o‘zgartirilmadi. | Foydalanuvchi qarori kutilmoqda |
+| A04 | Commitdan keyingi xabar jo‘natish yozuvchi qulfini ushlab turmaydi; buyurtma ro‘yxatida bog‘lanishlar bitta join so‘roviga yig‘ildi. Atomic commit/idempotency/tenant himoyalari saqlangan. | Qisman yaxshilandi; ≤2 s mezoni hali bajarilmagan |
+
+Yangi regressiyalar avval 16 failed / 4 passed natija bilan kamchiliklarni
+takrorladi. Tuzatishlardan keyin to‘liq yangi runtime tekshiruvi: **487 passed,
+0 failed**, bitta kutubxona deprecation ogohlantirishi. Frontend: **81 passed**.
+Tayyor production build va kassirning haqiqiy login/refresh yo‘li tekshirildi;
+arxivdan oshxona cheki USB tugmasi raw-print o‘rniga receipt IDga murojaat qildi.
+Barcha yozuvchi UI/TCP sinovlari yangi sintetik bazada, printer transporti soxta.
+
+Eski bazada 72 baytdan uzun parol yaratilgan bo‘lsa, uning asl oxiri bcrypt
+hashdan tiklanmaydi: admin aniq limitga mos yangi parol o‘rnatishi kerak.
+Rasm siqish endi eski URL fayllarini saqlaydi; bu sahifa vaznini kamaytiradi,
+lekin asl rasmlarni diskdan avtomatik o‘chirish orqali joy tejashni va’da qilmaydi.
+
+### Tezlik o‘lchovi, bir xil 30 ofitsiant ×3, millisekund
+
+| Variant | Create p95 | Add p95 | Send p95 | POS p95 | Checkout p95 |
+|---|---:|---:|---:|---:|---:|
+| Boshlang‘ich | 1742–2206 | 1246–1986 | 1362–2014 | 1590–2134 | 2095–3732 |
+| Commitdan keyin qulfni bo‘shatish | 1119–1842 | 1133–1300 | 1274–2030 | 1561–2106 | 1745–2561 |
+| Shu + kamroq SQL qatnovi | 1110–1941 | 1111–1421 | 1258–1730 | 1423–1731 | 2099–2736 |
+
+Har bir variantda 90 to‘langan hisob, 360 porsiya, 5 445 000 so‘m, 360 ta
+soxta transportda tugallangan job va 360 arxiv mos keldi; HTTP/timeout/klient
+fon xatosi 0, integrity=ok, FK xatosi 0. PDF parallelizmini cheklash uchinchi
+gipotezasi barqaror tezlashish bermadi va chiqariladigan koddan olib tashlandi.
+Yuqoridagi oraliqlar o‘lchovdagi o‘zgaruvchanlikni yashirmaydi; barcha amallar
+uchun 2 soniyalik maqsad bajarilgan deb talqin qilinmasin.
+
+Dalillar: `scratch/audit-fixes-full-pytest.xml`, `scratch/audit-fixes-build.log`,
+`scratch/audit_fixes_test_browser/browser_results.json`,
+`scratch/audit_fixes_test_baseline30/results.json`,
+`scratch/audit_fixes_test_variant30/results.json`,
+`scratch/audit_fixes_test_joined30/results.json`,
+`scratch/audit_fixes_test_pdfbounded30/results.json`.
+QA serverida brauzer konteksti yopilishida bir Windows Proactor WinError 10054
+callback qaydi ham kuzatildi; brauzer sahifa xatosi 0 bo‘lishi server jurnalidagi
+shu qaydni yo‘q deb hisoblash uchun ishlatilmadi. Sababi tuzatilgan deb da’vo yo‘q.
+
+Keyingi qabul shartlari: A04ni profil asosida yakunlash, A11 siyosat javobi,
+Windows transport qaydini alohida takrorlash, real printer va yangi Windows
+kompyuterida boot/tiklash, uzoq smena/Wi-Fi sinovi. Bu cheklovlar ochiq qoladi.
+
 Bu hujjat **yakuniy ishga tushirish ruxsati emas**. Tekshirilgan kod `codex/audit-improvements-20261101` tarmog‘ida; ishlab turgan serverning eski muhiti va `frontend/dist` almashtirilmadi. Haqiqiy savdo bazasiga sinov buyurtmasi yozilmadi. USB telefon sinovlari alohida baza va soxta printer transportida bajarildi.
 
 | Bosqich | Bajarilgan ish | Hali tasdiqlanmagan qism |

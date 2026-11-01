@@ -1488,7 +1488,9 @@ def print_to_windows_printer(
             try:
                 win32print.StartPagePrinter(hPrinter)
                 delivery_started = True
-                win32print.WritePrinter(hPrinter, payload)
+                written = win32print.WritePrinter(hPrinter, payload)
+                if written != len(payload):
+                    raise OSError(f'Incomplete spooler write: accepted {written!r} of {len(payload)} bytes')
                 win32print.EndPagePrinter(hPrinter)
             finally:
                 win32print.EndDocPrinter(hPrinter)
@@ -1612,7 +1614,9 @@ def _send_raw_bytes(payload: bytes, target: str) -> Dict[str, Any]:
             job = win32print.StartDocPrinter(h, 1, ("RestAron_CodepageTest", None, "RAW"))
             try:
                 win32print.StartPagePrinter(h)
-                win32print.WritePrinter(h, payload)
+                written = win32print.WritePrinter(h, payload)
+                if written != len(payload):
+                    raise OSError(f'Incomplete spooler write: accepted {written!r} of {len(payload)} bytes')
                 win32print.EndPagePrinter(h)
             finally:
                 win32print.EndDocPrinter(h)

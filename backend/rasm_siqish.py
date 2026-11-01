@@ -16,6 +16,8 @@ yoqmasa qaytarib olish mumkin.
 import argparse
 import os
 import shutil
+import hashlib
+from pathlib import Path
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -203,21 +205,23 @@ def main() -> int:
         base = os.path.splitext(os.path.basename(path))[0]
         if not base.endswith(FILE_SUFFIX):
             base += FILE_SUFFIX
-        new_path = os.path.join(os.path.dirname(path), f"{base}.{new_ext}")
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        new_path = os.path.join(os.path.dirname(path), f"{base}-{digest}.{new_ext}")
 
         try:
-            with open(new_path, "wb") as f:
-                f.write(data)
+            if not os.path.exists(new_path):
+                with open(new_path, "xb") as f:
+                    f.write(data)
+            elif Path(new_path).read_bytes() != data:
+                raise ValueError('Existing immutable image does not match its content')
         except Exception as e:
             print(f"    saqlanmadi: {e}")
             continue
 
         if new_path != path:
             renames.append((url_of(root, path), url_of(root, new_path)))
-            try:
-                os.remove(path)
-            except Exception:
-                pass
+            # A DB snapshot taken before update_db_urls still refers to path.
+            # Retain immutable originals so concurrent recovery bundles remain valid.
 
     print("-" * 64)
     print(f"Siqildi     : {changed} ta")

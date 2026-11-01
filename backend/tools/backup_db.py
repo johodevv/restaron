@@ -55,14 +55,13 @@ def format_size(size_bytes: int) -> str:
 def check_sqlite_integrity(db_path: str) -> bool:
     """PRAGMA integrity_check bajarish va 'ok' ekanligini tasdiqlash"""
     try:
-        conn = sqlite3.connect(db_path)
-        cursor = conn.cursor()
-        cursor.execute("PRAGMA integrity_check;")
-        rows = cursor.fetchall()
-        conn.close()
-        if rows and len(rows) == 1 and str(rows[0][0]).strip().lower() == "ok":
+        from contextlib import closing
+        with closing(sqlite3.connect(Path(db_path).resolve(strict=True).as_uri()+'?mode=ro', uri=True)) as conn:
+            rows = conn.execute('PRAGMA integrity_check').fetchall()
+            foreign_keys = conn.execute('PRAGMA foreign_key_check').fetchall()
+        if rows == [('ok',)] and not foreign_keys:
             return True
-        logger.error(f"Integrity check xatolik qaytardi: {rows}")
+        logger.error('Database integrity or foreign-key verification failed')
         return False
     except Exception as e:
         logger.error(f"Integrity check vaqtida istisno yuz berdi: {e}")

@@ -34,6 +34,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   const [thermalModalOpen, setThermalModalOpen] = useState(false);
   const [thermalRawText, setThermalRawText] = useState('');
   const [thermalPrintDocument, setThermalPrintDocument] = useState(null);
+  const [thermalReceiptId, setThermalReceiptId] = useState(null);
   const [thermalTitle, setThermalTitle] = useState('Arxiv Cheki');
   const [reprintingId, setReprintingId] = useState(null);
 
@@ -80,6 +81,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       const res = await api.get(`/receipts/${r.id}`);
       if (!res.raw_text) throw new Error('Bu chekda saqlangan matn yo‘q.');
       setThermalRawText(res.raw_text);
+      setThermalReceiptId(res.id);
       setThermalPrintDocument(res.print_document || null);
       setThermalTitle(`Chek #${r.receipt_number} (Arxivdan)`);
       setThermalModalOpen(true);
@@ -326,6 +328,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
         title={thermalTitle}
         rawText={thermalRawText}
         printDocument={thermalPrintDocument}
+        receiptId={thermalReceiptId}
         restaurantId={restaurantId}
         paperWidth={80}
       />

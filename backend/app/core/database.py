@@ -93,16 +93,24 @@ async def get_db(request: Request = None) -> AsyncSession:
         or request.url.path.rstrip('/').endswith('/tables/zones')
     ) and not request.url.path.rstrip('/').endswith('/auth/login')
     gate = None
+    gate_owned = False
     if is_sqlite and writes:
         loop = asyncio.get_running_loop()
         gate = _sqlite_write_gates.setdefault(loop, asyncio.Lock())
         waiting = perf_counter()
         await gate.acquire()
+        gate_owned = True
         add_timing('gate_ms', perf_counter() - waiting)
     transaction_start = perf_counter()
     try:
         async with AsyncSessionLocal() as session:
             session.info['write_request'] = writes
+            def release_gate():
+                nonlocal gate_owned
+                if gate_owned:
+                    gate_owned = False
+                    gate.release()
+            session.info['_release_writer_gate'] = release_gate
             try:
                 if is_sqlite and writes:
                     await session.execute(text('BEGIN IMMEDIATE'))
@@ -114,11 +122,22 @@ async def get_db(request: Request = None) -> AsyncSession:
                 raise
             finally:
                 session.info.pop('sqlite_writer_transaction', None)
+                session.info.pop('_release_writer_gate', None)
                 await session.close()
     finally:
         add_timing('session_ms', perf_counter() - transaction_start)
-        if gate is not None:
+        if gate_owned:
+            gate_owned = False
             gate.release()
+
+
+def release_committed_writer(db):
+    """Finalized handlers can notify clients without blocking the next writer."""
+    if serialized_sqlite_writer(db):
+        raise RuntimeError('Cannot release an uncommitted SQLite writer')
+    release = db.info.pop('_release_writer_gate', None)
+    if release:
+        release()
 
 
 def serialized_sqlite_writer(db):

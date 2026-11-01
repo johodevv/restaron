@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Set
 from app.core.money import money, money_sum, percent, decimal
 
-from app.core.database import get_db
+from app.core.database import get_db, release_committed_writer
 from app.core.transactions import lock_rows
 from app.core.rate_limit import RateLimiter, get_client_ip
 from app.core.security import get_current_user, get_optional_current_user, require_role
@@ -1145,6 +1145,7 @@ async def waiter_create_order(
     order_resp = build_order_response(full_order, table.number if table else None, waiter_name)
     await idempotency.save_response(current_user.id, order_resp, status_code=201)
     await db.commit()
+    release_committed_writer(db)
     if payload.send_to_kitchen_immediately:
         wake_printer_worker()
     order_dict = order_resp.model_dump() if hasattr(order_resp, "model_dump") else order_resp.dict()
@@ -1277,6 +1278,7 @@ async def waiter_add_items(
     resp = build_order_response(full_order)
     await idempotency.save_response(current_user.id, resp)
     await db.commit()
+    release_committed_writer(db)
     wake_printer_worker()
     resp_dict = resp.model_dump() if hasattr(resp, "model_dump") else resp.dict()
     rest_id = resp_dict.get("restaurant_id", 1)
@@ -2233,6 +2235,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     # Order, print jobs and replay response commit atomically.
     if finalize:
         await db.commit()
+        release_committed_writer(db)
         wake_printer_worker()
 
 
@@ -2660,6 +2663,7 @@ async def checkout_order(
     await idempotency.save_response(current_user.id, res)
     # Order, payment, receipt, jobs and replay response commit atomically.
     await db.commit()
+    release_committed_writer(db)
     wake_printer_worker()
 
     # Faqat kassa cheklari (checkout / final bill) uchun PDF arxiv saqlash (commit'dan keyin, non-blocking)
@@ -3161,12 +3165,12 @@ async def list_orders(
     query = (
         select(Order)
         .options(
-            selectinload(Order.table),
-            selectinload(Order.waiter),
+            joinedload(Order.table),
+            joinedload(Order.waiter),
         )
     )
     if include_items:
-        query = query.options(selectinload(Order.items).selectinload(OrderItem.menu_item))
+        query = query.options(joinedload(Order.items).joinedload(OrderItem.menu_item))
 
     if effective_restaurant_id is not None:
         query = query.where(Order.restaurant_id == effective_restaurant_id)
@@ -3195,7 +3199,7 @@ async def list_orders(
 
     query = query.order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
-    orders = result.scalars().all()
+    orders = result.unique().scalars().all()
 
     item_counts = {}
     if not include_items and orders:

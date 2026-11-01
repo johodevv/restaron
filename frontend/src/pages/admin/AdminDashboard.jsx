@@ -181,7 +181,7 @@ export const AdminDashboard = () => {
         api.get(`/menu/full/${restaurantId}`).catch(() => []),
         api.get(`/tables/?restaurant_id=${restaurantId}`).catch(error => { setTablesError(error.message); return null; }),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}&is_active=true`)).catch(() => []),
-        api.get(`/orders/calls?restaurant_id=${restaurantId}`).catch(() => []),
+        (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/reviews/?restaurant_id=${restaurantId}`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve(null) : api.get('/stats/lan-info')).catch(() => null),
         api.get(`/tables/zones?restaurant_id=${restaurantId}`).catch(() => []),
@@ -222,7 +222,7 @@ export const AdminDashboard = () => {
           api.get(`/tables/?restaurant_id=${restaurantId}`).catch(() => null),
           api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300`).catch(() => null),
           (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
-          api.get(`/orders/calls?restaurant_id=${restaurantId}`).catch(() => null),
+          (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => null),
         ]);
         if (refresh.disposed) return;
         if (tablesData) setTables(tablesData);
@@ -249,6 +249,7 @@ export const AdminDashboard = () => {
       if (event.type === 'kitchen_item_cancelled' && user?.role !== 'cashier') {
         setKitchenCancellation(event);
       } else if (event.type === 'call_waiter' || event.type === 'call_completed') {
+        if (user?.role === 'cashier') return;
         if (visibleTabRef.current === 'overview') refreshOrdersAndTables();
       } else if (event.type === 'stop_list_updated') {
         setCategories(groups => groups.map(group => ({ ...group, items: (group.items || []).map(item =>

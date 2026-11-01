@@ -1289,7 +1289,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         {/* Right Info: Chaqiruvlar badgi, Waiter Name, Sound toggle */}
         <div className="flex items-center gap-1 sm:gap-2">
           {/* Chaqiruvlar Tab Button */}
-          <button
+          {user?.role !== 'cashier' && <button
             onClick={() => setActiveTab('calls')}
             aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`}
             className={`relative min-w-[44px] min-h-[44px] flex items-center justify-center gap-1 px-2 lg:px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${activeTab === 'calls'
@@ -1304,7 +1304,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 {calls.length}
               </span>
             )}
-          </button>
+          </button>}
 
           {/* Tayyor taomlar Tab Button */}
           <button
@@ -1475,7 +1475,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
           headingActions={!isPrivileged && <div className="flex gap-2">
             <button type="button" aria-label={`${label('Tayyor')} (${readyOrders.length})`} onClick={() => setActiveTab('ready')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-200"><CheckCircle2 size={20} />{readyOrders.length > 0 && <span className="absolute -top-1 -right-1 bg-emerald-500 text-slate-950 rounded-full px-1.5 text-xs font-bold">{readyOrders.length}</span>}</button>
-            <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>
+            {user?.role !== 'cashier' && <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>}
           </div>} tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={openTable} />
       ) : (
         /* ── POS EKRANI (stol zakazi) ──────────────────────────────── */

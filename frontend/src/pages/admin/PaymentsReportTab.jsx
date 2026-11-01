@@ -46,6 +46,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
   const [thermalModalOpen, setThermalModalOpen] = useState(false);
   const [thermalRawText, setThermalRawText] = useState('');
   const [thermalPrintDocument, setThermalPrintDocument] = useState(null);
+  const [thermalReceiptId, setThermalReceiptId] = useState(null);
   const [thermalModalTitle, setThermalModalTitle] = useState('Hisobot Cheki');
   const [actionLoading, setActionLoading] = useState(null);
 
@@ -104,6 +105,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
         report_type: reportType === 'X' ? 'x_report' : 'z_report',
       });
       setThermalRawText(res.raw_text);
+      setThermalReceiptId(null);
       setThermalPrintDocument(res.print_document || null);
       const shiftNum = res.shift_number || 1;
       setThermalModalTitle(
@@ -133,6 +135,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
       if (found) {
         const reprintRes = await api.post(`/receipts/${found.id}/reprint`);
         setThermalRawText(reprintRes.raw_text);
+        setThermalReceiptId(found.id);
         setThermalPrintDocument(reprintRes.print_document || null);
         setThermalModalTitle(`Chek #${orderNum} (Arxivdan)`);
         setThermalModalOpen(true);
@@ -491,6 +494,7 @@ export const PaymentsReportTab = ({ restaurantId }) => {
         title={thermalModalTitle}
         rawText={thermalRawText}
         printDocument={thermalPrintDocument}
+        receiptId={thermalReceiptId}
         restaurantId={restaurantId}
         paperWidth={80}
       />

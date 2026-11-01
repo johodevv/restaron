@@ -187,8 +187,8 @@ async def list_receipts(
     end_date: Optional[datetime] = None,
     from_day: Optional[date] = None,
     to_day: Optional[date] = None,
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
@@ -835,7 +835,7 @@ async def get_receipt_pdf(
 async def print_raw_usb(
     payload: DirectPrintRequest,
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
+    current_user: User = Depends(require_role("admin", "developer")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     cached = await idempotency.get_cached_response(current_user.id)
