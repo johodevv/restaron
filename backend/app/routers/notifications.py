@@ -71,7 +71,8 @@ async def list_notifications(
     restaurant_id: int,
     background_tasks: BackgroundTasks,
     unread_only: bool = False,
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(get_current_user),
 ):
@@ -83,7 +84,7 @@ async def list_notifications(
     if unread_only:
         query = query.where(Notification.is_read == False)
 
-    query = query.order_by(Notification.created_at.desc()).limit(limit)
+    query = query.order_by(Notification.created_at.desc(), Notification.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
     notifications = result.scalars().all()
 

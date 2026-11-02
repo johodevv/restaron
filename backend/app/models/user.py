@@ -9,7 +9,8 @@ from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
     Enum as SAEnum, ForeignKey, func, JSON
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, validates
+from app.core.usernames import canonical_username
 from app.core.database import Base
 
 
@@ -29,6 +30,7 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, nullable=False, index=True)
+    username_key = Column(String(150), unique=True, nullable=False, index=True)
     full_name = Column(String(100), nullable=False)
     phone = Column(String(20), nullable=True)
     hashed_password = Column(String(255), nullable=False)
@@ -53,3 +55,8 @@ class User(Base):
 
     def __repr__(self):
         return f"<User {self.username} ({self.role})>"
+
+    @validates('username')
+    def set_username_key(self, name, value):
+        self.username_key = canonical_username(value)
+        return value

@@ -157,6 +157,8 @@ def write_session():
 def _sync_schema_migrations(sync_conn):
     """SQLite jadvallariga yangi ustunlarni avtomatik qo'shish"""
     from sqlalchemy import text
+    from app.core.usernames import migrate_username_keys
+    migrate_username_keys(sync_conn)
     migrations = {
         "idempotency_keys": [("request_hash", "VARCHAR(64)")],
         "restaurant_settings": [

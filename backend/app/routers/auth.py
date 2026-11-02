@@ -16,6 +16,7 @@ from app.core.security import (
 from app.core.config import settings
 from app.models.user import User, UserRole
 from app.schemas.user import LoginRequest, TokenResponse, UserResponse
+from app.core.usernames import canonical_username
 
 router = APIRouter(prefix="/auth", tags=["🔐 Auth"])
 
@@ -24,7 +25,7 @@ async def login_rate_limit_key(request: Request) -> str:
     ip = get_client_ip(request)
     try:
         body = await request.json()
-        username = (body.get("username") or "").strip().lower() if isinstance(body, dict) else ""
+        username = canonical_username(body.get("username")) if isinstance(body, dict) and isinstance(body.get('username'), str) else ""
     except Exception:
         username = ""
     return f"login:{ip}:{username}"
@@ -53,9 +54,9 @@ def login_ip_budget_key(request: Request) -> str:
 )
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db, scope="function")):
     """Username va parol bilan login (brute-force himoyasi bilan)"""
-    username_clean = payload.username.strip().lower()
+    username_clean = canonical_username(payload.username)
     result = await db.execute(
-        select(User).where(func.lower(User.username) == username_clean)
+        select(User).where(User.username_key == username_clean)
     )
     user = result.scalar_one_or_none()
 

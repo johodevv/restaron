@@ -17,6 +17,8 @@ from app.core.audit import log_audit_event
 from app.core.transactions import lock_rows
 from app.models.user import User, UserRole
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserPasswordReset
+from app.core.usernames import canonical_username
+from sqlalchemy.exc import IntegrityError
 
 router = APIRouter(prefix="/users", tags=["👤 Foydalanuvchilar"])
 
@@ -128,7 +130,7 @@ async def create_user(
             )
 
     # Username mavjudligini tekshirish
-    result = await db.execute(select(User).where(User.username == payload.username))
+    result = await db.execute(select(User).where(User.username_key == canonical_username(payload.username)))
     if result.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -150,7 +152,14 @@ async def create_user(
         restaurant_id=restaurant_id,
     )
     db.add(new_user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        # A parallel creator can win after the preflight SELECT (PostgreSQL).
+        if await db.scalar(select(User.id).where(User.username_key == canonical_username(payload.username))):
+            raise HTTPException(409, 'Bu username allaqachon mavjud')
+        raise
     await db.commit()
     await db.refresh(new_user)
     return UserResponse.model_validate(new_user)

@@ -23,6 +23,8 @@ export const DebtsTab = ({ restaurantId }) => {
   const [debts, setDebts] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(''); // '' | 'unpaid' | 'partially_paid' | 'paid'
 
@@ -52,6 +54,8 @@ export const DebtsTab = ({ restaurantId }) => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ restaurant_id: restaurantId });
+      params.set('limit', '51');
+      params.set('offset', String(page * 50));
       if (statusFilter) params.append('status_filter', statusFilter);
       if (search.trim()) params.append('search', search.trim());
 
@@ -60,7 +64,8 @@ export const DebtsTab = ({ restaurantId }) => {
         api.get(`/debts/stats?restaurant_id=${restaurantId}`),
       ]);
 
-      setDebts(debtsData || []);
+      setDebts((debtsData || []).slice(0, 50));
+      setHasMore((debtsData || []).length > 50);
       setStats(statsData || null);
     } catch (err) {
       console.error('Error fetching debts:', err);
@@ -71,11 +76,11 @@ export const DebtsTab = ({ restaurantId }) => {
 
   useEffect(() => {
     fetchDebts();
-  }, [restaurantId, statusFilter]);
+  }, [restaurantId, statusFilter, page]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchDebts();
+    if (page) setPage(0); else fetchDebts();
   };
 
   // Create Debt
@@ -278,7 +283,7 @@ export const DebtsTab = ({ restaurantId }) => {
           ].map((item) => (
             <button
               key={item.key}
-              onClick={() => setStatusFilter(item.key)}
+              onClick={() => { setPage(0); setStatusFilter(item.key); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                 statusFilter === item.key
                   ? 'bg-amber-500 text-black shadow-md'
@@ -452,6 +457,14 @@ export const DebtsTab = ({ restaurantId }) => {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 text-xs">
+        <button disabled={loading || page === 0} onClick={() => setPage(p => p - 1)}
+          className="px-3 py-2 rounded-xl bg-white/10 disabled:opacity-40">Oldingi</button>
+        <span>{page + 1}-sahifa · {debts.length} ta yozuv</span>
+        <button disabled={loading || !hasMore} onClick={() => setPage(p => p + 1)}
+          className="px-3 py-2 rounded-xl bg-white/10 disabled:opacity-40">Keyingi</button>
       </div>
 
       {/* ─── MODAL: CREATE DEBT ─────────────────────────────────────────── */}

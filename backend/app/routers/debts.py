@@ -38,8 +38,8 @@ async def list_debts(
     restaurant_id: int,
     status_filter: Optional[str] = Query(None, description="unpaid, partially_paid, paid"),
     search: Optional[str] = Query(None, description="Mijoz ismi yoki telefon raqami"),
-    limit: int = Query(50, le=200),
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
@@ -58,7 +58,7 @@ async def list_debts(
             )
         )
 
-    query = query.order_by(Debt.created_at.desc()).offset(offset).limit(limit)
+    query = query.order_by(Debt.created_at.desc(), Debt.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
     debts = result.scalars().all()
     return debts
