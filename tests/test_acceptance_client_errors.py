@@ -29,7 +29,8 @@ def test_clean_shutdown_preserves_workflow_verdict(tool, tmp_path, monkeypatch, 
     assert result['client_event_loop_errors'] == []
 
 
-def test_callback_failure_after_workflow_is_visible_and_fails_acceptance(tool, tmp_path, monkeypatch, caplog):
+@pytest.mark.parametrize('client_loop', ['native', 'selector'])
+def test_callback_failure_after_workflow_is_visible_and_fails_acceptance(tool, tmp_path, monkeypatch, caplog, client_loop):
     async def fake_load(args, process):
         def failed_close():
             raise ConnectionResetError('synthetic transport shutdown failure')
@@ -38,7 +39,7 @@ def test_callback_failure_after_workflow_is_visible_and_fails_acceptance(tool, t
 
     monkeypatch.setattr(tool, 'load', fake_load)
     with pytest.raises(RuntimeError, match='event-loop errors'):
-        tool.run_client(SimpleNamespace(state=tmp_path), None)
+        tool.run_client(SimpleNamespace(state=tmp_path, client_loop=client_loop), None)
     result = json.loads((tmp_path/'results.json').read_text())
     assert result['verified'] is False
     assert result['totals'] == {'paid': 1}

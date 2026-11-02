@@ -36,8 +36,12 @@ def options():
     parser.add_argument('--protocol-trace', action='store_true')
     parser.add_argument('--keepalive-expiry', type=float, default=2)
     parser.add_argument('--client-pools', choices=['per-user', 'shared'], default='per-user')
+    parser.add_argument('--client-loop', choices=['auto', 'native', 'selector'], default='auto',
+        help='Windows socket-only load client uses selector; native retains runtime diagnosis')
     parser.add_argument('--screen-mode', choices=['separate', 'snapshot'], default='separate')
     parser.add_argument('--maintenance-interval', type=int, default=3600)
+    parser.add_argument('--post-login-idle', type=float, default=0,
+        help='Controlled idle seconds before workload (0..135); never changes timeouts')
     args = parser.parse_args()
     args.state = Path(args.state).resolve()
     if not args.state.is_relative_to(ROOT / 'scratch') or 'test' not in args.state.name:
@@ -47,6 +51,8 @@ def options():
         parser.error('Counts must be 1..100 and repeats 1..30')
     if not 5 <= args.maintenance_interval <= 3600:
         parser.error('Test maintenance interval must be 5..3600 seconds')
+    if not 0 <= args.post_login_idle <= 135:
+        parser.error('Post-login idle must be 0..135 seconds')
     return args
 
 
@@ -206,8 +212,10 @@ async def load(args, process):
               'profiled': args.profile, 'trace_enabled': args.trace,
               'keepalive_expiry': args.keepalive_expiry,
               'client_pools': args.client_pools,
+              'client_loop': type(asyncio.get_running_loop()).__name__,
               'screen_mode': args.screen_mode,
               'maintenance_interval_seconds': args.maintenance_interval,
+              'post_login_idle_seconds': args.post_login_idle,
               'sniffio_available': __import__('importlib.util', fromlist=['find_spec']).find_spec('sniffio') is not None,
               'rounds': [], 'errors': [], 'measurement_errors': []}
     files = list((ROOT/'backend/app').rglob('*.py')) + [ROOT/'backend/requirements.txt']
@@ -240,9 +248,14 @@ async def load(args, process):
                 raise RuntimeError(f'Isolated login failed for {username}: {response.status_code}')
             tokens[identity] = response.json()['access_token']
             return row
+        args.client_phase = 'login'
         result['login'] = summary(await asyncio.gather(*(login(identity) for identity in [*range(1, max(args.counts)+1), 1001])))
         result['authentication'] = 'Actual /auth/login sessions, including JTI revocation checks; tokens never written to results'
         result['login_connection_policy'] = 'Close the login-only admin connection; workload pools retain their configured keep-alive behavior'
+        if args.post_login_idle:
+            args.client_phase = 'idle_after_login'
+            print(json.dumps({'phase': args.client_phase, 'seconds':args.post_login_idle}), flush=True)
+            await asyncio.sleep(args.post_login_idle)
         async def request(method, path, uid=1001, body=None, key=None, pool_key=None):
             start = perf_counter()
             trace_events = []
@@ -296,6 +309,7 @@ async def load(args, process):
         for count in args.counts:
             for repeat in range(args.repeats):
                 serial += 1
+                args.client_phase = f'round_{count}_{repeat+1}'
                 print(json.dumps({'phase': 'round', 'waiters': count, 'repeat': repeat+1}), flush=True)
                 sockets = []
                 consumers = []
@@ -380,6 +394,7 @@ async def load(args, process):
                     if consumers:
                         await asyncio.gather(*consumers, return_exceptions=True)
         # Let the real queue drain through the simulated physical transport.
+        args.client_phase = 'queue_drain'
         drain_started = perf_counter()
         while perf_counter()-drain_started < 180:
             with sqlite3.connect(args.state/'acceptance_test.db') as db:
@@ -426,15 +441,26 @@ def run_client(args, process):
             error = context.get('exception')
             loop_errors.append({'message': context.get('message'),
                 'exception_type': type(error).__name__ if error else None,
-                'detail': str(error) if error else None})
+                'detail': str(error) if error else None,
+                'phase': getattr(args, 'client_phase', 'client_shutdown'),
+                'monotonic_seconds': perf_counter()})
             # Keep the original traceback visible; never suppress transport errors.
             loop.default_exception_handler(context)
 
         loop.set_exception_handler(record_error)
         await load(args, process)
+        args.client_phase = 'client_shutdown'
 
     try:
-        asyncio.run(execute())
+        selected = getattr(args, 'client_loop', 'auto')
+        # Only the socket-only measurement client changes runtime. The app server
+        # keeps its normal loop (including Windows subprocess support). Counts
+        # are bounded to 100: <=400 concurrent HTTP +100 WS <512 selector sockets.
+        # This avoids Python 3.12 Proactor shutdown callback failures without
+        # installing private hooks or swallowing a callback/HTTP exception.
+        factory = asyncio.SelectorEventLoop if (selected == 'selector' or
+            selected == 'auto' and sys.platform == 'win32') else None
+        asyncio.run(execute(), loop_factory=factory)
         completed = True
     finally:
         (args.state/'client_loop_errors.json').write_text(
