@@ -3,7 +3,7 @@ Bildirishnomalar API
 """
 from fastapi import APIRouter, Depends, Query, BackgroundTasks, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, update, delete, or_
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 
@@ -18,6 +18,26 @@ router = APIRouter(prefix="/notifications", tags=["🔔 Bildirishnomalar"])
 def check_restaurant(restaurant_id, user):
     if user.role != UserRole.DEVELOPER and restaurant_id != user.restaurant_id:
         raise HTTPException(404, "Restoran topilmadi")
+
+
+def visible_notifications(user):
+    """The same recipient predicate governs listing and both read mutations."""
+    roles = {
+        UserRole.WAITER: [NotificationTarget.WAITER, NotificationTarget.ALL_STAFF],
+        UserRole.CHEF: [NotificationTarget.CHEF, NotificationTarget.ALL_STAFF],
+        UserRole.CASHIER: [NotificationTarget.ALL_STAFF],
+        UserRole.ADMIN: [NotificationTarget.ADMIN, NotificationTarget.ALL_STAFF,
+                         NotificationTarget.WAITER, NotificationTarget.CHEF],
+        UserRole.DEVELOPER: list(NotificationTarget),
+    }
+    predicates = [or_(Notification.user_id.is_(None), Notification.user_id == user.id),
+        Notification.target.in_(roles.get(user.role, []))]
+    if user.role != UserRole.DEVELOPER:
+        predicates.append(Notification.restaurant_id == user.restaurant_id)
+    if user.role == UserRole.WAITER:
+        predicates.append(or_(Notification.data['waiter_id'].as_integer().is_(None),
+                              Notification.data['waiter_id'].as_integer() == user.id))
+    return predicates
 
 # -------------------------------------------------------------------
 # 🧹 YORDAMCHI: Eski bildirishnomalarni o'chirish (Problem 10)
@@ -57,24 +77,8 @@ async def list_notifications(
 ):
     check_restaurant(restaurant_id, current_user)
     query = select(Notification).where(
-        Notification.restaurant_id == restaurant_id
+        Notification.restaurant_id == restaurant_id, *visible_notifications(current_user)
     )
-
-    # Rol bo'yicha filtr
-    if current_user.role == UserRole.WAITER:
-        query = query.where(
-            Notification.target.in_([
-                NotificationTarget.WAITER,
-                NotificationTarget.ALL_STAFF,
-            ])
-        )
-    elif current_user.role == UserRole.CHEF:
-        query = query.where(
-            Notification.target.in_([
-                NotificationTarget.CHEF,
-                NotificationTarget.ALL_STAFF,
-            ])
-        )
 
     if unread_only:
         query = query.where(Notification.is_read == False)
@@ -108,11 +112,13 @@ async def mark_read(
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(get_current_user),
 ):
-    await db.execute(
+    result = await db.execute(
         update(Notification)
-        .where(Notification.id == notification_id)
+        .where(Notification.id == notification_id, *visible_notifications(current_user))
         .values(is_read=True, read_at=datetime.now(timezone.utc))
     )
+    if not result.rowcount:
+        raise HTTPException(404, 'Bildirishnoma topilmadi')
     return {"success": True}
 
 
@@ -128,6 +134,7 @@ async def mark_all_read(
         .where(
             Notification.restaurant_id == restaurant_id,
             Notification.is_read == False,
+            *visible_notifications(current_user),
         )
         .values(is_read=True, read_at=datetime.now(timezone.utc))
     )

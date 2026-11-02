@@ -143,5 +143,8 @@ async def logout(
         entity_type="user",
         entity_id=current_user.id,
     )
+    await db.commit()
+    from app.websockets.manager import manager
+    await manager.disconnect_user(current_user.id)
     return {"success": True, "message": "Muvaffaqiyatli chiqildi, sessiya bekor qilindi"}
 

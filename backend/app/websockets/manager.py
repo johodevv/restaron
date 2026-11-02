@@ -172,21 +172,68 @@ class ConnectionManager:
             message = dict(message)
             message.setdefault('table_id', message['order'].get('table_id'))
             message.setdefault('order_id', message['order'].get('id'))
+        audience = await self._order_audience(message)
         encoded = jsonable_encoder(message)
         serialized = json.dumps(encoded, ensure_ascii=False, separators=(',', ':'))
+        # Hall/KDS refresh signals contain no customer, item, payment or receipt payload.
+        minimal = {key: encoded[key] for key in ('type', 'order_id', 'table_id',
+            'table_number', 'status', 'new_status', 'old_status', 'version') if key in encoded}
+        minimal_serialized = json.dumps(minimal, ensure_ascii=False, separators=(',', ':'))
         fallback = []
         for ws in target_sockets:
+            meta = self._connection_meta.get(ws, {})
+            private = audience is not None
+            full = not private or (meta.get('restaurant_id') == audience[0] and (
+                meta.get('role') in ('admin', 'cashier', 'developer') or (
+                    meta.get('role') == 'waiter' and audience[2]
+                    and audience[1] in (None, meta.get('user_id')))))
+            payload, wire = (encoded, serialized) if full else (minimal, minimal_serialized)
             queue = self._outgoing.get(ws)
             if queue is None:
-                fallback.append(self._send_with_timeout(ws, encoded, timeout=2.0, encoded=True))
+                fallback.append(self._send_with_timeout(ws, payload, timeout=2.0, encoded=True))
                 continue
             owner = self._socket_loops.get(ws)
             if owner and owner is not asyncio.get_running_loop():
-                owner.call_soon_threadsafe(self._enqueue, ws, serialized)
+                owner.call_soon_threadsafe(self._enqueue, ws, wire)
             else:
-                self._enqueue(ws, serialized)
+                self._enqueue(ws, wire)
         if fallback:
             await asyncio.gather(*fallback, return_exceptions=True)
+
+    async def _order_audience(self, message):
+        """One ownership lookup per partial event, never one query per recipient.
+
+        Full snapshots come from the committed handler response. Missing/deleted
+        orders fail closed. This policy applies to WS and the HTTP adapter alike.
+        Chefs refresh their authorized KDS rather than receiving financial data.
+        """
+        kind = message.get('type', '')
+        if not (kind.startswith('order_') or kind in ('new_order', 'kitchen_ticket')):
+            return None
+        snapshot = message.get('order')
+        if isinstance(snapshot, dict) and 'restaurant_id' in snapshot and 'waiter_id' in snapshot:
+            return snapshot['restaurant_id'], snapshot['waiter_id'], True
+        identity = message.get('order_id')
+        if identity is None:
+            return None
+        from sqlalchemy import select
+        from app.core.database import async_session_factory
+        from app.models.order import Order
+        async with async_session_factory() as db:
+            row = (await db.execute(select(Order.restaurant_id, Order.waiter_id)
+                .where(Order.id == identity))).one_or_none()
+        return (row[0], row[1], True) if row else (None, None, False)
+
+    async def disconnect_user(self, user_id):
+        """Drop queued private events immediately after a role/logout revocation commits."""
+        sockets = [ws for ws, meta in list(self._connection_meta.items())
+                   if meta.get('user_id') == user_id]
+        for ws in sockets:
+            await self.disconnect(ws)
+            try:
+                await asyncio.wait_for(ws.close(code=4401), 1)
+            except Exception:
+                pass
 
     async def send_to_user(self, restaurant_id: int, user_id: int, message: dict):
         """Muayyan foydalanuvchiga (ofitsiant, oshpaz, admin) yuborish"""

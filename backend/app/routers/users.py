@@ -69,6 +69,8 @@ async def notify_session_revoked(user):
         await manager.send_to_user(user.restaurant_id or 1, user.id, {"type":"session_revoked", "user_id":user.id})
     except Exception:
         logging.getLogger(__name__).warning("Staff session notification could not be delivered", exc_info=True)
+    finally:
+        await manager.disconnect_user(user.id)
 
 
 def check_user_access(current_user: User, target_user: User) -> None:
