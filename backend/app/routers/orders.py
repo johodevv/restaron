@@ -287,6 +287,20 @@ async def load_order_full(db: AsyncSession, order_id: int) -> Optional[Order]:
     500 qaytaradi. Shuning uchun refresh o'rniga bog'lanishlarni joinedload bilan
     qaytadan yuklaymiz.
     """
+    if serialized_sqlite_writer(db):
+        from sqlalchemy import inspect
+        loaded = db.sync_session.identity_map.get((Order, (order_id,), None))
+        if loaded is not None:
+            state = inspect(loaded)
+            if (not state.expired_attributes
+                    and not (set(Order.__mapper__.column_attrs.keys()) | {'items', 'table', 'waiter'}) & state.unloaded):
+                if all(not inspect(item).expired_attributes
+                       and not (set(OrderItem.__mapper__.column_attrs.keys()) | {'menu_item'}) & inspect(item).unloaded
+                       for item in loaded.items):
+                    # The original BEGIN IMMEDIATE excludes external writes.
+                    # Reuse only a complete graph from this transaction; normal
+                    # reads and sessions after commit still query fresh state.
+                    return loaded
     res = await db.execute(
         select(Order)
         .options(
@@ -2744,6 +2758,7 @@ async def checkout_order(
     status_lbl = f"Stol #{order.table.number}" if order.table else f"Buyurtma {order.order_number}"
     await manager.broadcast_to_restaurant(order.restaurant_id, {
         "type": "order_paid",
+        "order": res['order'].model_dump(mode='json'),
         "order_id": order.id,
         "order_number": order.order_number,
         "table_id": order.table_id,
@@ -3415,16 +3430,7 @@ async def get_order(
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Buyurtma holatini ko'rish (mijoz va xodimlar uchun)"""
-    result = await db.execute(
-        select(Order)
-        .options(
-            selectinload(Order.items).selectinload(OrderItem.menu_item),
-            selectinload(Order.table),
-            selectinload(Order.waiter),
-        )
-        .where(Order.id == order_id)
-    )
-    order = result.scalar_one_or_none()
+    order = await load_order_full(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
 

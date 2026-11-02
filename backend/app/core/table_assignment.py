@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 from app.models import Table, Order, User
 from app.models.order import OrderStatus
 from app.models.user import UserRole
@@ -142,7 +143,7 @@ async def enforce_waiter_access(request, db, user):
             order_id = _resource_id.validate_python(order_id)
         except ValidationError:
             return
-        order = await db.scalar(select(Order).where(Order.id == order_id))
+        order = await db.scalar(select(Order).options(joinedload(Order.table)).where(Order.id == order_id))
         table_id = order.table_id if order else None
         if order and not table_id and order.waiter_id not in (None, user.id):
             raise HTTPException(409, 'Buyurtma boshqa ofitsiantga biriktirilgan')
@@ -155,7 +156,7 @@ async def enforce_waiter_access(request, db, user):
         table_id = _resource_id.validate_python(table_id)
     except ValidationError:
         return
-    table = await db.scalar(select(Table).where(Table.id == table_id))
+    table = await db.get(Table, table_id)
     if table is None:
         return  # Existing handlers return the tenant-safe 404.
     if (order is not None and table.assigned_order_id == order.id

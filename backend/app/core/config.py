@@ -3,6 +3,7 @@ import re
 import secrets
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+from pydantic import Field
 
 # backend/ papkasining absolyut yo'li (bu fayl: backend/app/core/config.py)
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -22,6 +23,8 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT: int = 30
     DB_POOL_RECYCLE: int = 1800
+    SQLITE_POOL_SIZE: int = Field(default=10, ge=1, le=30)
+    SQLITE_MAX_OVERFLOW: int = Field(default=10, ge=0, le=30)
 
     # JWT
     SECRET_KEY: str = ""

@@ -28,8 +28,8 @@ if is_sqlite:
         # Reuse a bounded set of connections/worker threads instead of creating
         # and tearing down one for every request and printer status update.
         "poolclass": TimedConnectionPool,
-        "pool_size": 10,
-        "max_overflow": 10,
+        "pool_size": settings.SQLITE_POOL_SIZE,
+        "max_overflow": settings.SQLITE_MAX_OVERFLOW,
         "pool_timeout": 30,
         "connect_args": {
             "timeout": 30.0,

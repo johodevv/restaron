@@ -39,6 +39,8 @@ def options():
     parser.add_argument('--client-pools', choices=['per-user', 'shared'], default='per-user')
     parser.add_argument('--client-loop', choices=['auto', 'native', 'selector'], default='auto',
         help='Windows socket-only load client uses selector; native retains runtime diagnosis')
+    parser.add_argument('--sqlite-pool-size', type=int, choices=range(1,31), default=10)
+    parser.add_argument('--sqlite-max-overflow', type=int, choices=range(31), default=10)
     parser.add_argument('--screen-mode', choices=['separate', 'snapshot'], default='separate')
     parser.add_argument('--maintenance-interval', type=int, default=3600)
     parser.add_argument('--post-login-idle', type=float, default=0,
@@ -95,16 +97,23 @@ async def seed():
     await engine.dispose()
 
 
+def isolate_maintenance(state):
+    """Never copy private host settings/tunnel credentials into a synthetic backup."""
+    import app.core.maintenance as maintenance
+    test_backend = state/'test_config/backend'
+    test_backend.mkdir(parents=True, exist_ok=True)
+    (test_backend/'.env').write_text('AUTO_SEED=false\n# SYNTHETIC ACCEPTANCE SETTINGS\n', encoding='utf-8')
+    maintenance.BACKEND_DIR = str(test_backend)
+    return maintenance
+
+
 def serve(args):
     marker = json.loads((args.state / 'load_marker.json').read_text(encoding='utf-8'))
     assert marker['kind'] == 'isolated_tcp_load'
     environment(args.state, marker['secret'])
-    import app.core.maintenance as maintenance
-    # Recovery exercises must never copy this computer's real private settings.
-    test_backend = args.state/'test_config/backend'
-    test_backend.mkdir(parents=True,exist_ok=True)
-    (test_backend/'.env').write_text('AUTO_SEED=false\n# SYNTHETIC ACCEPTANCE SETTINGS\n',encoding='utf-8')
-    maintenance.BACKEND_DIR = str(test_backend)
+    os.environ['SQLITE_POOL_SIZE'] = str(args.sqlite_pool_size)
+    os.environ['SQLITE_MAX_OVERFLOW'] = str(args.sqlite_max_overflow)
+    maintenance = isolate_maintenance(args.state)
     normal_maintenance = maintenance.maintenance_loop
     async def test_maintenance():
         await normal_maintenance(interval=args.maintenance_interval)
@@ -138,6 +147,12 @@ def serve(args):
         from app.core import print_telemetry
         return {'events':list(print_telemetry.events),
                 'discarded':max(0,print_telemetry.total_events-len(print_telemetry.events))}
+    @app.get('/acceptance/background-metrics')
+    async def background_metrics(x_test_secret: str = Header('')):
+        if not secrets.compare_digest(x_test_secret, marker['secret']):
+            raise HTTPException(403)
+        from app.routers.orders import _bg_tasks
+        return {'pending':sum(not task.done() for task in _bg_tasks)}
     protocol_events = deque(maxlen=10000)
     class TracedProtocol(AutoHTTPProtocol):
         def record(self, event):
@@ -221,6 +236,8 @@ async def load(args, process):
               'keepalive_expiry': args.keepalive_expiry,
               'client_pools': args.client_pools,
               'client_loop': type(asyncio.get_running_loop()).__name__,
+              'sqlite_pool_size': args.sqlite_pool_size,
+              'sqlite_max_overflow': args.sqlite_max_overflow,
               'screen_mode': args.screen_mode,
               'maintenance_interval_seconds': args.maintenance_interval,
               'post_login_idle_seconds': args.post_login_idle,
@@ -409,14 +426,23 @@ async def load(args, process):
         # Let the real queue drain through the simulated physical transport.
         args.client_phase = 'queue_drain'
         drain_started = perf_counter()
-        while perf_counter()-drain_started < 180:
-            with sqlite3.connect(args.state/'acceptance_test.db') as db:
-                waiting = db.execute("SELECT COUNT(*) FROM print_jobs WHERE status != 'done'").fetchone()[0]
-            if waiting == 0:
-                break
-            await asyncio.sleep(.1)
+        background_pending = None
+        async with httpx.AsyncClient(base_url=base,trust_env=False,timeout=10) as background_probe:
+            while perf_counter()-drain_started < 180:
+                with sqlite3.connect(args.state/'acceptance_test.db') as db:
+                    waiting = db.execute("SELECT COUNT(*) FROM print_jobs WHERE status != 'done'").fetchone()[0]
+                if waiting == 0:
+                    background=await background_probe.get('/acceptance/background-metrics',
+                        headers={'X-Test-Secret':marker['secret']})
+                    background.raise_for_status()
+                    background_pending=background.json()['pending']
+                    if background_pending == 0:
+                        break
+                await asyncio.sleep(.1)
         result['queue_drain_seconds'] = round(perf_counter()-drain_started, 3)
         result['queue_remaining_after_drain'] = waiting
+        result['background_tasks_pending'] = background_pending
+        result['pdf_files'] = len(list((args.state/'receipts/PDFs').rglob('*.pdf')))
         with sqlite3.connect(args.state/'acceptance_test.db') as db:
             result['integrity'] = db.execute('PRAGMA integrity_check').fetchall()
             result['foreign_key_errors'] = db.execute('PRAGMA foreign_key_check').fetchall()
@@ -428,7 +454,8 @@ async def load(args, process):
         result['expected_orders'] = expected
         result['verified'] = (result['integrity'] == [('ok',)] and not result['foreign_key_errors']
             and result['totals'] == {'orders': expected, 'paid': expected, 'revenue': expected*60500, 'cash': expected*60500}
-            and result['portions'] == expected*4 and result['print_jobs'] == {'done': expected*4} and result['archives'] == expected*4)
+            and result['portions'] == expected*4 and result['print_jobs'] == {'done': expected*4} and result['archives'] == expected*4
+            and result['pdf_files'] == expected and background_pending == 0)
         async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=30) as status_client:
             health = await status_client.get('/health')
             health.raise_for_status()
@@ -504,7 +531,9 @@ def main():
     log = (args.state/'server.log').open('w', encoding='utf-8')
     command = [sys.executable, '-B', str(Path(__file__).resolve()), '--serve',
                '--state', str(args.state), '--port', str(args.port),
-               '--maintenance-interval', str(args.maintenance_interval)]
+               '--maintenance-interval', str(args.maintenance_interval),
+               '--sqlite-pool-size', str(args.sqlite_pool_size),
+               '--sqlite-max-overflow', str(args.sqlite_max_overflow)]
     if args.profile:
         command.append('--profile')
     if args.protocol_trace:

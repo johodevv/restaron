@@ -13,13 +13,14 @@ import sqlite3
 import subprocess
 import sys
 import time
-from acceptance_load import ROOT, environment, seed
+from acceptance_load import ROOT, environment, seed, isolate_maintenance
 
 
 def serve(state, port):
     marker = json.loads((state/'crash-marker.json').read_text())
     assert marker['kind'] == 'isolated_checkout_crash'
     environment(state, marker['secret'])
+    isolate_maintenance(state)
     if not (state/'acceptance_test.db').exists():
         asyncio.run(seed())
     from app.main import app
