@@ -1,5 +1,9 @@
 # Printer claim va PDF arxivi — 2026-11-02
 
+Tuzatishlar GitHubga `fb33e3e` bilan yuborildi va manba serverda ishga
+tushirildi. Lokal/domen readonly qabul tekshiruvi, jonli ulanish hamda savdo
+va QR nazorat summalari mos. Joylash dalili: `LOCAL_RELEASE_2026-11-02.md`.
+
 ## Tekshirilgan o‘zgarishlar
 
 | Qism | Oldingi reproduksiya | Tuzatish |

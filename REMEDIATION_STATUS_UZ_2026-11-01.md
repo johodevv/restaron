@@ -17,6 +17,9 @@ tezlashganini anglatmaydi. Fizik printer, zal tarmog‘i, smena/24 soat va
 boshqa kompyuter tekshiruvi hali qoladi. Ushbu bosqichning manba serverga
 qo‘llanishi `LOCAL_RELEASE_2026-11-02.md` va mahalliy release daliliga yoziladi.
 Batafsil: `PRINTER_PDF_RELIABILITY_2026-11-02.md`.
+Kod `fb33e3e` GitHubga yuborildi va manba serverga qo‘llandi: lokal/domen
+ready=true, readonly POS va HTTP/native WebSocket o‘tdi. Savdo va stol/QR
+nazorat summalari saqlangan. Quyidagi `3e3268b` qaydi oldingi release tarixidir.
 
 ## Manba serverga qo‘llash — 2026-11-02
 
