@@ -84,3 +84,29 @@ async def test_unicode_casefold_is_consistent():
     from app.core.usernames import canonical_username
     assert canonical_username(' Straße ') == canonical_username('STRASSE')
     assert canonical_username('Cafe\u0301') == canonical_username('Café')
+
+
+async def test_unicode_expansion_is_validated_before_database_write(env):
+    rid, req, _ = env
+    # NFKC expands this single Arabic presentation character to 18 codepoints.
+    # The input fits username(50), but its key exceeds portable VARCHAR(150).
+    body=dict(username='\ufdfa'*10,full_name='Test account',password='SafeTest123!',
+              role='waiter',restaurant_id=rid)
+    result=await req('POST','/users/',body)
+    assert result.status_code==422
+
+
+async def test_username_migration_rejects_oversized_keys_before_ddl(tmp_path):
+    from app.core.usernames import migrate_username_keys
+    engine=create_engine('sqlite:///'+str(tmp_path/'long_key.db'))
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT)'))
+            conn.execute(text('INSERT INTO users VALUES(1,:name)'),{'name':'\ufdfa'*10})
+        with pytest.raises(RuntimeError,match='too long'):
+            with engine.begin() as conn:
+                migrate_username_keys(conn)
+        with engine.connect() as conn:
+            assert len(conn.execute(text('PRAGMA table_info(users)')).all())==2
+    finally:
+        engine.dispose()

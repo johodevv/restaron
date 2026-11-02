@@ -1,6 +1,8 @@
 """One portable Unicode login identity for creation, lookup and migration."""
 import unicodedata
 
+MAX_USERNAME_KEY_LENGTH = 150
+
 
 def canonical_username(value):
     return unicodedata.normalize('NFKC', value or '').strip().casefold()
@@ -21,6 +23,8 @@ def migrate_username_keys(connection):
         key = canonical_username(username)
         if not key:
             raise RuntimeError(f'Empty canonical username; user ID={identity}')
+        if len(key) > MAX_USERNAME_KEY_LENGTH:
+            raise RuntimeError(f'Canonical username key too long; resolve user ID={identity} before migration')
         groups.setdefault(key, []).append(identity)
     collisions = [ids for ids in groups.values() if len(ids) > 1]
     if collisions:

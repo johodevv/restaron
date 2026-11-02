@@ -17,10 +17,13 @@ Password = Annotated[str, AfterValidator(validate_password_bytes)]
 
 
 def validate_username(value: str) -> str:
-    from app.core.usernames import canonical_username
+    from app.core.usernames import canonical_username, MAX_USERNAME_KEY_LENGTH
     value = value.strip()
-    if len(value) < 3 or not canonical_username(value):
+    key = canonical_username(value)
+    if len(value) < 3 or not key:
         raise ValueError('Username kamida 3 ta belgidan iborat bo‘lishi kerak')
+    if len(key) > MAX_USERNAME_KEY_LENGTH:
+        raise ValueError('Username yozilishi juda uzun. Qisqaroq nom tanlang')
     return value
 
 

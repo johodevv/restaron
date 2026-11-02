@@ -164,7 +164,7 @@ class ConnectionManager:
             return True
         return await self._send_with_timeout(websocket, message, timeout=2.0)
 
-    async def _broadcast_to_sockets(self, target_sockets: List[WebSocket], message: dict):
+    async def _broadcast_to_sockets(self, target_sockets: List[WebSocket], message: dict, *, table_payload=False):
         """Enqueue one serialized event in each socket's bounded FIFO."""
         if not target_sockets:
             return
@@ -172,7 +172,7 @@ class ConnectionManager:
             message = dict(message)
             message.setdefault('table_id', message['order'].get('table_id'))
             message.setdefault('order_id', message['order'].get('id'))
-        audience = await self._order_audience(message)
+        audience = None if table_payload else await self._order_audience(message)
         encoded = jsonable_encoder(message)
         serialized = json.dumps(encoded, ensure_ascii=False, separators=(',', ':'))
         # Hall/KDS refresh signals contain no customer, item, payment or receipt payload.
@@ -326,10 +326,13 @@ class ConnectionManager:
             connections = list(self._restaurant_connections.get(restaurant_id, set()))
             for ws in connections:
                 meta = self._connection_meta.get(ws, {})
-                if meta.get("table_id") == table_id:
+                if meta.get("table_id") == table_id and meta.get('role') == 'guest':
                     target_sockets.append(ws)
 
-        await self._broadcast_to_sockets(target_sockets, safe_message)
+        # QR-authenticated guests receive this explicitly sanitized customer
+        # message. A staff token with an arbitrary table_id cannot join it or
+        # bypass staff ownership rules. Guest text/title is not a staff payload.
+        await self._broadcast_to_sockets(target_sockets, safe_message, table_payload=True)
 
     async def broadcast_to_restaurant(self, restaurant_id: int, message: dict):
         """Restorandagi barcha xodimlarga tarqatish (guest larga HECH QACHON yuborilmaydi)"""

@@ -105,3 +105,21 @@ async def test_logout_discards_already_queued_private_events(env):
         assert socket.events.qsize() == 1  # only the initial welcome
     finally:
         await manager.disconnect(socket)
+
+
+async def test_staff_table_id_cannot_bypass_ownership_but_guest_keeps_safe_message():
+    mgr=ConnectionManager()
+    guest,staff=HttpEventSocket(),HttpEventSocket()
+    await mgr.connect(guest,7,table_id=13,role='guest')
+    await mgr.connect(staff,7,table_id=13,user_id=99,role='waiter')
+    await guest.events.get();await staff.events.get()
+    try:
+        await mgr.broadcast_to_table(7,13,{'type':'order_delivered','order_id':12,
+            'message':'Yetkazildi','customer_phone':'PRIVATE','nested':{'safe':'ok','pin':'SECRET'}})
+        await mgr.drain()
+        event=json.loads(guest.events.get_nowait())
+        assert event['message']=='Yetkazildi' and event['nested']=={'safe':'ok'}
+        assert 'PRIVATE' not in str(event) and 'SECRET' not in str(event)
+        assert staff.events.empty()
+    finally:
+        await mgr.stop_heartbeat()
