@@ -1,5 +1,9 @@
 # To‘lov va printer navbati — 2026-11-02
 
+Kod `258dd89` bilan GitHubga yuborildi va manba serverga qo‘llandi.
+Lokal/domen readiness, readonly POS, HTTP/native WebSocket va savdo/QR
+nazorat summalari o‘tdi. Tafsilot: `LOCAL_RELEASE_2026-11-02.md`.
+
 ## Tekshirilgan dasturiy o‘zgarishlar
 
 | Qism | Oldingi holat | Natija |

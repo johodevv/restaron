@@ -1,5 +1,37 @@
 # Manba serverni tiklash va tekshirish — 2026-11-02
 
+## Joriy ishchi kod: 258dd89 — to‘lov va worker
+
+547 Python testi, sintetik yuklama va Edge tekshiruvlaridan o‘tgan kod
+GitHubga yuborildi va manba serverda ishga tushirildi. To‘xtatish oldidan
+printer uzatishlari xavfsizligi tekshirildi; SQLite va to‘liq recovery bundle
+olindi. Rollback ZIP `fb33e3e` oldingi ishchi kodiga tegishli. Frontend
+fingerprint mosligi sabab almashtirilmadi.
+
+| Qabul tekshiruvi | Natija |
+|---|---|
+| Lokal /health va domen /health | ready=true, versiya 258dd89 |
+| Readonly POS | Ikkala manzilda HTTP 200, restoran chegarasi mos |
+| HTTP event welcome | Lokal 219 ms, domen 331 ms; bir martalik o‘lchov |
+| Domen native WebSocket | Welcome va ping/pong o‘tdi |
+| Ma’lumot va QR | orders, order_items, debts, deposit_movements, receipt_archives, users, tables nazorat summalari bir xil |
+| SQLite | integrity=ok; recovery bundle FK tekshiruvidan o‘tdi |
+| Ishchi bazaga test savdosi | 0 |
+
+Zaxira: `backups/local_release/20261102T091036392050Z/verified_snapshot`.
+Dalil: `scratch/20261102-local-release.json`; oldingi metadata zaxira
+katalogida saqlangan. Alohida 24 soatlik **readonly health** kuzatuvi UTC
+2026-11-02 09:12:02 da boshlandi; dastlabki lokal/domen 200, ready=true,
+versiya mos. Natija: `scratch/20261102-source-24h-health.json`.
+Bu kuzatuv hali tugamagan va aralash smena/haqiqiy printer/Wi-Fi/reboot
+sinovini almashtirmaydi. Kompyuter/supervisor qattiq o‘chsa kuzatuv avtomatik
+davom etdi deb belgilanmaydi; fayldagi phase/elapsed tekshirilishi kerak.
+
+A04 ≤2 s talabi hali bajarilmagan. Printer hali ulanmagan. Sessiya
+Administrator emas va SYSTEM startup vazifasi o‘rnatilmagan. Tayyor
+o‘rnatuvchining definition/mock sinovlari o‘tdi; fizik reboot bajarilmagan.
+Quyidagi bo‘limlar oldingi release tarixidir.
+
 ## Printer/PDF bosqichidan keyingi manba yangilanishi
 
 Ishchi kod **fb33e3e** ga yangilandi. Oldingi server scoped stop bilan

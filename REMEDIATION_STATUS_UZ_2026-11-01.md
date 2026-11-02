@@ -18,6 +18,10 @@ va 3 connection pool tajribalari barqaror yutuq bermadi; kod/runtime’dan
 chiqarildi. Ishchi ma’lumotlarga sintetik savdo yozilmadi. Ushbu bosqich
 joylashuvi va 24 soat readonly kuzatuvi aralash smena/haqiqiy reboot o‘rnini
 bosmaydi. Batafsil: `CHECKOUT_QUEUE_REVIEW_2026-11-02.md`.
+Joriy kod **258dd89** GitHubga yuborildi va manba serverda tekshirildi:
+lokal/domen ready=true, POS va jonli ulanishlar o‘tdi; savdo va QR saqlandi.
+24 soat readonly health kuzatuvi boshlandi, hali yakunlanmagan. Holat:
+`scratch/20261102-source-24h-health.json`. Bu aralash smena sinovi emas.
 Quyidagi bo‘limlar oldingi bosqichlar tarixidir; ularning eski test soni va
 versiya qaydlari joriy natijadan alohida o‘qiladi.
 
