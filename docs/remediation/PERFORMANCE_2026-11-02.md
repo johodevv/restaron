@@ -63,3 +63,34 @@ These are local-host observations. They do not diagnose the older production
 computer or justify migrating its database. Stage 6 remains open until the speed
 requirements pass under controlled resources, and physical-paper performance is
 still unverified.
+
+## Rerun after the user's Chrome-closure reply
+
+Source: `ce45a036a31113ae55feca1a967534cb4f940102`; no application changes between
+the following runs. The user offered to close Chrome. Nine background chrome.exe
+processes were still observed before both runs, so window closure was not treated
+as proof of an idle host. No user processes were closed by the agent.
+
+| Pool size/overflow | Create p95 ms (1/2/3) | POS p95 ms (1/2/3) | Checkout p95 ms (1/2/3) | Queue p95 ms |
+|---|---|---|---|---|
+| 10/10 (shipped defaults) | 2818 / 2724 / 2726 | 2659 / 2854 / 1674 | 4033 / 3494 / 2707 | 28038 |
+| 30/0 (comparison only) | 3172 / 1764 / 1706 | 1515 / 1538 / 1541 | 2334 / 2064 / 2419 | 18906 |
+
+Both runs passed accounting/transport checks: 90 paid orders, 360 completed mock
+print jobs, 360 receipt archives, 90 PDFs, cash/revenue 5,445,000 on synthetic data,
+zero HTTP/timeout/callback errors, no lost FK/integrity checks. Neither run passed
+the every-phase/every-repeat 2-second API gate or provisional 10-second queue gate.
+
+Host CPU baseline means were 50.6% and 48.9%; during-run means were 78.7% and
+49.4%, with a 100% peak in both. These percentages cover all six logical CPUs.
+A separate process sample also showed ChatGPT and screen-capture services using
+CPU; it does not establish that any single process caused the latency. Resource
+conditions differ, so the table is not a clean causal comparison of pool sizes.
+The 30/0 variant is not selected and shipped defaults remain 10/10.
+
+Private raw runs: `stage6_user_closed_chrome_test` and
+`stage6_after_chrome_pool30_test`, plus their host-resource JSON and console logs
+under `scratch/remediation_20261102/`. A repeat on an otherwise idle test host is
+still required before choosing further tuning or a database migration. The older
+domain host has not been modified. These mock printer timings do not prove paper
+delivery performance.
