@@ -1,7 +1,7 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, update
 from app.core.database import AsyncSessionLocal, engine
 from app.core.printer_queue import _execute_print_job
 from app.models import PrintJob
@@ -42,7 +42,48 @@ async def test_claim_returns_its_saved_snapshot_without_reselecting_it(env):
             await _execute_print_job(job_id)
     finally:
         event.remove(engine.sync_engine, 'before_cursor_execute', record)
-    assert len(statements) <= 5, len(statements)
+    assert len(statements) <= 4, len(statements)
+
+
+async def test_worker_scheduling_does_not_reload_ticket_documents(env):
+    from datetime import datetime, timezone
+    from app.core.printer_queue import eligible_print_jobs
+    rid, _, create = env
+    order = await create()
+    identity = await make_job(order['id'], rid)
+    reads = []
+    def capture(conn, cursor, statement, parameters, context, many):
+        if statement.lstrip().upper().startswith('SELECT'):
+            reads.append(statement)
+    event.listen(engine.sync_engine, 'before_cursor_execute', capture)
+    try:
+        async with AsyncSessionLocal() as db:
+            jobs = await eligible_print_jobs(db, datetime.now(timezone.utc))
+            assert identity in [job.id for job in jobs]
+    finally:
+        event.remove(engine.sync_engine, 'before_cursor_execute', capture)
+    assert len(reads) == 1
+    assert 'raw_text' not in reads[0] and 'options' not in reads[0]
+
+
+@pytest.mark.parametrize('success', [True, False])
+async def test_late_transport_result_does_not_overwrite_changed_job(env, success):
+    rid, _, create = env
+    order = await create()
+    identity = await make_job(order['id'], rid)
+    async def transport(**kwargs):
+        # Emulate a separate recovery decision while the transport is in flight.
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(PrintJob).where(PrintJob.id == identity).values(
+                status='uncertain', alerted=True, last_error='Recovery requires operator review'))
+            await db.commit()
+        return {'success': success, 'error': 'Synthetic transport result'}
+    with patch('app.core.printer_service.async_print_to_windows_printer', new=transport):
+        await _execute_print_job(identity)
+    async with AsyncSessionLocal() as db:
+        job = await db.get(PrintJob, identity)
+        assert job.status == 'uncertain' and job.alerted and job.printed_at is None
+        assert job.last_error == 'Recovery requires operator review'
 
 
 async def test_claim_is_durable_before_transport_and_keeps_exact_ticket(env):

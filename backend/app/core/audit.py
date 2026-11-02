@@ -25,10 +25,13 @@ async def log_audit_event(
     details: Optional[Dict[str, Any]] = None,
     request: Optional[Request] = None,
     ip_address: Optional[str] = None,
+    flush: bool = True,
 ) -> Optional[AuditLog]:
     """
     Muhim amallarni AuditLog jadvaliga yozish.
     Xatolik yuz bersa asosiy tranzaksiyani to'xtatmaydi, logga yozadi.
+    flush=False: caller must flush before using the entry ID and must handle
+    any database failure as part of its own enclosing transaction.
     """
     try:
         ip = ip_address
@@ -57,7 +60,8 @@ async def log_audit_event(
             ip_address=ip,
         )
         db.add(audit_entry)
-        await db.flush()
+        if flush:
+            await db.flush()
         return audit_entry
     except Exception as e:
         logger.error(f"Audit log yozishda xatolik: {e}")

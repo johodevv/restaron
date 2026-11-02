@@ -2,7 +2,7 @@
 Buyurtma sxemalari (Pydantic)
 """
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List, Literal
+from typing import Optional, List, Literal, Any
 from datetime import datetime
 from app.models.order import OrderStatus, CallStatus, OrderType
 
@@ -214,6 +214,28 @@ class OrderResponse(BaseModel):
     updated_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
+
+
+class OrderCheckoutResponse(BaseModel):
+    """The existing checkout/replay payload, serialized by Pydantic directly."""
+    success: bool
+    payment_status: str
+    print_status: str
+    print_job_id: Optional[int]
+    print_error: Optional[str]
+    order_id: int
+    order_number: str
+    total: float
+    payment_method: str
+    cash_received: float
+    change_amount: float
+    advance_amount: float
+    amount_due: float
+    raw_text: str
+    print_document: Optional[dict[str, Any]]
+    debt_created: bool
+    kitchen: Optional[dict[str, Any]]
+    order: OrderResponse
 
 
 class OrderSummary(BaseModel):

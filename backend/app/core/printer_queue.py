@@ -37,7 +37,10 @@ async def eligible_print_jobs(session, now):
     """FIFO per physical printer, including aliases and unresolved deliveries."""
     heads = select(func.min(PrintJob.id)).where(
         PrintJob.status.in_(OPEN_PRINT_STATES)).group_by(PrintJob.printer_name)
-    jobs = (await session.scalars(select(PrintJob).where(
+    # Scheduling needs metadata only. Ticket text/options can be large and are
+    # loaded exactly once by the atomic claim, not at every worker wake-up.
+    jobs = (await session.execute(select(PrintJob.id, PrintJob.printer_name,
+        PrintJob.status, PrintJob.next_attempt_at).where(
         PrintJob.id.in_(heads)).order_by(PrintJob.id))).all()
     physical_heads = {}
     for job in jobs:
@@ -209,47 +212,50 @@ async def _execute_print_job(job_id: int):
     pending_count = 0
 
     async with write_session() as session:
-        job = await session.get(PrintJob, job_id)
-        if not job:
-            return
-
         if success:
-            job.status = "done"
-            job.printed_at = now
-            job.last_error = None
+            completed = await session.execute(update(PrintJob).where(
+                PrintJob.id == job_id, PrintJob.status == 'printing'
+            ).values(status='done', printed_at=now, last_error=None).returning(PrintJob.id))
+            if completed.scalar_one_or_none() is None:
+                await session.rollback()
+                return
             if already_alerted:
                 should_send_ok = True
                 logger.info(f"PrintJob #{job_id} muvaffaqiyatli chop etildi (alert holati yechildi)")
             else:
                 logger.info(f"PrintJob #{job_id} muvaffaqiyatli chop etildi")
-        elif delivery_unknown:
-            job.status = 'uncertain'
-            job.last_error = 'Printerga uzatish natijasi noaniq. Chek chiqqanini tekshiring: ' + (error_msg or '')
-            job.alerted = True
-            should_send_alert = True
         else:
-            job.attempts += 1
-            job.last_error = error_msg or "Chop etishda noma'lum xatolik"
-            # min(30, 2 * attempts) soniya kutish
-            delay_sec = min(60, 2 ** min(job.attempts, 6))
-            job.next_attempt_at = now + timedelta(seconds=delay_sec)
-            job.status = 'paused' if job.attempts >= MAX_AUTO_ATTEMPTS else 'pending'
-            logger.warning(
-                f"PrintJob #{job_id} xato berdi (attempts={job.attempts}, keyingi urinish: {delay_sec}s): {job.last_error}"
-            )
-
-            # Alert every affected staff role once, including the cashier at POS.
-            if job.attempts >= 5 and not job.alerted:
+            job = await session.scalar(select(PrintJob).where(
+                PrintJob.id == job_id, PrintJob.status == 'printing').with_for_update())
+            if job is None:
+                return
+            if delivery_unknown:
+                job.status = 'uncertain'
+                job.last_error = 'Printerga uzatish natijasi noaniq. Chek chiqqanini tekshiring: ' + (error_msg or '')
                 job.alerted = True
                 should_send_alert = True
-                cnt_res = await session.execute(
-                    select(func.count(PrintJob.id)).where(
-                        PrintJob.restaurant_id == restaurant_id,
-                        PrintJob.printer_name == printer_name,
-                        PrintJob.status.in_(OPEN_PRINT_STATES),
-                    )
+            else:
+                job.attempts += 1
+                job.last_error = error_msg or "Chop etishda noma'lum xatolik"
+                delay_sec = min(60, 2 ** min(job.attempts, 6))
+                job.next_attempt_at = now + timedelta(seconds=delay_sec)
+                job.status = 'paused' if job.attempts >= MAX_AUTO_ATTEMPTS else 'pending'
+                logger.warning(
+                    f"PrintJob #{job_id} xato berdi (attempts={job.attempts}, keyingi urinish: {delay_sec}s): {job.last_error}"
                 )
-                pending_count = cnt_res.scalar() or 1
+
+                # Alert every affected staff role once, including the cashier at POS.
+                if job.attempts >= 5 and not job.alerted:
+                    job.alerted = True
+                    should_send_alert = True
+                    cnt_res = await session.execute(
+                        select(func.count(PrintJob.id)).where(
+                            PrintJob.restaurant_id == restaurant_id,
+                            PrintJob.printer_name == printer_name,
+                            PrintJob.status.in_(OPEN_PRINT_STATES),
+                        )
+                    )
+                    pending_count = cnt_res.scalar() or 1
 
         await session.commit()
 

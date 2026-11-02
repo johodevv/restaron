@@ -1,5 +1,26 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Eng so‘nggi bosqich: to‘lov va worker — 2026-11-02
+
+| O‘zgarish | Tekshirilgan natija |
+|---|---|
+| Printer navbatini tanlash | Katta matn/print_document har uyg‘onishda yuklanmaydi |
+| Printer natijasini saqlash | Normal sikl 5→4 cursor; kech success/failure o‘zgargan job holatini ustidan yozmaydi |
+| To‘lov konteksti va javobi | Sozlama/restoran bitta join; typed javob va replay barcha maydonlari mos |
+| To‘lov yozuvlari | Arxiv/audit/customer job bir flush guruhida; xato/rollback/o‘sha kalit bilan retry o‘tdi |
+| To‘liq Python regressiyasi | **547 passed**, 1 deprecation ogohlantirishi |
+| TCP va Edge | 90 paid, 360 porsiya/job/arxiv, 5 445 000 so‘m mos; barcha hisob/xato tekshiruvlari o‘tdi; Edge 6 holat o‘tdi |
+| Tezlik | Final checkout p95 3364–4255 ms; **A04 hali ochiq** |
+| Tashqi shartlar | Printer ulanmagan (foydalanuvchi tasdig‘i); sessiya Administrator emas; boshqa kompyuterga ko‘chirish kechiktirilgan |
+
+SQL/flush kamayishi barcha amallar tezlashgani degani emas. ReportLab accel
+va 3 connection pool tajribalari barqaror yutuq bermadi; kod/runtime’dan
+chiqarildi. Ishchi ma’lumotlarga sintetik savdo yozilmadi. Ushbu bosqich
+joylashuvi va 24 soat readonly kuzatuvi aralash smena/haqiqiy reboot o‘rnini
+bosmaydi. Batafsil: `CHECKOUT_QUEUE_REVIEW_2026-11-02.md`.
+Quyidagi bo‘limlar oldingi bosqichlar tarixidir; ularning eski test soni va
+versiya qaydlari joriy natijadan alohida o‘qiladi.
+
 ## Printer va PDF yaxlitligi — 2026-11-02
 
 | O‘zgarish / sinov | Natija |

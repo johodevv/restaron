@@ -37,7 +37,7 @@ from app.schemas.order import (
     PrepareItemRequest,
     UpdateItemSizeRequest,
     UpdateItemWeightRequest,
-    OrderNoteUpdate, OrderCheckoutRequest,
+    OrderNoteUpdate, OrderCheckoutRequest, OrderCheckoutResponse,
     StaleOrderResponse
 )
 from app.core.receipt_styles import layout_settings
@@ -2281,7 +2281,8 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
 
 
 # ─── To'lov va Stolni yopish (К оплате — Kassa) ───────────────
-@router.post("/{order_id}/checkout", summary="To'lovni qabul qilish va hisobni yopish (К оплате)")
+@router.post("/{order_id}/checkout", response_model=OrderCheckoutResponse,
+             summary="To'lovni qabul qilish va hisobni yopish (К оплате)")
 async def checkout_order(
     order_id: int,
     payload: OrderCheckoutRequest,
@@ -2334,11 +2335,11 @@ async def checkout_order(
 
     from app.core.config import settings as app_settings
 
-    set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
-    settings = set_res.scalar_one_or_none()
-
-    rest_res = await db.execute(select(Restaurant).where(Restaurant.id == order.restaurant_id))
-    restaurant = rest_res.scalar_one_or_none()
+    context = await db.execute(select(RestaurantSettings, Restaurant)
+        .select_from(Restaurant).outerjoin(RestaurantSettings,
+            RestaurantSettings.restaurant_id == Restaurant.id)
+        .where(Restaurant.id == order.restaurant_id))
+    settings, restaurant = context.one_or_none() or (None, None)
     rest_name = restaurant.name if restaurant else "Dunyo Choyxonasi"
 
     # Xizmat haqi foizi tartibi:
@@ -2603,7 +2604,6 @@ async def checkout_order(
         print_document=getattr(bill_text, 'print_document', None),
     )
     db.add(archive)
-    await db.flush()
 
     # Audit log: kassir to'lovni qabul qildi
     from app.core.audit import log_audit_event
@@ -2626,6 +2626,7 @@ async def checkout_order(
         entity_type="order",
         entity_id=order.id,
         details=audit_details,
+        flush=False,
     )
 
     customer_job = None
@@ -2642,12 +2643,16 @@ async def checkout_order(
                 printer_name=cust_printer,
                 raw_text=bill_text,
                 options=popts,
+                flush=False,
             )
         else:
             print_error = 'To‘lov qabul qilindi, lekin kassa printeri sozlanmagan. Chekni arxivdan chiqaring.'
             print_status = 'error'
             logger.warning("checkout_order: Mijoz kassa cheki navbatga qo'yilmadi — printer sozlanmagan (printer_customer_name)")
 
+    # Persist receipt, audit and customer job in one flush before building the
+    # response. They still share the payment/idempotency transaction and commit.
+    await db.flush()
     full_order = await load_order_full(db, order.id) or order
     res = {
         "success": True,
