@@ -19,6 +19,8 @@ async def test_canonical_username_create_and_login(env):
     parallel=await asyncio.gather(*(req('POST','/users/',{**body,'username':'ParallelLogin'}) for _ in range(5)))
     assert [r.status_code for r in parallel].count(201)==1
     assert [r.status_code for r in parallel].count(409)==4
+    for invalid in ('   ', ' a '):
+        assert (await req('POST','/users/',{**body,'username':invalid})).status_code==422
 
 
 @pytest.mark.parametrize('endpoint',['notifications','debts'])

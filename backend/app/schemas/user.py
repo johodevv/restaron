@@ -16,8 +16,16 @@ def validate_password_bytes(value: str) -> str:
 Password = Annotated[str, AfterValidator(validate_password_bytes)]
 
 
+def validate_username(value: str) -> str:
+    from app.core.usernames import canonical_username
+    value = value.strip()
+    if len(value) < 3 or not canonical_username(value):
+        raise ValueError('Username kamida 3 ta belgidan iborat bo‘lishi kerak')
+    return value
+
+
 class UserBase(BaseModel):
-    username: str = Field(..., min_length=3, max_length=50)
+    username: Annotated[str, AfterValidator(validate_username)] = Field(..., min_length=3, max_length=50)
     full_name: str = Field(..., min_length=2, max_length=100)
     phone: Optional[str] = None
     role: UserRole = UserRole.WAITER
