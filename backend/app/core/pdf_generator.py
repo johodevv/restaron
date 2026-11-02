@@ -8,6 +8,8 @@ import os
 import re
 import asyncio
 import logging
+import tempfile
+from threading import Lock
 from io import BytesIO
 from datetime import datetime
 from typing import Optional, List, Dict, Any
@@ -24,9 +26,17 @@ PDF_ARCHIVE_BASE = settings.PDF_ARCHIVE_DIR or os.path.join(BACKEND_DIR, "receip
 _font_registered = False
 _font_regular = "Helvetica"
 _font_bold = "Helvetica-Bold"
+_font_registration_lock = Lock()
 
 
 def _init_fonts():
+    if _font_registered:
+        return
+    with _font_registration_lock:
+        _register_fonts()
+
+
+def _register_fonts():
     global _font_registered, _font_regular, _font_bold
     if _font_registered:
         return
@@ -390,7 +400,27 @@ def generate_checkout_receipt_pdf_sync(data: Dict[str, Any]) -> str:
     # advance, split tender and notes must never push the footer off the page.
     measuring_height = 2000.0
     bottom = render(BytesIO(), measuring_height)
-    render(pdf_path, max(240.0, measuring_height - bottom + 14.0))
+    complete = BytesIO()
+    render(complete, max(240.0, measuring_height - bottom + 14.0))
+    pending = None
+    try:
+        # A reader or backup sees the old complete PDF or the new complete PDF,
+        # never ReportLab's partially written destination. Stay on one volume.
+        with tempfile.NamedTemporaryFile(mode='wb', dir=day_folder,
+                prefix='.receipt-', suffix='.pending', delete=False) as staged:
+            pending = staged.name
+            staged.write(complete.getvalue())
+            staged.flush()
+            os.fsync(staged.fileno())
+        os.replace(pending, pdf_path)
+    finally:
+        if pending is not None:
+            try:
+                os.unlink(pending)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning('PDF staging cleanup failed: %s', pending, exc_info=True)
     logger.info(f"Kassa PDF cheki muvaffaqiyatli saqlandi: {pdf_path}")
     return pdf_path
 

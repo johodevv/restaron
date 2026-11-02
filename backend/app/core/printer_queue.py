@@ -12,7 +12,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, Any, List, Set
 from dataclasses import dataclass, field
 
-from sqlalchemy import select, update, delete, func
+from sqlalchemy import select, update, delete, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.print_job import PrintJob
@@ -149,28 +149,37 @@ async def _execute_print_job(job_id: int):
     2. Chop etishga urinish
     3. Muvaffaqiyat (done) yoki xato (attempts += 1, backoff, alert)
     """
-    from app.core.database import AsyncSessionLocal
     from app.core.database import write_session
+    from app.models.order import Order
     from app.core.printer_service import async_print_to_windows_printer
     from app.websockets.manager import manager as ws_manager
 
     # 1. Bazadan ishni olish va status='printing' qilish
     async with write_session() as session:
+        order_exists = select(Order.id).where(
+            Order.id == PrintJob.order_id,
+            Order.restaurant_id == PrintJob.restaurant_id).exists()
         claimed = await session.execute(update(PrintJob).where(
-            PrintJob.id == job_id, PrintJob.status == 'pending').values(status='printing').returning(PrintJob))
+            PrintJob.id == job_id, PrintJob.status == 'pending',
+            or_(PrintJob.order_id.is_(None), order_exists)
+        ).values(status='printing').returning(PrintJob))
         job = claimed.scalar_one_or_none()
         if job is None:
-            await session.rollback()
-            return
-        await session.commit()
-        if job.order_id is not None:
-            from app.models.order import Order
-            if await session.scalar(select(Order.id).where(Order.id == job.order_id, Order.restaurant_id == job.restaurant_id)) is None:
-                job.status = 'uncertain'
-                job.alerted = True
-                job.last_error = 'Eski printer vazifasining buyurtmasi topilmadi. Avtomatik chop etish to‘xtatildi.'
+            # Only an invalid pending reference is quarantined. A competing
+            # worker's printing/done/uncertain/paused job must remain untouched.
+            invalid = await session.execute(update(PrintJob).where(
+                PrintJob.id == job_id, PrintJob.status == 'pending',
+                PrintJob.order_id.is_not(None), ~order_exists,
+            ).values(status='uncertain', alerted=True,
+                last_error='Eski printer vazifasining buyurtmasi topilmadi. Avtomatik chop etish to‘xtatildi.'
+            ).returning(PrintJob.id))
+            if invalid.scalar_one_or_none() is not None:
                 await session.commit()
-                return
+            else:
+                await session.rollback()
+            return
+        # The claim and its order/restaurant check are durable before transport.
+        await session.commit()
 
         raw_text = job.raw_text
         printer_name = job.printer_name

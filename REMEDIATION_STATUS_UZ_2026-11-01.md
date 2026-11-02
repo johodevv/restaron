@@ -1,5 +1,23 @@
 # RestAron — tuzatish va qabul sinovlari holati
 
+## Printer va PDF yaxlitligi — 2026-11-02
+
+| O‘zgarish / sinov | Natija |
+|---|---|
+| Printer jobni egallash | Oddiy sikl 6 dan 5 cursor operatsiyaga tushdi; buyurtma/restoran mosligi claim bilan atomik tekshiriladi |
+| Parallel PDF shriftlari | 8 parallel birinchi chaqiruvda 16 o‘rniga 2 font yuklash; xatoda 8 o‘rniga 1 urinish |
+| PDF arxivga yozish | Chala final fayl e’lon qilinmaydi; yozish/almashtirish xatosida oldingi PDF saqlanadi |
+| Recovery bundle | Faqat arxivdagi ichki .receipt-*.pending staging fayllari chiqariladi; uploads saqlanadi |
+| To‘liq Python regressiyasi | **540 passed**, 1 deprecation ogohlantirishi |
+| Sintetik yuklama va Edge | 90 paid, 360 porsiya/job/arxiv, 5 445 000 so‘m mos; integrity=ok, FK/HTTP/klient fon xatosi=0; 6 rol/o‘lcham holati o‘tdi |
+
+Yakuniy 30×3 sinovda checkout p95 2532–2790 ms. Barcha amallar ≤2 s
+bo‘lgani tasdiqlanmadi; A04 ochiq. SQL qatnovi kamaygani barcha amallar
+tezlashganini anglatmaydi. Fizik printer, zal tarmog‘i, smena/24 soat va
+boshqa kompyuter tekshiruvi hali qoladi. Ushbu bosqichning manba serverga
+qo‘llanishi `LOCAL_RELEASE_2026-11-02.md` va mahalliy release daliliga yoziladi.
+Batafsil: `PRINTER_PDF_RELIABILITY_2026-11-02.md`.
+
 ## Manba serverga qo‘llash — 2026-11-02
 
 Oxirgi tekshirilgan kod `3e3268b` va unga mos frontend manba kompyuterida

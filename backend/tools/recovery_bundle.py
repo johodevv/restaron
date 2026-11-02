@@ -102,6 +102,11 @@ def create_bundle(database, output, sources):
                     raise ValueError('Linked recovery sources are not supported')
                 if not entry.is_file():
                     continue
+                # Atomic PDF writes keep private staging files beside the final
+                # archive. They may disappear at publish and are not receipts.
+                if (label == 'receipts_archive' and entry.name.startswith('.receipt-')
+                        and entry.name.endswith('.pending')):
+                    continue
                 relative = entry.relative_to(source)
                 before = sha256(entry)
                 target = output / label / relative
