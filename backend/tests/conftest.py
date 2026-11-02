@@ -9,6 +9,7 @@ import sys
 import tempfile
 import uuid
 import pytest
+from pathlib import Path
 
 # Backend papkasini sys.path ga qo'shamiz (app moduli topilishi uchun)
 _backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -16,7 +17,8 @@ if _backend_dir not in sys.path:
     sys.path.insert(0, _backend_dir)
 
 # Vaqtinchalik sqlite fayl bazasi
-_temp_dir = tempfile.gettempdir()
+_sandbox = Path(tempfile.mkdtemp(prefix='restaron_pytest_'))
+_temp_dir = str(_sandbox)
 _test_db_filename = f"restaron_test_{uuid.uuid4().hex[:10]}.db"
 _test_db_path = os.path.join(_temp_dir, _test_db_filename).replace("\\", "/")
 
@@ -25,12 +27,20 @@ os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_test_db_path}"
 os.environ["SYNC_DATABASE_URL"] = f"sqlite:///{_test_db_path}"
 os.environ["SQLITE_DB_PATH"] = _test_db_path
 os.environ['UPLOAD_DIR'] = os.path.join(_temp_dir, f'restaron_uploads_{uuid.uuid4().hex[:10]}')
+os.environ.update(
+    SECRET_KEY='isolated-pytest-secret-never-used-by-a-live-server-2026',
+    PDF_ARCHIVE_DIR=str(_sandbox / 'receipts' / 'PDFs'),
+    BACKUP_DIR=str(_sandbox / 'backups'), BACKUP_EXTRA_DIR='',
+    AUTO_SEED='false', DEBUG='false',
+)
 
 # Agar config allaqachon yuklangan bo'lsa, settings obyektini ham yangilaymiz
 try:
     from app.core.config import settings
     settings.DATABASE_URL = os.environ["DATABASE_URL"]
     settings.SYNC_DATABASE_URL = os.environ["SYNC_DATABASE_URL"]
+    for _name in ('SQLITE_DB_PATH', 'UPLOAD_DIR', 'PDF_ARCHIVE_DIR', 'BACKUP_DIR', 'BACKUP_EXTRA_DIR', 'SECRET_KEY'):
+        setattr(settings, _name, os.environ[_name])
 except ImportError:
     pass
 
@@ -73,6 +83,12 @@ async def isolate_test_schema(anyio_backend, manage_test_db, monkeypatch, tmp_pa
     """Each test owns an empty schema; fixtures cannot leak roles, settings or orders."""
     from app.core.database import engine, Base
     import app.core.pdf_generator as pdf
+    import app.core.maintenance as maintenance
+    # Maintenance must not copy this machine's .env/tunnel credentials into a test backup.
+    private_backend = tmp_path / 'config' / 'backend'
+    private_backend.mkdir(parents=True)
+    (private_backend / '.env').write_text('AUTO_SEED=false\n# SYNTHETIC TEST CONFIG\n', encoding='utf-8')
+    monkeypatch.setattr(maintenance, 'BACKEND_DIR', str(private_backend))
     monkeypatch.setattr(pdf, 'PDF_ARCHIVE_BASE', str(tmp_path / 'receipt_pdfs'))
     assert os.path.normcase(os.path.abspath(engine.url.database)) == os.path.normcase(os.path.abspath(_test_db_path))
     async with engine.begin() as conn:
@@ -85,3 +101,41 @@ async def isolate_test_schema(anyio_backend, manage_test_db, monkeypatch, tmp_pa
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
     await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def deny_external_test_transports(monkeypatch):
+    """Allow local HTTP fixtures; fail closed before contacting a LAN printer or provider."""
+    import ipaddress
+    import socket
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def check(address):
+        if isinstance(address, tuple):
+            host = str(address[0]).split('%')[0]
+            try:
+                local = ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                local = host.lower() == 'localhost'
+            if not local:
+                raise RuntimeError('External network transport is disabled in unit tests')
+
+    def connect(sock, address):
+        check(address)
+        return real_connect(sock, address)
+
+    def connect_ex(sock, address):
+        check(address)
+        return real_connect_ex(sock, address)
+
+    monkeypatch.setattr(socket.socket, 'connect', connect)
+    monkeypatch.setattr(socket.socket, 'connect_ex', connect_ex)
+    try:
+        import win32print
+    except ImportError:
+        pass
+    else:
+        def deny_printer(*args, **kwargs):
+            raise RuntimeError('Physical printer transport is disabled in unit tests')
+        monkeypatch.setattr(win32print, 'OpenPrinter', deny_printer)
