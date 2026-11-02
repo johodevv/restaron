@@ -18,6 +18,7 @@ import sqlite3
 import ssl
 import subprocess
 import sys
+import shutil
 from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +131,13 @@ def serve(args):
             raise HTTPException(403)
         server.should_exit = True
         return {'stopping': True}
+    @app.get('/acceptance/print-metrics')
+    async def print_metrics(x_test_secret: str = Header('')):
+        if not secrets.compare_digest(x_test_secret, marker['secret']):
+            raise HTTPException(403)
+        from app.core import print_telemetry
+        return {'events':list(print_telemetry.events),
+                'discarded':max(0,print_telemetry.total_events-len(print_telemetry.events))}
     protocol_events = deque(maxlen=10000)
     class TracedProtocol(AutoHTTPProtocol):
         def record(self, event):
@@ -170,7 +178,7 @@ def summary(rows):
     result = {'n': len(rows), 'status': dict(Counter(str(row['status']) for row in rows))}
     if not rows:
         return result
-    for field in ('ms', 'elapsed_ms', 'sql_count', 'sql_ms', 'gate_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms'):
+    for field in ('ms', 'elapsed_ms', 'sql_count', 'sql_ms', 'gate_ms', 'gate_hold_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms'):
         vals = sorted(row[field] for row in rows if field in row)
         if vals:
             index = (len(vals)-1)*.95
@@ -327,18 +335,23 @@ async def load(args, process):
                         consumers.append(asyncio.create_task(consume(socket)))
                     before = server.cpu_times()
                     started = perf_counter()
-                    peak = {'rss_bytes': 0, 'threads': 0}
+                    peak = {'rss_bytes': 0, 'threads': 0,
+                            'host_available_bytes_min':psutil.virtual_memory().available,
+                            'disk_free_bytes_min':shutil.disk_usage(args.state).free}
                     async def monitor():
                         def sample_process():
-                            return server.memory_info().rss, server.num_threads()
+                            return (server.memory_info().rss, server.num_threads(),
+                                    psutil.virtual_memory().available, shutil.disk_usage(args.state).free)
                         while True:
                             try:
-                                rss, threads = await asyncio.to_thread(sample_process)
+                                rss, threads, available, free = await asyncio.to_thread(sample_process)
                             except psutil.Error as error:
                                 result['measurement_errors'].append(type(error).__name__)
                                 return
                             peak['rss_bytes'] = max(peak['rss_bytes'], rss)
                             peak['threads'] = max(peak['threads'], threads)
+                            peak['host_available_bytes_min'] = min(peak['host_available_bytes_min'], available)
+                            peak['disk_free_bytes_min'] = min(peak['disk_free_bytes_min'], free)
                             await asyncio.sleep(.1)
                     monitoring = asyncio.create_task(monitor())
                     phases = {}
@@ -420,6 +433,9 @@ async def load(args, process):
             health = await status_client.get('/health')
             health.raise_for_status()
             result['backup'] = health.json().get('backup')
+            metrics=await status_client.get('/acceptance/print-metrics', headers={'X-Test-Secret':marker['secret']})
+            metrics.raise_for_status()
+            (args.state/'print_lifecycle.json').write_text(json.dumps(metrics.json(),indent=2),encoding='utf-8')
         if args.maintenance_interval < 3600:
             result['verified'] = bool(result['verified'] and result['backup']
                 and result['backup']['last_success_at'] and not result['backup']['last_error'])

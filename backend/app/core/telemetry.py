@@ -14,6 +14,7 @@ class Timing:
     sql_count: int = 0
     sql_ms: float = 0
     gate_ms: float = 0
+    gate_hold_ms: float = 0
     connection_ms: float = 0
     transaction_ms: float = 0
     session_ms: float = 0
@@ -125,7 +126,7 @@ class RequestTimingMiddleware:
                 headers.append((b'x-request-id', request_id.encode()))
                 if self.detailed_headers and row:
                     values = ', '.join(f'{key};dur={row[key]:.3f}' for key in
-                        ('elapsed_ms', 'sql_ms', 'gate_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms', 'tenant_lock_ms'))
+                        ('elapsed_ms', 'sql_ms', 'gate_ms', 'gate_hold_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms', 'tenant_lock_ms'))
                     headers.extend([(b'server-timing', values.encode()),
                                     (b'x-sql-count', str(row['sql_count']).encode())])
                 message = {**message, 'headers': headers}
@@ -148,7 +149,7 @@ def timing_snapshot():
     result = []
     for (method, route, status), rows in sorted(groups.items()):
         entry = {'method': method, 'route': route, 'status': status, 'count': len(rows)}
-        for field in ('elapsed_ms', 'sql_count', 'sql_ms', 'gate_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms', 'tenant_lock_ms'):
+        for field in ('elapsed_ms', 'sql_count', 'sql_ms', 'gate_ms', 'gate_hold_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms', 'tenant_lock_ms'):
             values = sorted(row[field] for row in rows)
             entry[field] = {'mean': round(sum(values) / len(values), 3),
                             'p95': round(values[max(0, int(len(values)*.95+.999)-1)], 3),

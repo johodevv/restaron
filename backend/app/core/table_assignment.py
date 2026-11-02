@@ -87,6 +87,11 @@ async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, relea
         raise HTTPException(409, 'Bu stol hozir buyurtma olish uchun ochiq emas')
     if len(accounts) > 1:
         raise HTTPException(409, 'Stolda bir nechta ochiq hisob bor. Kassir tekshirishi kerak')
+    if serialized_sqlite_writer(db):
+        # Reuse only inside this same BEGIN IMMEDIATE transaction. It excludes
+        # other writers; no data is cached across requests/commit/rollback.
+        db.info.setdefault('_validated_table_accounts', {})[table_id] = (
+            db.sync_session.get_transaction(), [row[0].id for row in accounts])
     previous = owner_id(table, accounts)
     if not admin and previous not in (None, user.id):
         raise HTTPException(409, await waiter_access_message(db, previous))

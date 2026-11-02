@@ -30,6 +30,30 @@ async def test_twenty_competing_claims_deliver_a_job_once(env):
         assert (await db.get(PrintJob, job_id)).status == 'done'
 
 
+async def test_worker_claim_batch_is_durable_before_any_transport(env):
+    from app.core.printer_queue import _claim_print_jobs
+    rid,_,_=env
+    async with AsyncSessionLocal() as db:
+        jobs=[PrintJob(restaurant_id=rid,printer_name=name,raw_text=name,status='pending')
+              for name in ('MOCK-HOT','MOCK-BAR','MOCK-CASH')]
+        db.add_all(jobs); await db.commit()
+        identities=[job.id for job in jobs]
+    claimed=await _claim_print_jobs(identities)
+    assert {job.id for job in claimed}==set(identities)
+    # A competing claimant cannot transport any of the already reserved tickets.
+    assert await _claim_print_jobs(identities)==[]
+    async def transport(**kwargs):
+        async with AsyncSessionLocal() as db:
+            for identity in identities:
+                assert (await db.get(PrintJob,identity)).status in ('printing','done')
+        return {'success':True}
+    with patch('app.core.printer_service.async_print_to_windows_printer',new=transport):
+        await asyncio.gather(*(_execute_print_job(job.id,claimed_job=job) for job in claimed))
+    async with AsyncSessionLocal() as db:
+        for identity in identities:
+            assert (await db.get(PrintJob,identity)).status=='done'
+
+
 async def test_claim_returns_its_saved_snapshot_without_reselecting_it(env):
     rid, _, create = env
     order = await create()

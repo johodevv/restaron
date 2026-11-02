@@ -16,6 +16,7 @@ from sqlalchemy import select, update, delete, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.print_job import PrintJob
+from app.core.print_telemetry import record as record_print_phase
 
 logger = logging.getLogger("printer_queue")
 
@@ -145,52 +146,56 @@ async def enqueue_print_job(
     return job
 
 
-async def _execute_print_job(job_id: int):
-    """
-    Alohida printerning navbatdagi ishini bajarish:
-    1. 'printing' holatiga o'tkazish
-    2. Chop etishga urinish
-    3. Muvaffaqiyat (done) yoki xato (attempts += 1, backoff, alert)
-    """
+async def _claim_print_jobs(job_ids):
+    """Durably claim a bounded set of idle physical-printer heads in one commit."""
     from app.core.database import write_session
     from app.models.order import Order
-    from app.core.printer_service import async_print_to_windows_printer
-    from app.websockets.manager import manager as ws_manager
-
-    # 1. Bazadan ishni olish va status='printing' qilish
+    job_ids = list(dict.fromkeys(job_ids))
+    if not job_ids:
+        return []
     async with write_session() as session:
         order_exists = select(Order.id).where(
             Order.id == PrintJob.order_id,
             Order.restaurant_id == PrintJob.restaurant_id).exists()
         claimed = await session.execute(update(PrintJob).where(
-            PrintJob.id == job_id, PrintJob.status == 'pending',
+            PrintJob.id.in_(job_ids), PrintJob.status == 'pending',
             or_(PrintJob.order_id.is_(None), order_exists)
         ).values(status='printing').returning(PrintJob))
-        job = claimed.scalar_one_or_none()
-        if job is None:
+        jobs = list(claimed.scalars())
+        if len(jobs) != len(job_ids):
             # Only an invalid pending reference is quarantined. A competing
             # worker's printing/done/uncertain/paused job must remain untouched.
-            invalid = await session.execute(update(PrintJob).where(
-                PrintJob.id == job_id, PrintJob.status == 'pending',
+            await session.execute(update(PrintJob).where(
+                PrintJob.id.in_(job_ids), PrintJob.status == 'pending',
                 PrintJob.order_id.is_not(None), ~order_exists,
             ).values(status='uncertain', alerted=True,
                 last_error='Eski printer vazifasining buyurtmasi topilmadi. Avtomatik chop etish to‘xtatildi.'
             ).returning(PrintJob.id))
-            if invalid.scalar_one_or_none() is not None:
-                await session.commit()
-            else:
-                await session.rollback()
-            return
         # The claim and its order/restaurant check are durable before transport.
         await session.commit()
+        for job in jobs:
+            record_print_phase(job.id, 'claim_commit')
+        return jobs
 
-        raw_text = job.raw_text
-        printer_name = job.printer_name
-        options = dict(job.options) if job.options else {}
-        restaurant_id = job.restaurant_id
-        already_alerted = job.alerted
+
+async def _execute_print_job(job_id: int, *, claimed_job=None):
+    """Transport follows a durable claim; completion retains its own durable commit."""
+    from app.core.database import write_session
+    from app.core.printer_service import async_print_to_windows_printer
+    from app.websockets.manager import manager as ws_manager
+    if claimed_job is None:
+        jobs = await _claim_print_jobs([job_id])
+        if not jobs:
+            return
+        claimed_job = jobs[0]
+    raw_text = claimed_job.raw_text
+    printer_name = claimed_job.printer_name
+    options = dict(claimed_job.options) if claimed_job.options else {}
+    restaurant_id = claimed_job.restaurant_id
+    already_alerted = claimed_job.alerted
 
     # 2. Chop etish
+    record_print_phase(job_id, 'transport_start')
     try:
         res = await async_print_to_windows_printer(
             raw_text=raw_text,
@@ -204,6 +209,8 @@ async def _execute_print_job(job_id: int):
         success = False
         delivery_unknown = True
         error_msg = str(e)
+    finally:
+        record_print_phase(job_id, 'transport_end')
 
     # 3. Natijani qayd etish
     now = datetime.now(timezone.utc)
@@ -258,6 +265,7 @@ async def _execute_print_job(job_id: int):
                     pending_count = cnt_res.scalar() or 1
 
         await session.commit()
+        record_print_phase(job_id, 'completion_commit')
 
     # 4. WebSocket xabarlari
     try:
@@ -285,12 +293,12 @@ async def _execute_print_job(job_id: int):
         logger.warning(f"PrintJob WebSocket xabarnomasida xatolik: {ws_err}")
 
 
-async def _run_job_wrapper(job_id: int, printer_key: str):
+async def _run_job_wrapper(job_id: int, printer_key: str, claimed_job=None):
     """Printerni bloklab ishni bajaradi, so'ngra qulfni bo'shatadi va navbatni uyg'otadi"""
     lock = get_printer_lock(printer_key)
     try:
         async with lock:
-            await _execute_print_job(job_id)
+            await _execute_print_job(job_id, claimed_job=claimed_job)
     except Exception as e:
         logger.error(f"Job #{job_id} ({printer_key}) bajarishda xatolik: {e}")
     finally:
@@ -345,6 +353,7 @@ async def _worker_loop():
             if not ready_jobs:
                 continue
 
+            selected = {}
             for job in ready_jobs:
                 if not _running:
                     break
@@ -355,8 +364,24 @@ async def _worker_loop():
 
                 _busy_printers.add(p_key)
                 _active_job_ids.add(job.id)
-
-                task = asyncio.create_task(_run_job_wrapper(job.id, p_key))
+                selected[job.id] = p_key
+                if len(selected) == 8:
+                    break
+            try:
+                claimed = await _claim_print_jobs(selected)
+            except BaseException:
+                for identity, key in selected.items():
+                    _busy_printers.discard(key)
+                    _active_job_ids.discard(identity)
+                raise
+            claimed_ids = {job.id for job in claimed}
+            for identity, key in selected.items():
+                if identity not in claimed_ids:
+                    _busy_printers.discard(key)
+                    _active_job_ids.discard(identity)
+            for job in claimed:
+                p_key = selected[job.id]
+                task = asyncio.create_task(_run_job_wrapper(job.id, p_key, job))
                 _running_tasks.add(task)
                 task.add_done_callback(_running_tasks.discard)
 

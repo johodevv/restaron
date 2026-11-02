@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Set
 from app.core.money import money, money_sum, percent, decimal
 
-from app.core.database import get_db, release_committed_writer
+from app.core.database import get_db, release_committed_writer, serialized_sqlite_writer
 from app.core.transactions import lock_rows
 from app.core.rate_limit import RateLimiter, get_client_ip
 from app.core.security import get_current_user, get_optional_current_user, require_role
@@ -921,10 +921,14 @@ async def waiter_create_order(
 
     if table_id:
         # 1. table_id bor bo'lsa, funksiya boshida stol qatorini qulflash (race condition oldini olish)
-        await db.execute(update(Table).where(Table.id == table_id).values(status=Table.status))
-
-        result = await db.execute(select(Table).where(Table.id == table_id))
-        table = result.scalar_one_or_none()
+        if serialized_sqlite_writer(db):
+            # BEGIN IMMEDIATE already holds the database writer lock; auth's
+            # ownership check loaded this exact table in the same transaction.
+            table = await db.get(Table, table_id)
+        else:
+            await db.execute(update(Table).where(Table.id == table_id).values(status=Table.status))
+            result = await db.execute(select(Table).where(Table.id == table_id))
+            table = result.scalar_one_or_none()
         if not table:
             raise HTTPException(status_code=404, detail="Stol topilmadi")
 
@@ -940,22 +944,27 @@ async def waiter_create_order(
         # Stolda allaqachon to'lanmagan faol buyurtma mavjud bo'lsa,
         # yangi dublikat hisob ochmasdan mavjud buyurtmaga biriktiramiz:
         # 2. .scalars().first() ishlatamiz (bir nechta bo'lsa ham 500 bermaslik uchun)
-        existing_order_id_res = await db.execute(
-            select(Order.id)
-            .where(
-                Order.table_id == table_id,
-                Order.is_paid == False,
-                Order.status.in_([
-                    OrderStatus.PENDING,
-                    OrderStatus.CONFIRMED,
-                    OrderStatus.PREPARING,
-                    OrderStatus.READY,
-                    OrderStatus.SERVED,
-                ]),
+        proof = db.info.get('_validated_table_accounts', {}).get(table_id)
+        if (serialized_sqlite_writer(db) and proof is not None
+                and proof[0] is db.sync_session.get_transaction()):
+            existing_ids = proof[1]
+        else:
+            existing_order_id_res = await db.execute(
+                select(Order.id)
+                .where(
+                    Order.table_id == table_id,
+                    Order.is_paid == False,
+                    Order.status.in_([
+                        OrderStatus.PENDING,
+                        OrderStatus.CONFIRMED,
+                        OrderStatus.PREPARING,
+                        OrderStatus.READY,
+                        OrderStatus.SERVED,
+                    ]),
+                )
+                .order_by(Order.created_at.desc())
             )
-            .order_by(Order.created_at.desc())
-        )
-        existing_ids = existing_order_id_res.scalars().all()
+            existing_ids = existing_order_id_res.scalars().all()
         if len(existing_ids) > 1:
             raise HTTPException(409, "Stolda bir nechta eski hisob bor. Kassir hisoblarni alohida tekshirsin")
         existing_order_id = existing_ids[0] if existing_ids else None
@@ -1022,11 +1031,21 @@ async def waiter_create_order(
     )
     # 3. Order qo'shilgandagi flush IntegrityError bersa (unikal indeks poygasi):
     # rollback, mavjud ochiq buyurtmani qayta top va taomlarni unga waiter_add_items orqali qo'sh
+    sqlite_serialized = serialized_sqlite_writer(db)
     try:
-        async with db.begin_nested():
+        if sqlite_serialized:
+            # Another SQLite writer cannot race this INSERT. Avoid a redundant
+            # SAVEPOINT/RELEASE pair; any constraint failure rolls back the whole
+            # business transaction rather than continuing from a failed flush.
             db.add(order)
             await db.flush()
+        else:
+            async with db.begin_nested():
+                db.add(order)
+                await db.flush()
     except IntegrityError:
+        if sqlite_serialized:
+            raise
         if resolved_table_id:
             existing_order_id_res = await db.execute(
                 select(Order.id)

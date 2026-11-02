@@ -94,12 +94,14 @@ async def get_db(request: Request = None) -> AsyncSession:
     ) and not request.url.path.rstrip('/').endswith('/auth/login')
     gate = None
     gate_owned = False
+    acquired_at = None
     if is_sqlite and writes:
         loop = asyncio.get_running_loop()
         gate = _sqlite_write_gates.setdefault(loop, asyncio.Lock())
         waiting = perf_counter()
         await gate.acquire()
         gate_owned = True
+        acquired_at = perf_counter()
         add_timing('gate_ms', perf_counter() - waiting)
     transaction_start = perf_counter()
     try:
@@ -109,6 +111,7 @@ async def get_db(request: Request = None) -> AsyncSession:
                 nonlocal gate_owned
                 if gate_owned:
                     gate_owned = False
+                    add_timing('gate_hold_ms', perf_counter() - acquired_at)
                     gate.release()
             session.info['_release_writer_gate'] = release_gate
             try:
@@ -128,6 +131,7 @@ async def get_db(request: Request = None) -> AsyncSession:
         add_timing('session_ms', perf_counter() - transaction_start)
         if gate_owned:
             gate_owned = False
+            add_timing('gate_hold_ms', perf_counter() - acquired_at)
             gate.release()
 
 
