@@ -96,8 +96,12 @@ async def create_debt(
     payload: DebtCreate,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "developer")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     """Yangi qarzdor qaydini yaratish (faqat admin, cashier, developer)"""
+    cached = await idempotency.get_cached_response(current_user.id)
+    if cached is not None:
+        return cached
     c_name, c_phone = validate_debt_customer(payload.customer_name, payload.customer_phone)
 
     invalid_names = {"noma'lum mijoz", "nomalum mijoz", "noma'lum", "nomalum", "unknown", "none"}
@@ -143,7 +147,15 @@ async def create_debt(
     db.add(debt)
     await db.flush()
     await db.refresh(debt)
-    return debt
+    from app.core.audit import log_audit_event
+    audit = await log_audit_event(db, restaurant_id, 'debt_created', user=current_user,
+        entity_type='debt', entity_id=debt.id, details={'amount': debt.amount})
+    if audit is None:
+        raise HTTPException(503, 'Qarz tarixi saqlanmadi. Qayta urining.')
+    response = DebtResponse.model_validate(debt)
+    await idempotency.save_response(current_user.id, response.model_dump(mode='json'), 201)
+    # Debt, audit, reservation and replay response commit together in get_db.
+    return response
 
 
 @router.get("/{debt_id}", response_model=DebtResponse, summary="Alohida qarz ma'lumoti")

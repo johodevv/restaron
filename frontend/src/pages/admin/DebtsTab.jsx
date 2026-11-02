@@ -81,6 +81,7 @@ export const DebtsTab = ({ restaurantId }) => {
   // Create Debt
   const handleCreateDebt = async (e) => {
     e.preventDefault();
+    if (savingDebt) return;
     if (!newName.trim() || !newAmount) {
       alert("Mijoz ismi va summa kiritilishi shart");
       return;

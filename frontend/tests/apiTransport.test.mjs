@@ -37,6 +37,28 @@ test('a checkout connection retry uses the exact same operation key', async t =>
   assert.deepEqual(JSON.parse(saved.get('restaron_pending_operations')), {});
 });
 
+test('an unresolved manual debt keeps its key across a new login for the same user', async t => {
+  const keys = [];
+  let fail = true;
+  const saved = setup(t, async (url, options) => {
+    keys.push(options.headers['Idempotency-Key']);
+    if (fail) throw new TypeError('Response lost');
+    return new Response('{"id":42}', { headers: { 'Content-Type': 'application/json' } });
+  });
+  let token = 'test.'+btoa(JSON.stringify({ sub:'7', jti:'first' }))+'.signature';
+  globalThis.localStorage.getItem = key => key === 'token' ? token : null;
+  const body = { customer_name:'Test', customer_phone:'+998900000001', amount:10000 };
+  await assert.rejects(api.post('/debts/', body));
+  assert.ok(keys[0]);
+  assert.equal(new Set(keys).size, 1);
+  assert.equal(Object.keys(JSON.parse(saved.get('restaron_pending_operations'))).length, 1);
+  token = 'test.'+btoa(JSON.stringify({ sub:'7', jti:'second' }))+'.signature';
+  fail = false;
+  assert.deepEqual(await api.post('/debts/', body), { id:42 });
+  assert.equal(new Set(keys).size, 1);
+  assert.deepEqual(JSON.parse(saved.get('restaron_pending_operations')), {});
+});
+
 test('an operation without idempotency protection is never retried after an unknown result', async t => {
   let calls = 0;
   setup(t, async () => { calls++; throw new TypeError('Failed to fetch'); });

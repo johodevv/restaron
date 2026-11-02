@@ -128,7 +128,7 @@ async function request(endpoint, options = {}) {
       endpoint.includes('/waiter-create') ||
       endpoint.includes('/add-items') ||
       endpoint.includes('/send-to-kitchen') ||
-      endpoint.includes('/checkout') || endpoint === '/orders/'
+      endpoint.includes('/checkout') || endpoint === '/orders/' || endpoint === '/debts/'
     )) || (method === 'PATCH' && (endpoint.endsWith('/delta') || /^\/debts\/\d+\/pay$/.test(endpoint))) ||
     (method === 'POST' && (/^\/orders\/\d+\/print-bill$/.test(endpoint) ||
       /^\/receipts\/print-jobs\/\d+\/reprint$/.test(endpoint) ||

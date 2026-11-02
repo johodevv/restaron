@@ -23,7 +23,7 @@ async def test_sent_bill_cannot_be_reduced(env, role, operation):
         jobs = await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id == oid))
     if operation == 'delete': response = await req('DELETE', path, role=role)
     elif operation == 'cancel': response = await req('PATCH', f'/orders/{oid}/status', {'status': 'cancelled', 'note': 'Test cancellation'}, role)
-    elif operation == 'quantity': response = await req('PATCH', path+'/quantity', {'quantity': 1}, role)
+    elif operation == 'quantity': response = await req('PATCH', path+'/quantity', {'quantity': 1, 'expected_version':before['version']}, role)
     else: response = await req('PATCH', path+'/delta', {'delta': -2 if operation == 'delta_delete' else -1}, role)
     assert response.status_code == 403, response.text
     after = (await req('GET', f'/orders/{oid}')).json()
@@ -46,7 +46,8 @@ async def test_legacy_sent_markers_cannot_bypass_permission(env, marker):
         item.prepared_quantity = 2 if marker == 'prepared_only' else 0
         await db.commit()
     assert (await req('DELETE', path, role='cashier')).status_code == 403
-    assert (await req('PATCH', path+'/quantity', {'quantity': 1}, 'cashier')).status_code == 403
+    version=(await req('GET',f'/orders/{oid}')).json()['version']
+    assert (await req('PATCH', path+'/quantity', {'quantity': 1, 'expected_version':version}, 'cashier')).status_code == 403
     assert (await req('PATCH', path+'/delta', {'delta': -2}, 'cashier')).status_code == 403
 
 
@@ -74,7 +75,7 @@ async def test_admin_can_correct_sent_bill_with_audit(env, operation, action):
     elif operation == 'cancel': response = await req('PATCH', f'/orders/{oid}/status', {'status':'cancelled','note':'Admin correction'})
     elif operation == 'bill': response = await req('POST', f'/tables/{rid}/remove-items', {'order_item_ids':[iid],'quantity':1})
     elif operation == 'price': response = await req('PATCH', path+'/weight', {'price':10000})
-    else: response = await req('PATCH', path+'/'+operation, {'delta':-1} if operation == 'delta' else {'quantity':1})
+    else: response = await req('PATCH', path+'/'+operation, {'delta':-1} if operation == 'delta' else {'quantity':1,'expected_version':(await req('GET',f'/orders/{oid}')).json()['version']})
     assert response.status_code == 200, response.text
     async with AsyncSessionLocal() as db:
         audit = await db.scalar(select(AuditLog).where(AuditLog.restaurant_id == rid, AuditLog.action == action))
@@ -157,7 +158,7 @@ async def test_waiter_can_cancel_sent_items_with_durable_ticket_and_audit(env, o
     assert (await req('POST', f'/orders/{oid}/send-to-kitchen', {})).status_code == 200
     if operation == 'delete': result = await req('DELETE', path, role='waiter')
     elif operation.startswith('delta'): result = await req('PATCH', path+'/delta', {'delta':-2 if operation == 'delta_delete' else -1}, 'waiter')
-    else: result = await req('PATCH', path+'/quantity', {'quantity':1}, 'waiter')
+    else: result = await req('PATCH', path+'/quantity', {'quantity':1,'expected_version':(await req('GET',f'/orders/{oid}')).json()['version']}, 'waiter')
     assert result.status_code == 200, result.text
     data = result.json()
     removed = operation in ('delete', 'delta_delete')

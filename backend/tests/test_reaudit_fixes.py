@@ -65,7 +65,8 @@ async def test_stoplist_cannot_be_bypassed_and_sent_size_is_locked(env):
         item.is_stop_list = True
         await db.commit()
     assert (await req('PATCH',path+'/delta',{'delta':1})).status_code == 400
-    assert (await req('PATCH',path+'/quantity',{'quantity':2})).status_code == 400
+    version=(await req('GET',f"/orders/{o['id']}")).json()['version']
+    assert (await req('PATCH',path+'/quantity',{'quantity':2,'expected_version':version})).status_code == 400
 
 
 async def test_invalid_menu_prices_cannot_break_totals(env):

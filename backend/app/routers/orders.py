@@ -1320,6 +1320,9 @@ async def update_item_quantity(
     if not order:
         raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
 
+    if order.version != payload.expected_version:
+        raise HTTPException(409, 'Hisob o‘zgargan. Yangilangan miqdorni tekshirib qayta saqlang')
+
     if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
         raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
 

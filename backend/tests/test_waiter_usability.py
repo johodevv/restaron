@@ -58,7 +58,7 @@ async def test_sent_cancellation_is_durable_and_notifies_admin_after_commit(env,
     path=f'/orders/{oid}/items/{iid}'
     if operation=='delete':response=await req('DELETE',path,role='waiter')
     else:response=await req('PATCH',path+('/quantity' if operation=='quantity' else '/delta'),
-        {'quantity':1} if operation=='quantity' else {'delta':-2 if operation=='delta_delete' else -1},'waiter',key='cancel-once')
+        {'quantity':1,'expected_version':(await req('GET',f'/orders/{oid}')).json()['version']} if operation=='quantity' else {'delta':-2 if operation=='delta_delete' else -1},'waiter',key='cancel-once')
     assert response.status_code==200,response.text
     assert len(events)==1 and events[0][:2]==(rid,'admin')
     event=events[0][2]
@@ -69,7 +69,7 @@ async def test_sent_cancellation_is_durable_and_notifies_admin_after_commit(env,
     assert (await req('GET',f'/audit-logs/kitchen-cancellations?restaurant_id={rid}',role='waiter')).status_code==403
     if operation!='delete':
         replay=await req('PATCH',path+('/quantity' if operation=='quantity' else '/delta'),
-            {'quantity':1} if operation=='quantity' else {'delta':-2 if operation=='delta_delete' else -1},'waiter',key='cancel-once')
+            {'quantity':1,'expected_version':order['version']} if operation=='quantity' else {'delta':-2 if operation=='delta_delete' else -1},'waiter',key='cancel-once')
         if operation!='quantity':
             assert replay.status_code==200
             assert len(events)==1

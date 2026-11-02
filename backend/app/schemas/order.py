@@ -91,8 +91,10 @@ class PrepareItemRequest(BaseModel):
 
 
 class UpdateItemQtyRequest(BaseModel):
-    """Taom sonini o'zgartirish [- 1 +]"""
+    """Absolute replacement must name the snapshot it replaces; +/- uses delta."""
+    model_config = {'extra': 'forbid'}
     quantity: int = Field(..., gt=0, le=500)
+    expected_version: int = Field(..., ge=1)
 
 
 class UpdateItemDeltaRequest(BaseModel):
