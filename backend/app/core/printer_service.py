@@ -761,6 +761,7 @@ def format_pre_check(
     char_spacing: Optional[int] = None,
     advance_amount: float = 0.0,
     layout: Optional[dict] = None,
+    order_type: str = "dine_in",
 ) -> str:
     """
     Mijoz hisob cheki (Pre-check / Bill) — To'liq Kirill alifbosida
@@ -904,22 +905,14 @@ def format_pre_check(
     # Katta shriftda qator tor (24 yoki 16 belgi) — uzun ruscha-o'zbekcha
     # izohlar sig'masligi uchun qisqa yozuvlardan foydalanamiz.
     narrow = col_width < 32
-    sub_str = f"{subtotal:,.0f}".replace(",", " ")
-    lines.append(_amount_line("Таомлар:" if narrow else "Таомлар ҳисоби:", sub_str, col_width))
-
-    if service_fee_percent > 0:
-        # MIJOZ CHEKIDA xizmat haqining SUMMASI yozilmaydi — faqat
-        # foizi ko'rinadi ("Хизмат ҳақи: 12%"). Summa baribir umumiy
-        # to'lovga qo'shilgan. Ichki hisobotlarda (smena hisoboti) esa
-        # summa to'liq chiqadi.
-        if col_width < 20:
-            fee_title = "Хизмат:"
-        elif narrow:
-            fee_title = "Хизмат ҳақи:"
+    if service_fee_percent > 0 or service_fee_amount > 0:
+        if order_type == "delivery":
+            fee_title = "Доставка:"
         else:
-            fee_title = "Хизмат ҳақи (Обслуж.):"
-        lines.append(_amount_line(
-            fee_title, f"{fmt_percent(service_fee_percent)}%", col_width))
+            fee_title = "Хизмат:" if narrow else "Хизмат ҳақи (Обслуж.):"
+        value = (f"{fmt_percent(service_fee_percent)}%" if service_fee_percent
+                 else f"{service_fee_amount:,.0f}".replace(",", " "))
+        lines.append(_amount_line(fee_title, value, col_width))
 
     if discount > 0:
         disc_str = f"-{discount:,.0f}".replace(",", " ")
@@ -971,6 +964,7 @@ def format_shift_report(
     paper_width: int = 80,
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
+    total_delivery_fee: float = 0.0,
 ) -> str:
     """
     X-Report (oraliq hisobot) yoki Z-Report (kassani yopish) — To'liq Kirill alifbosida
@@ -1020,6 +1014,8 @@ def format_shift_report(
 
     lines.append(_amount_line("Хизмат ҳақи:" if narrow else "Жами хизмат ҳақи:",
                               f"{total_service_fee:,.0f}".replace(",", " "), col_width))
+    if total_delivery_fee:
+        lines.append(_amount_line("Доставка:", f"{total_delivery_fee:,.0f}".replace(",", " "), col_width))
     lines.append(_amount_line("Улушлар:" if narrow else "Официантлар улуши:",
                               f"{total_waiter_earnings:,.0f}".replace(",", " "), col_width))
     lines.append(double_sep)

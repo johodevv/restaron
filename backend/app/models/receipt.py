@@ -85,6 +85,7 @@ class ShiftReport(Base):
     total_card = Column(Float, default=0.0)
     total_click = Column(Float, default=0.0)
     total_debt = Column(Float, default=0.0)
+    total_delivery_fee = Column(Float, nullable=False, default=0, server_default="0")
     total_service_fee = Column(Float, default=0.0)
     total_waiter_earnings = Column(Float, default=0.0)
 

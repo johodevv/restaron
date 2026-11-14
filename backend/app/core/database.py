@@ -166,7 +166,10 @@ def _sync_schema_migrations(sync_conn):
     migrate_username_keys(sync_conn)
     migrations = {
         "idempotency_keys": [("request_hash", "VARCHAR(64)")],
+        "shift_reports": [("total_delivery_fee", "FLOAT NOT NULL DEFAULT 0")],
         "restaurant_settings": [
+            ("delivery_fee_mode", "VARCHAR(12) NOT NULL DEFAULT 'none'"),
+            ("delivery_fee_value", "FLOAT NOT NULL DEFAULT 0"),
             ("service_fee_percent", "FLOAT DEFAULT 12.0"),
             # Sukut bo'yicha BO'SH — shunda chek tepasida restoran nomi
             # chiqadi. Ilgari bu yerda 'RestAron' turib, haqiqiy nomni
@@ -211,6 +214,8 @@ def _sync_schema_migrations(sync_conn):
             ("show_on_landing", "BOOLEAN DEFAULT 1"),
         ],
         "orders": [
+            ("delivery_fee_mode", "VARCHAR(12)"),
+            ("service_fee_fixed", "FLOAT NOT NULL DEFAULT 0"),
             ("merged_into_order_id", "INTEGER"),
             ("version", "INTEGER NOT NULL DEFAULT 1"),
             ("advance_amount", "FLOAT NOT NULL DEFAULT 0"),
@@ -292,6 +297,17 @@ def _sync_schema_migrations(sync_conn):
 
     if ('users', 'is_dismissed') in added and inspect(sync_conn).has_table('audit_logs'):
         _backfill_dismissed_users(sync_conn)
+
+    if ('orders', 'service_fee_fixed') in added:
+        sync_conn.execute(text("""
+            UPDATE orders
+               SET service_fee_percent = 0, service_fee_amount = 0,
+                   total = COALESCE(subtotal, 0) - COALESCE(discount, 0),
+                   version = COALESCE(version, 0) + 1
+             WHERE order_type = 'takeaway' AND is_paid = FALSE
+               AND UPPER(CAST(status AS VARCHAR)) NOT IN ('PAID', 'CANCELLED')
+               AND (COALESCE(service_fee_percent, 0) <> 0 OR COALESCE(service_fee_amount, 0) <> 0)
+        """))
 
     if ('order_items', 'name_snapshot') in added:
         sync_conn.execute(text('UPDATE order_items SET name_snapshot = (SELECT name FROM menu_items WHERE menu_items.id = order_items.menu_item_id) WHERE name_snapshot IS NULL'))

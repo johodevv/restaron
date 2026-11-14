@@ -70,6 +70,8 @@ class RestaurantSettings(Base):
 
     # Xizmat haqi foizi (Admin paneldan o'zgartiriladi: masalan 12%, 13%)
     service_fee_percent = Column(Float, default=12.0)
+    delivery_fee_mode = Column(String(12), nullable=False, default="none", server_default="none")
+    delivery_fee_value = Column(Float, nullable=False, default=0, server_default="0")
 
     # Chek sozlamalari (Xprinter uchun)
     receipt_header = Column(String(200), default="Dunyo Choyxonasi", nullable=True)

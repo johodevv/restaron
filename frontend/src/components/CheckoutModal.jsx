@@ -45,7 +45,8 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
   const close = () => { if (!loading) onClose(); };
   const dialogRef = useDialogFocus(isOpen && Boolean(order), close);
 
-  const originalTotal = quote?.total ?? order?.total ?? 0;
+  const quoted = quote ?? order;
+  const originalTotal = (quoted?.total ?? 0) + (quoted?.discount ?? 0);
   const advance = quote?.advance_amount ?? order?.advance_amount ?? 0;
   const discount = Math.max(0, Math.min(originalTotal, parseFloat(String(discountAmount).replace(/\s/g, '')) || 0));
   const finalTotal = Math.max(0, originalTotal - discount - advance);
@@ -56,7 +57,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
       setQuote(order);
       setPaymentMethod('cash');
       setCashReceived('');
-      setDiscountAmount('');
+      setDiscountAmount(order?.discount ? String(order.discount) : '');
       setMixedCash('');
       setMixedCard('');
       setMixedClick('');
@@ -188,7 +189,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
             </ul>
             <dl className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between gap-2"><dt>Taomlar</dt><dd>{Number(order.subtotal || 0).toLocaleString('uz-UZ')}</dd></div>
-              <div className="flex justify-between gap-2"><dt>Xizmat ({order.service_fee_percent ?? 0}%)</dt><dd>{Number(order.service_fee_amount || 0).toLocaleString('uz-UZ')}</dd></div>
+              <div className="flex justify-between gap-2"><dt>{order.order_type === 'delivery' ? 'Dastavka' : 'Xizmat'}{order.service_fee_percent > 0 && ` (${order.service_fee_percent}%)`}</dt><dd>{Number(order.service_fee_amount || 0).toLocaleString('uz-UZ')}</dd></div>
             </dl>
           </aside>
           <section aria-label="To‘lov hisobi" className="checkout-summary">

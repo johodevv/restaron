@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload, joinedload
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Set
 from app.core.money import money, money_sum, percent, decimal
+from app.core.order_fees import initial_fees, order_fee_amount
 
 from app.core.database import get_db, release_committed_writer, serialized_sqlite_writer
 from app.core.transactions import lock_rows
@@ -78,6 +79,8 @@ async def set_order_service_fee(order_id: int, payload: OrderServiceFeeRequest,
         raise HTTPException(409, 'Hisob o‘zgargan. Yangilangan hisobni tekshirib qayta saqlang')
     if order.table_id:
         await lock_rows(db, Table, [order.table_id])
+    if order.order_type in ("takeaway", "delivery") and payload.percent != order_fee_percent(order):
+        raise HTTPException(409, "Olib ketishda ustama 0. Dastavka tarifi buyurtma ochilganda sozlamalardan olinadi.")
     before = dict(percent=order.service_fee_percent, total=order.total)
     order.service_fee_percent = round(payload.percent, 2)
     await recalc_order_totals(db, order)
@@ -343,6 +346,8 @@ def order_fee_percent(order: Order, fallback: Optional[float] = None) -> float:
     deb yozilgandi va kassir "xizmat haqi olinmasin" deb 0% qo'yganda
     u jimgina 12% ga aylanib ketardi — mijozdan ortiqcha pul olinardi.
     """
+    if order.order_type == "takeaway" and not order.is_paid:
+        return 0.0
     v = _safe_get_attr(order, "service_fee_percent")
     if v is None:
         v = fallback if fallback is not None else DEFAULT_SERVICE_FEE
@@ -407,7 +412,7 @@ async def recalc_order_totals(db: AsyncSession, order: Order) -> None:
         subtotal = sum((i.total_price or 0.0) for i in res.scalars().all())
     fee_pct = order_fee_percent(order)
     order.subtotal = money(subtotal)
-    order.service_fee_amount = percent(order.subtotal, fee_pct)
+    order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct)
     order.total = money_sum([order.subtotal, order.service_fee_amount, -(order.discount or 0)])
     if order.waiter_share_percent and order.waiter_share_percent > 0:
         order.waiter_share_amount = round(order.subtotal * (order.waiter_share_percent / 100.0), 2)
@@ -506,6 +511,7 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
         status=_safe_get_attr(order, "status", OrderStatus.PENDING),
         subtotal=_safe_get_attr(order, "subtotal", 0.0),
         service_fee_percent=order_fee_percent(order),
+        service_fee_fixed=_safe_get_attr(order, "service_fee_fixed", 0.0),
         service_fee_amount=_safe_get_attr(order, "service_fee_amount", 0.0),
         discount=_safe_get_attr(order, "discount", 0.0),
         total=_safe_get_attr(order, "total", 0.0),
@@ -569,8 +575,12 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
     table = None
     table_id = payload.table_id
     norm_order_type = payload.order_type or ("dine_in" if table_id else "takeaway")
+    if not table_id and norm_order_type in ("dine_in", "table"):
+        raise HTTPException(422, "Stolda ovqatlanish uchun stolni tanlang")
     if norm_order_type == "table":
         norm_order_type = "dine_in"
+    if table_id and norm_order_type != "dine_in":
+        raise HTTPException(422, "Olib ketish va dastavka buyurtmalari stolga biriktirilmaydi")
 
     if table_id:
         await lock_rows(db, Table, [table_id])
@@ -746,7 +756,11 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
     # Buyurtma raqami: avval TMP berib flush qilamiz, so'ng DB ID orqali noyob raqam (1.5.4)
     tmp_order_number = f"#TMP-{uuid.uuid4().hex[:6]}"
 
+    fee_pct, fixed = initial_fees(norm_order_type, settings)
     order = Order(
+        service_fee_percent=fee_pct,
+        service_fee_fixed=fixed,
+        delivery_fee_mode=(getattr(settings, "delivery_fee_mode", "none") if norm_order_type == "delivery" else None),
         order_number=tmp_order_number,
         restaurant_id=restaurant_id,
         table_id=table.id if table else None,
@@ -825,8 +839,9 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
             "size": item_data.portion_size,
         })
 
-    order.subtotal = subtotal
-    order.total = subtotal
+    order.subtotal = money(subtotal)
+    order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct)
+    order.total = money_sum([order.subtotal, order.service_fee_amount])
 
     waiter_name = (assigned_waiter.full_name or assigned_waiter.username) if assigned_waiter else None
     order_type_label = "Yetkazib berish" if norm_order_type == "delivery" else ("Olib ketish" if norm_order_type == "takeaway" else f"Stol #{table.number if table else ''}")
@@ -837,7 +852,7 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
         restaurant_id=restaurant_id,
         ntype=NotificationType.NEW_ORDER,
         title=f"Yangi buyurtma — {order_type_label}",
-        message=f"{order_number} buyurtma keldi. Jami: {subtotal:,.0f} so'm. Xodim: {waiter_name or 'Tayinlanmagan'}",
+        message=f"{order_number} buyurtma keldi. Jami: {order.total:,.0f} so'm. Xodim: {waiter_name or 'Tayinlanmagan'}",
         target=NotificationTarget.ALL_STAFF,
         data={
             "order_id": order.id,
@@ -847,7 +862,7 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
             "order_type": norm_order_type,
             "waiter_id": assigned_waiter.id if assigned_waiter else None,
             "waiter_name": waiter_name,
-            "total": subtotal,
+            "total": order.total,
         },
     )
 
@@ -871,7 +886,7 @@ async def create_order(payload: OrderCreate, db: AsyncSession = Depends(get_db, 
         "delivery_address": order.delivery_address,
         "customer_note": order.customer_note,
         "subtotal": subtotal,
-        "total": subtotal,
+        "total": order.total,
         "items": items_details,
         "created_at": order.created_at.isoformat() if order.created_at else datetime.now(timezone.utc).isoformat(),
     }
@@ -932,6 +947,8 @@ async def waiter_create_order(
     norm_order_type = payload.order_type or "dine_in"
     if norm_order_type == "table":
         norm_order_type = "dine_in"
+    if table_id and norm_order_type != "dine_in":
+        raise HTTPException(422, "Olib ketish va dastavka buyurtmalari stolga biriktirilmaydi")
 
     if table_id:
         # 1. table_id bor bo'lsa, funksiya boshida stol qatorini qulflash (race condition oldini olish)
@@ -1016,7 +1033,7 @@ async def waiter_create_order(
     # Restoran sozlamalarini olish (xizmat foizi)
     set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == restaurant_id))
     settings = set_res.scalar_one_or_none()
-    service_fee_pct = settings.service_fee_percent if settings else 12.0
+    service_fee_pct, fixed = initial_fees(norm_order_type, settings)
 
     # Buyurtma raqami: avval TMP berib flush qilamiz, so'ng DB ID orqali noyob raqam (1.5.4)
     tmp_order_number = f"#TMP-{uuid.uuid4().hex[:6]}"
@@ -1041,6 +1058,8 @@ async def waiter_create_order(
         kitchen_note=payload.kitchen_note,
         receipt_note=payload.receipt_note,
         service_fee_percent=service_fee_pct,
+        service_fee_fixed=fixed,
+        delivery_fee_mode=(getattr(settings, "delivery_fee_mode", "none") if norm_order_type == "delivery" else None),
         status=OrderStatus.PENDING,
     )
     # 3. Order qo'shilgandagi flush IntegrityError bersa (unikal indeks poygasi):
@@ -1157,7 +1176,7 @@ async def waiter_create_order(
         })
 
     subtotal = money(subtotal)
-    fee_amount = percent(subtotal, service_fee_pct)
+    fee_amount = order_fee_amount(order, subtotal, service_fee_pct)
     order.subtotal = subtotal
     order.service_fee_amount = fee_amount
     order.total = money_sum([subtotal, fee_amount])
@@ -1936,8 +1955,8 @@ async def print_order_bill(
         })
         subtotal += it.total_price
 
-    fee_pct = order.service_fee_percent if order.service_fee_percent is not None else 12.0
-    fee_amount = order.service_fee_amount if order.service_fee_amount is not None else round(subtotal * (fee_pct / 100.0), 2)
+    fee_pct = order_fee_percent(order)
+    fee_amount = order.service_fee_amount if order.is_paid else order_fee_amount(order, subtotal, fee_pct)
     grand_total = round(subtotal + fee_amount - (order.discount or 0.0), 2)
 
     rest_res = await db.execute(select(Restaurant).where(Restaurant.id == order.restaurant_id))
@@ -1948,6 +1967,7 @@ async def print_order_bill(
     waiter_disp = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
 
     bill_text = format_pre_check(
+        order_type=order.order_type,
         layout=layout_settings(settings, 'customer'),
         restaurant_name=rest_name,
         address=(getattr(settings, "receipt_address", None) if settings else None) or (restaurant.address if restaurant else None),
@@ -2384,14 +2404,16 @@ async def checkout_order(
     #      o'zgartirgan bo'lishi mumkin — masalan VIP xonaga 15%);
     #   3) ikkisi ham yo'q bo'lsa — sozlamadagi umumiy foiz.
     if payload.service_fee_percent is not None:
+        if order.order_type in ("takeaway", "delivery") and payload.service_fee_percent != order_fee_percent(order):
+            raise HTTPException(409, "Buyurtma turiga belgilangan tarifni kassada o‘zgartirib bo‘lmaydi")
         fee_pct = float(payload.service_fee_percent)
     else:
         fee_pct = order_fee_percent(
             order,
             fallback=(settings.service_fee_percent if settings else None),
         )
-    fee_amount = percent(subtotal, fee_pct)
-    discount = money(payload.discount)
+    fee_amount = order_fee_amount(order, subtotal, fee_pct)
+    discount = money(payload.discount if "discount" in payload.model_fields_set else order.discount)
 
     # discount > subtotal + service_fee bo'lsa 400
     if discount > (subtotal + fee_amount):
@@ -2590,6 +2612,7 @@ async def checkout_order(
     ]
 
     bill_text = format_pre_check(
+        order_type=order.order_type,
         layout=layout_settings(settings, 'customer'),
         restaurant_name=receipt_title(settings, restaurant, rest_name),
         # Chek sozlamasida bo'sh bo'lsa — restoran ma'lumotidan olamiz,

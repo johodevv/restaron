@@ -164,7 +164,7 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-theme-border/60">
-              <span className="text-xs text-theme-muted font-medium">Jami to'lov:</span>
+              <span className="text-xs text-theme-muted font-medium">Savatdagi taomlar summasi:</span>
               <span className="text-lg font-extrabold text-white">
                 {subtotal.toLocaleString()} so'm
               </span>

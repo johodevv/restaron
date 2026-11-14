@@ -58,6 +58,7 @@ class ShiftReportResponse(BaseModel):
     total_card: float
     total_click: float
     total_debt: float
+    total_delivery_fee: float = 0
     total_service_fee: float
     total_waiter_earnings: float
     waiter_breakdown: Optional[Any] = None

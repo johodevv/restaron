@@ -2,7 +2,7 @@ import os
 import socket
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, case
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 
@@ -408,9 +408,10 @@ async def get_waiter_kpi_detail(
             User.commission_percent,
             func.count(Order.id).label("orders_count"),
             func.coalesce(func.sum(Order.total), 0.0).label("total_sales"),
-            func.coalesce(func.sum(Order.service_fee_amount), 0.0).label("total_service_fee"),
+            func.coalesce(func.sum(case((Order.delivery_fee_mode.is_(None), Order.service_fee_amount), else_=0)), 0.0).label("total_service_fee"),
             func.coalesce(func.sum(Order.waiter_share_amount), 0.0).label("earned_share"),
             User.employment_status.label("employment_status"),
+            func.coalesce(func.sum(case((Order.delivery_fee_mode.is_not(None), Order.service_fee_amount), else_=0)), 0.0).label("total_delivery_fee"),
         )
         .outerjoin(
             Order,
@@ -444,6 +445,7 @@ async def get_waiter_kpi_detail(
             "orders_count": int(row[4] or 0),
             "total_sales": float(row[5] or 0.0),
             "total_service_fee": float(row[6] or 0.0),
+            "total_delivery_fee": float(row.total_delivery_fee or 0.0),
             "earned_share": float(row[7] or 0.0),
             "employment_status": row.employment_status,
         })

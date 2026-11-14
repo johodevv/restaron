@@ -72,11 +72,11 @@ export const OrderCart = ({
   const items = order?.items || [];
   const hasUnpricedWeighted = items.some((i) => i.is_weighted && !isItemPriced(i));
 
-  const subtotal = order?.subtotal || items.reduce((acc, it) => acc + (it.total_price || (it.price || it.unit_price || 0) * it.quantity), 0);
+  const subtotal = order?.subtotal ?? items.reduce((acc, it) => acc + (it.total_price || (it.price || it.unit_price || 0) * it.quantity), 0);
   const isDineIn = orderType === 'table' || orderType === 'dine_in';
   const serviceFeePercent = order?.service_fee_percent !== undefined ? order.service_fee_percent : (isDineIn ? 12 : 0);
   const serviceFeeAmount = order?.service_fee_amount !== undefined ? order.service_fee_amount : (subtotal * serviceFeePercent / 100);
-  const total = order?.total || (subtotal + serviceFeeAmount);
+  const total = order?.total ?? (subtotal + serviceFeeAmount);
 
   return (
     <div className="h-full w-full flex flex-col bg-slate-900/95 font-sans overflow-hidden select-none">
@@ -271,8 +271,8 @@ export const OrderCart = ({
         <div className="bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-800 text-xs">
           <div className="flex items-center justify-between text-slate-300 pb-1 border-b border-slate-800/80 text-[11px] sm:text-xs font-medium">
             <span>Taomlar: <strong className="text-white font-mono">{Math.round(subtotal).toLocaleString('uz-UZ')}</strong></span>
-            {isDineIn && (
-              <span>Xizmat ({serviceFeePercent}%): <strong className="text-amber-300 font-mono">{Math.round(serviceFeeAmount).toLocaleString('uz-UZ')}</strong></span>
+            {(isDineIn || order?.order_type === 'delivery') && (
+              <span>{isDineIn ? 'Xizmat' : 'Dastavka'}{serviceFeePercent > 0 && ` (${serviceFeePercent}%)`}: <strong className="text-amber-300 font-mono">{Math.round(serviceFeeAmount).toLocaleString('uz-UZ')}</strong></span>
             )}
           </div>
           <div className="flex items-center justify-between pt-1">

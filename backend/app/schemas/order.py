@@ -192,6 +192,7 @@ class OrderResponse(BaseModel):
     status: OrderStatus
     subtotal: float
     service_fee_percent: float = 12.0
+    service_fee_fixed: float = 0.0
     service_fee_amount: float = 0.0
     discount: float = 0.0
     total: float
@@ -307,6 +308,7 @@ class TableBillResponse(BaseModel):
     subtotal: float
     service_fee_percent: float = 10.0
     service_fee_amount: float
+    mixed_service_fees: bool = False
     discount: float = 0.0
     grand_total: float
     advance_amount: float = 0

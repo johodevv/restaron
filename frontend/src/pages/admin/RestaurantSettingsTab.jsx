@@ -96,6 +96,8 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
   // Settings fields
   const [serviceFeePercent, setServiceFeePercent] = useState(12);
+  const [deliveryMode, setDeliveryMode] = useState('none');
+  const [deliveryValue, setDeliveryValue] = useState(0);
   const [printerPaperWidth, setPrinterPaperWidth] = useState(80);
   const [printerCodepage, setPrinterCodepage] = useState(17);
   // Chek shrifti o'lchami: keksa odamlar o'qiy olishi uchun
@@ -262,6 +264,8 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       const s = data?.settings;
       if (s) {
         setServiceFeePercent(s.service_fee_percent ?? 12);
+        setDeliveryMode(s.delivery_fee_mode ?? 'none');
+        setDeliveryValue(s.delivery_fee_value ?? 0);
         setPrinterPaperWidth(s.printer_paper_width ?? 80);
         setPrinterCodepage(s.printer_codepage || 17);
         setPrinterFontSize(s.printer_font_size || 'katta');
@@ -334,7 +338,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
       // Update settings
       await api.patch(`/restaurants/${restaurantId}/settings`, {
-        service_fee_percent: parseFloat(serviceFeePercent) || 12,
+        service_fee_percent: Number(serviceFeePercent),
+        delivery_fee_mode: deliveryMode,
+        delivery_fee_value: deliveryMode === 'none' ? 0 : Number(deliveryValue),
         printer_paper_width: parseInt(printerPaperWidth) || 80,
         printer_codepage: parseInt(printerCodepage) || 17,
         printer_font_size: printerFontSize,
@@ -515,8 +521,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 <input
                   type="number"
                   min="0"
-                  max="30"
-                  step="0.5"
+                  required
+                  max="100"
+                  step="0.01"
                   value={serviceFeePercent}
                   onChange={(e) => setServiceFeePercent(e.target.value)}
                   className="w-full pl-4 pr-8 py-3 rounded-xl bg-black/40 border-2 border-amber-500/50 text-xl font-black text-amber-300 text-center font-mono focus:outline-none focus:border-amber-400"
@@ -534,10 +541,26 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               </div>
             </div>
             <p className="text-[11px] text-theme-muted mt-2 leading-relaxed">
-              Har bir hisob chekiga avtomatik qo'shiladi. Faqat shu sahifadan o'zgartiring (masalan 12% → 13%).
+              Bu foiz stolda ovqatlanish uchun qo‘llanadi. Olib ketishda ustama doim 0 so‘m.
             </p>
           </div>
 
+          <div className="space-y-2">
+            <label className="block text-sm font-bold" htmlFor="delivery-fee-mode">Dastavka tarifi</label>
+            <select id="delivery-fee-mode" value={deliveryMode} onChange={e => { setDeliveryMode(e.target.value); setDeliveryValue(0); }}
+              className="w-full rounded-xl bg-theme-surface border border-theme-border p-3">
+              <option value="none">Ustamasiz</option>
+              <option value="percent">Buyurtma summasidan foiz</option>
+              <option value="fixed">Har buyurtmaga qat’iy summa</option>
+            </select>
+            {deliveryMode !== 'none' && <>
+              <label className="block text-sm" htmlFor="delivery-fee-value">{deliveryMode === 'percent' ? 'Dastavka foizi (%)' : 'Dastavka summasi (so‘m)'}</label>
+              <input id="delivery-fee-value" type="number" required min="0" max={deliveryMode === 'percent' ? 100 : 1000000000}
+                step="0.01" value={deliveryValue} onChange={e => setDeliveryValue(e.target.value)}
+                className="w-full rounded-xl bg-theme-surface border border-theme-border p-3" />
+            </>}
+            <p className="text-xs text-theme-muted">Tarif saqlangandan keyin ochilgan dastavka buyurtmalariga qo‘llanadi.</p>
+          </div>
           {/* Quick presets */}
           <div>
             <label className="block text-[11px] font-semibold text-theme-muted mb-2">Tezkor Foizlar:</label>
@@ -838,10 +861,6 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     </div>
                     <div className="my-2 border-b border-dashed border-zinc-400" />
                     <div className="space-y-0.5 text-left text-[11px]">
-                      <div className="flex justify-between">
-                        <span>{receiptCyrillic ? 'Жами (Итого):' : 'Jami:'}</span>
-                        <span>217 000</span>
-                      </div>
                       <div className="flex justify-between text-zinc-700">
                         <span>{receiptCyrillic ? `Хизмат ҳақи (${serviceFeePercent}%):` : `Xizmat haqi (${serviceFeePercent}%):`}</span>
                         <span>{(217000 * (Number(serviceFeePercent) / 100)).toLocaleString()}</span>

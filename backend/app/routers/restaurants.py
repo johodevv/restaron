@@ -48,6 +48,8 @@ class SettingsUpdate(BaseModel):
     allow_reviews: Optional[bool] = None
     language: Optional[Literal['uz', 'oz', 'ru', 'en', 'uz_cyrillic']] = None
     service_fee_percent: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
+    delivery_fee_mode: Optional[Literal["none", "percent", "fixed"]] = None
+    delivery_fee_value: Optional[float] = Field(None, ge=0, le=1_000_000_000, allow_inf_nan=False)
     receipt_header: Optional[str] = None
     receipt_footer: Optional[str] = None
     receipt_address: Optional[str] = None
@@ -146,7 +148,7 @@ async def get_restaurant(
     public_fields = ('id', 'name', 'slug', 'description', 'logo_url', 'address', 'phone', 'email', 'is_active')
     result = {field: getattr(r, field) for field in public_fields}
     public_settings = ('show_prices', 'allow_orders', 'allow_orders_from_qr', 'allow_call_waiter',
-                       'allow_reviews', 'language', 'service_fee_percent', 'direct_qr_access',
+                       'allow_reviews', 'language', 'service_fee_percent', 'delivery_fee_mode', 'delivery_fee_value', 'direct_qr_access',
                        'allow_debt_payment', 'enable_chef_kds')
     private = current_user is not None and current_user.role in ('admin', 'developer')
     if r.settings:
@@ -201,6 +203,8 @@ async def update_settings(
             settings.extra_settings = {**(settings.extra_settings or {}), 'active_themes': list(dict.fromkeys(value))}
             continue
         setattr(settings, field, value)
+    if settings.delivery_fee_mode == 'percent' and settings.delivery_fee_value > 100:
+        raise HTTPException(422, 'Yetkazib berish foizi 100 dan oshmasligi kerak')
     try:
         for kind in ('customer', 'kitchen'):
             layout = layout_settings(settings, kind)

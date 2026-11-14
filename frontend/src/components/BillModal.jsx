@@ -446,7 +446,7 @@ ${node.innerHTML}
                         <div className="text-xs font-black text-white">
                           Xizmat haqi:{' '}
                           <span className="text-amber-300 font-mono">
-                            {bill.service_fee_percent ?? 12}%
+                            {bill.mixed_service_fees ? 'Turli foizlar' : `${bill.service_fee_percent ?? 0}%`}
                           </span>
                         </div>
                         <div className="text-[10px] text-theme-muted mt-0.5">
@@ -671,15 +671,8 @@ ${node.innerHTML}
               {/* Financial Calculation */}
               <div className="p-4 rounded-2xl bg-gradient-to-b from-theme-surface/90 to-black/40 border border-theme-border/60 space-y-2 text-xs">
                 <div className="flex justify-between text-theme-muted">
-                  <span>Taomlar jami (Subtotal):</span>
-                  <span className="font-medium text-white">{(bill.subtotal || 0).toLocaleString()} so'm</span>
-                </div>
-                <div className="flex justify-between text-theme-muted">
-                  <span>Xizmat haqi ({bill.service_fee_percent || 10}%):</span>
-                  {/* Summa faqat EKRANDA ko'rinadi (kassir uchun).
-                      Chop etilgan chekda esa "bill-fee-amount" yashiriladi —
-                      mijoz faqat foizini ko'radi. */}
-                  <span className="font-medium text-white bill-fee-amount">
+                  <span>Xizmat haqi{!bill.mixed_service_fees && ` (${bill.service_fee_percent ?? 0}%)`}:</span>
+                  <span className={`font-medium text-white ${bill.mixed_service_fees ? '' : 'bill-fee-amount'}`}>
                     {(bill.service_fee_amount || 0).toLocaleString()} so'm
                   </span>
                 </div>

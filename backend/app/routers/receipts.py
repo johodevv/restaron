@@ -801,6 +801,7 @@ async def get_receipt_pdf(
             "restaurant_name": receipt_title(settings, restaurant),
             "address": getattr(settings, 'receipt_address', None) or getattr(restaurant, 'address', None),
             "phone": getattr(settings, 'receipt_phone', None) or getattr(restaurant, 'phone', None),
+            "order_type": (await db.scalar(select(Order.order_type).where(Order.id == r.order_id))) if r.order_id else None,
             "order_number": r.receipt_number,
             "table_name": r.table_name,
             "waiter_name": r.waiter_name,
@@ -847,9 +848,7 @@ async def print_raw_usb(
             ReceiptArchive.restaurant_id == payload.restaurant_id,
             ReceiptArchive.receipt_type == 'kitchen', ReceiptArchive.raw_text == payload.text).limit(1))
         if archive is not None:
-            source = await db.scalar(select(PrintJob).where(PrintJob.order_id == archive.order_id,
-                PrintJob.restaurant_id == archive.restaurant_id, PrintJob.raw_text == archive.raw_text,
-                PrintJob.ticket_type.in_(('kitchen', 'bar'))).order_by(PrintJob.id).limit(1))
+            source = await archive_source(db, archive)
             if source is None:
                 raise HTTPException(409, 'Asl printer vazifasi arxivlangan. Buyurtma orqali qayta chiqaring')
             if payload.printer_name and get_printer_key(payload.printer_name) != get_printer_key(source.printer_name):
@@ -1075,6 +1074,7 @@ async def create_shift_report(
     total_click = 0.0
     total_debt = 0.0
     total_service_fee = 0.0
+    total_delivery_fee = 0.0
     total_waiter_earnings = 0.0
 
     waiter_map = {}
@@ -1086,7 +1086,10 @@ async def create_shift_report(
         total_card += o.card_amount or 0.0
         total_click += o.click_amount or 0.0
         total_debt += o.debt_amount or 0.0
-        total_service_fee += o.service_fee_amount or 0.0
+        if o.delivery_fee_mode:
+            total_delivery_fee += o.service_fee_amount or 0.0
+        else:
+            total_service_fee += o.service_fee_amount or 0.0
         total_waiter_earnings += o.waiter_share_amount or 0.0
 
         if o.waiter_id:
@@ -1134,6 +1137,7 @@ async def create_shift_report(
         total_click=total_click,
         total_debt=total_debt,
         total_service_fee=total_service_fee,
+        total_delivery_fee=total_delivery_fee,
         total_waiter_earnings=total_waiter_earnings,
         waiter_breakdown=waiter_breakdown,
         paper_width=paper_width,
@@ -1155,6 +1159,7 @@ async def create_shift_report(
         total_click=total_click,
         total_debt=total_debt,
         total_service_fee=total_service_fee,
+        total_delivery_fee=total_delivery_fee,
         total_waiter_earnings=total_waiter_earnings,
         waiter_breakdown=waiter_breakdown,
         items_breakdown=items_breakdown,
@@ -1170,9 +1175,9 @@ async def create_shift_report(
         receipt_number=f"SHIFT-{report_type.upper()}-{shift_number}",
         receipt_type=report_type,
         waiter_name=current_user.full_name,
-        subtotal=total_sales - total_service_fee,
+        subtotal=total_sales - total_service_fee - total_delivery_fee,
         service_fee_percent=0.0,
-        service_fee_amount=total_service_fee,
+        service_fee_amount=total_service_fee + total_delivery_fee,
         total_amount=total_sales,
         payment_method="summary",
         cash_amount=total_cash,
@@ -1303,6 +1308,7 @@ async def get_current_shift_preview(
     total_click = 0.0
     total_debt = 0.0
     total_service_fee = 0.0
+    total_delivery_fee = 0.0
     total_waiter_earnings = 0.0
 
     waiter_map = {}
@@ -1314,7 +1320,10 @@ async def get_current_shift_preview(
         total_card += o.card_amount or 0.0
         total_click += o.click_amount or 0.0
         total_debt += o.debt_amount or 0.0
-        total_service_fee += o.service_fee_amount or 0.0
+        if o.delivery_fee_mode:
+            total_delivery_fee += o.service_fee_amount or 0.0
+        else:
+            total_service_fee += o.service_fee_amount or 0.0
         total_waiter_earnings += o.waiter_share_amount or 0.0
 
         if o.waiter_id:
@@ -1396,6 +1405,7 @@ async def get_current_shift_preview(
         "total_click": round(total_click, 2),
         "total_debt": round(total_debt, 2),
         "total_service_fee": round(total_service_fee, 2),
+        "total_delivery_fee": round(total_delivery_fee, 2),
         "total_waiter_earnings": round(total_waiter_earnings, 2),
         "waiter_breakdown": waiter_breakdown,
         "items_breakdown": items_breakdown,

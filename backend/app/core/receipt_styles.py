@@ -288,10 +288,13 @@ def styled_receipt(text, kind, appearance, paper_width, fields):
             row(cyr(item['note']), role='meta')
     rule()
     if kind == 'customer':
-        row('Подытог', money(fields['subtotal']), role='total', widths=[3, 2])
-        if fields.get('service_fee_percent'):
+        if fields.get('service_fee_percent') or fields.get('service_fee_amount'):
             fee_label = 'Обслуживание' if paper_width == 80 else 'Хизмат'
-            row(fee_label, f"{fmt_percent(fields['service_fee_percent'])}%", role='total', widths=[3, 2])
+            if fields.get('order_type') == 'delivery':
+                fee_label = 'Доставка'
+            value = (f"{fmt_percent(fields['service_fee_percent'])}%" if fields.get('service_fee_percent')
+                     else money(fields['service_fee_amount']))
+            row(fee_label, value, role='total', widths=[3, 2])
         if fields.get('discount'):
             row('Скидка', money(fields['discount']), role='total', widths=[3, 2])
         row('Итого', money(fields['total']), role='total', widths=[3, 2])

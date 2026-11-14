@@ -19,6 +19,8 @@ from sqlalchemy.orm import selectinload
 from typing import List, Optional, Dict, Any
 
 from app.core.database import get_db
+from app.core.money import money_sum, percent
+from app.core.order_fees import combined_fees, initial_fees, order_fee_amount
 from app.core.transactions import lock_rows
 from app.core.deposits import set_deposit, record_movement
 from app.core.security import require_role, get_optional_current_user
@@ -806,26 +808,13 @@ async def get_table_bill(
                 items_map[key]["special_notes"].append(item.special_note)
             subtotal += item.total_price
 
-    # Xizmat haqi foizi buyurtmaning o'zidan olinadi. Ilgari bu yerda 10%
-    # qattiq yozilgan edi: ofitsiant panelida 12%, chekda 10% chiqib,
-    # ikki xil summa ko'rinardi (masalan 705 600 va 693 000).
-    fee_candidates = [o.service_fee_percent for o in orders if o.service_fee_percent is not None]
-    if fee_candidates:
-        service_fee_percent = fee_candidates[0]
-    else:
-        set_res = await db.execute(
-            select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id)
-        )
-        rsettings = set_res.scalar_one_or_none()
-        # 0% ham haqiqiy qiymat — `or 12.0` yozilsa restoran xizmat
-        # haqini butunlay o'chirganda ham 12% chiqib ketardi.
-        cfg = rsettings.service_fee_percent if rsettings else None
-        service_fee_percent = 12.0 if cfg is None else float(cfg)
-
-    service_fee_amount = round(sum(round(sum(i.total_price or 0 for i in o.items) *
-        ((o.service_fee_percent if o.service_fee_percent is not None else service_fee_percent) / 100), 2) for o in orders), 2)
-    discount = sum(o.discount or 0 for o in orders)
-    grand_total = round(subtotal + service_fee_amount - discount, 2)
+    fallback = 12.0
+    if not orders or any(o.service_fee_percent is None for o in orders):
+        settings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id))
+        fallback, _ = initial_fees("dine_in", settings)
+    service_fee_percent, service_fee_amount, mixed_rates = combined_fees(orders, fallback)
+    discount = money_sum(o.discount for o in orders)
+    grand_total = money_sum([subtotal, service_fee_amount, -discount])
     advance = (table.deposit_amount or 0) if has_open_bill else sum(o.advance_amount or 0 for o in orders)
 
     restaurant = table.restaurant
@@ -856,6 +845,7 @@ async def get_table_bill(
         order_numbers=order_numbers,
         items=items_list,
         subtotal=subtotal,
+        mixed_service_fees=mixed_rates,
         service_fee_percent=service_fee_percent,
         service_fee_amount=service_fee_amount,
         discount=discount,
@@ -1038,7 +1028,7 @@ async def remove_bill_items(
         pct = o.service_fee_percent if o.service_fee_percent is not None else cfg_fee
         o.subtotal = round(subtotal, 2)
         o.service_fee_percent = pct
-        o.service_fee_amount = round(subtotal * (float(pct) / 100.0), 2)
+        o.service_fee_amount = order_fee_amount(o, subtotal, pct)
         o.total = round(max(0.0, subtotal + o.service_fee_amount - (o.discount or 0.0)), 2)
         if not o.items:
             o.status = OrderStatus.CANCELLED
@@ -1117,9 +1107,10 @@ async def set_table_service_fee(
             detail=f"Stol #{table.number} da ochiq hisob yo'q — foizni o'zgartirib bo'lmaydi.",
         )
 
+    if any(o.order_type in ("takeaway", "delivery") for o in orders):
+        raise HTTPException(409, "Bu hisobda stol tarifidan boshqa buyurtma bor")
     old_percent = orders[0].service_fee_percent if orders else None
     pct = round(float(payload.percent), 2)
-    from app.core.money import money_sum, percent
     for o in orders:
         subtotal = sum((i.total_price or 0.0) for i in o.items)
         o.service_fee_percent = pct
@@ -1271,16 +1262,11 @@ async def print_table_bill(
             })
             subtotal += it.total_price
 
-    # Xizmat haqi foizi BUYURTMADAN olinadi. Kassir shu stol uchun
-    # foizni o'zgartirgan bo'lsa (masalan VIP xonaga 15%), chekda ham
-    # aynan shu foiz chiqishi kerak — aks holda ekranda bir summa,
-    # qog'ozda boshqa summa bo'lib qoladi.
-    fee_candidates = [o.service_fee_percent for o in target_orders
-                      if o.service_fee_percent is not None]
-    _cfg = getattr(settings, "service_fee_percent", None)
-    fee_pct = fee_candidates[0] if fee_candidates else (12.0 if _cfg is None else float(_cfg))
-    fee_amount = round(subtotal * (fee_pct / 100.0), 2)
-    grand_total = subtotal + fee_amount
+    fallback, _ = initial_fees("dine_in", settings)
+    fee_pct, fee_amount, _ = combined_fees(target_orders, fallback)
+    discount = money_sum(o.discount for o in target_orders)
+    grand_total = money_sum([subtotal, fee_amount, -discount])
+    advance = (table.deposit_amount or 0) if active_orders else money_sum(o.advance_amount for o in target_orders)
     rest_name = receipt_title(settings, table.restaurant)
     table_disp = f"{table.room or 'Zal'} N#{table.number}".strip()
     waiter_disp = ", ".join(waiter_names) if waiter_names else (current_user.full_name or current_user.username)
@@ -1300,7 +1286,8 @@ async def print_table_bill(
         subtotal=subtotal,
         service_fee_percent=fee_pct,
         service_fee_amount=fee_amount,
-        discount=0.0,
+        discount=discount,
+        advance_amount=advance,
         total=grand_total,
         receipt_note=target_orders[0].receipt_note if target_orders else None,
         footer_text=settings.receipt_footer if settings else "Ташрифингиз учун раҳмат! Яна келинг!",
@@ -1322,6 +1309,7 @@ async def print_table_bill(
         service_fee_percent=fee_pct,
         service_fee_amount=fee_amount,
         total_amount=grand_total,
+        advance_amount=advance,
         payment_method="pre_check",
         items_json=items_for_receipt,
         raw_text=bill_text,

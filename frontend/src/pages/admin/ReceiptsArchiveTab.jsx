@@ -319,7 +319,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right text-zinc-400">
-                        {r.service_fee_amount > 0 ? `${r.service_fee_amount.toLocaleString()} (${r.service_fee_percent}%)` : '0%'}
+                        {r.service_fee_amount > 0 ? `${r.service_fee_amount.toLocaleString()}${r.service_fee_percent ? ` (${r.service_fee_percent}%)` : ''}` : '0%'}
                       </td>
                       <td className="py-3 px-3.5 text-right font-black text-white text-sm">
                         {r.total_amount?.toLocaleString()} so'm

@@ -32,7 +32,7 @@ function InlineTableBill({ bill, onEditFee, feeEditor, busy }) {
     </div>
     <dl className="p-3 border-t border-slate-600 space-y-2 text-sm tabular-nums">
       <div className="flex justify-between gap-3 text-slate-300"><dt>Taomlar</dt><dd>{money(bill.subtotal)} so‘m</dd></div>
-      <div className="flex items-start justify-between gap-3 text-slate-300"><dt>Xizmat haqi ({money(bill.service_fee_percent)}%)<button type="button" className={`${button} mt-2 flex text-xs`} disabled={busy || !!feeEditor} onClick={onEditFee}>Foizni o‘zgartirish</button></dt><dd className="whitespace-nowrap">{money(bill.service_fee_amount)} so‘m</dd></div>
+      <div className="flex items-start justify-between gap-3 text-slate-300"><dt>Xizmat haqi{!bill.mixed_service_fees && ` (${money(bill.service_fee_percent)}%)`}<button type="button" className={`${button} mt-2 flex text-xs`} disabled={busy || !!feeEditor} onClick={onEditFee}>Foizni o‘zgartirish</button></dt><dd className="whitespace-nowrap">{money(bill.service_fee_amount)} so‘m</dd></div>
       {feeEditor && <div><dt className="sr-only">Komissiya sozlamalari</dt><dd>{feeEditor}</dd></div>}
       {Number(bill.discount) > 0 && <div className="flex justify-between gap-3 text-slate-300"><dt>Chegirma</dt><dd>−{money(bill.discount)} so‘m</dd></div>}
       <div className="flex justify-between gap-3 font-semibold text-slate-100"><dt>Jami hisob</dt><dd data-testid="table-bill-total">{money(bill.grand_total)} so‘m</dd></div>

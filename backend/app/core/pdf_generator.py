@@ -301,12 +301,9 @@ def generate_checkout_receipt_pdf_sync(data: Dict[str, Any]) -> str:
         grand_total = float(data["total"] if data.get("total") is not None else (subtotal + fee_amt - discount))
 
         c.setFont(_font_regular, 7.5)
-        c.drawString(margin, y, "Oraliq jami:")
-        c.drawRightString(page_width - margin, y, _fmt_money(subtotal))
-        y -= 10.0
-
-        if fee_pct > 0:
-            c.drawString(margin, y, f"Xizmat haqi ({fee_pct:.0f}%):")
+        if fee_pct > 0 or fee_amt > 0:
+            label = "Dastavka" if data.get("order_type") == "delivery" else "Xizmat haqi"
+            c.drawString(margin, y, f"{label} ({fee_pct:g}%):" if fee_pct else f"{label}:")
             c.drawRightString(page_width - margin, y, _fmt_money(fee_amt))
             y -= 10.0
 

@@ -66,6 +66,8 @@ class Order(Base):
     # Moliyaviy va To'lovlar
     subtotal = Column(Float, default=0.0)                # Taomlar yig'indisi (chegirmasiz)
     service_fee_percent = Column(Float, default=12.0)    # Xizmat haqi foizi (masalan 12%, 13%)
+    delivery_fee_mode = Column(String(12), nullable=True)
+    service_fee_fixed = Column(Float, nullable=False, default=0, server_default="0")
     service_fee_amount = Column(Float, default=0.0)     # Xizmat haqi summasi
     discount = Column(Float, default=0.0)                # Chegirma
     total = Column(Float, default=0.0)                   # Jami to'lov (subtotal + service_fee - discount)
