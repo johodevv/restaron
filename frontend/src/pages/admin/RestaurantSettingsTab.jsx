@@ -364,7 +364,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         printer_kitchen2_name: printerKitchen2Name.trim() || undefined,
         kitchen1_title: kitchen1Title.trim() || undefined,
         kitchen2_title: kitchen2Title.trim() || undefined,
-        printer_bar_name: '',
+        printer_bar_name: printerBarName.trim(),
         bar_title: barTitle.trim() || undefined,
         auto_print_kitchen: autoPrintKitchen,
         auto_print_customer_bill: autoPrintCustomerBill,
@@ -1258,15 +1258,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-black uppercase tracking-wider">
-                    Ichimliklar • Kassa USB
+                    Ichimliklar
                   </span>
                   <span className="text-base">🥤</span>
                 </div>
                 <div className="text-sm font-bold text-white">Bar / Ichimliklar Stansiyasi</div>
                 <p className="text-[11px] text-theme-muted leading-relaxed">
-                  Taom kartasida "🥤 Bar" stansiyasi tanlangan bo'lsa (suv, choy,
-                  ichimliklar) begunok kassadagi USB printerdan chiqadi.
-                  Shu printerdan mijozning yakuniy hisobi ham chiqariladi.
+                  Bar tanlangan taomlar quyida ko‘rsatilgan printerga yuboriladi. Maydon bo‘sh bo‘lsa, kassa printeridan foydalaniladi.
                 </p>
 
                 <div className="pt-2 space-y-2">
@@ -1281,7 +1279,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     />
                   </div>
                   <div>
-                    <p className="text-xs text-purple-300">Ichimliklar kassadagi USB printerga chiqadi: {printerCustomerName || 'Kassa printerini sozlang'}</p>
+                    <label htmlFor="settings-bar-printer" className="block text-xs text-purple-300">Bar printeri</label>
+                    <input id="settings-bar-printer" value={printerBarName} onChange={e => setPrinterBarName(e.target.value)}
+                      placeholder={printerCustomerName || 'Windows printer nomi yoki IP manzili'} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-theme-border text-xs text-white" />
                   </div>
                 </div>
               </div>
@@ -1289,7 +1289,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <button
                 type="button"
                 disabled={testPrintLoading.p4}
-                onClick={() => handleTestPrint('p4', printerCustomerName, barTitle || 'BAR')}
+                onClick={() => handleTestPrint('p4', printerBarName.trim() || printerCustomerName, barTitle || 'BAR')}
                 className="w-full py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />

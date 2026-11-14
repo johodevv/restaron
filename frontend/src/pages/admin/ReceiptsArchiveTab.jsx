@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
+import { reportDateRange } from '../../utils/reportDates';
 import {
   Receipt,
   Printer,
@@ -23,12 +24,37 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   const [search, setSearch] = useState('');
   const [receiptType, setReceiptType] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
-  const [fromDay, setFromDay] = useState('');
-  const [toDay, setToDay] = useState('');
+  const [dateMode, setDateMode] = useState('today');
+  const [{ start: fromDay, end: toDay }, setRange] = useState(() => reportDateRange('today'));
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
   const requestRef = useRef(0);
+
+  const selectDates = (mode, range) => {
+    setPage(0);
+    setDateMode(mode);
+    setRange(range);
+  };
+
+  useEffect(() => {
+    if (dateMode !== 'today') return;
+    const update = () => {
+      const today = reportDateRange('today');
+      if (fromDay !== today.start) {
+        setRange(today);
+        setPage(0);
+      }
+    };
+    const timer = setInterval(update, 15000);
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [dateMode, fromDay]);
 
   // Thermal Receipt Modal
   const [thermalModalOpen, setThermalModalOpen] = useState(false);
@@ -130,7 +156,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       {(() => {
         // Oshxona begunoklari pul emas — ularni hisobga qo'shmaymiz.
         const paid = receipts.filter(
-          (r) => r.receipt_type !== 'kitchen' && (r.total_amount || 0) > 0
+          (r) => r.receipt_type === 'final_bill' && (r.total_amount || 0) > 0
         );
         const jami = paid.reduce((s, r) => s + (r.total_amount || 0), 0);
         const byMethod = (m) =>
@@ -181,12 +207,13 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       <div className="p-4 rounded-2xl bg-black/40 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs text-theme-muted">Sanadan (Toshkent)
-            <input type="date" aria-label="Boshlanish sanasi" value={fromDay} onChange={e => { setFromDay(e.target.value); setPage(0); }} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
+            <input type="date" aria-label="Boshlanish sanasi" value={fromDay} onChange={e => selectDates('custom', { start: e.target.value, end: toDay })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
           </label>
           <label className="text-xs text-theme-muted">Sanagacha (shu kun ham)
-            <input type="date" aria-label="Tugash sanasi" value={toDay} onChange={e => { setToDay(e.target.value); setPage(0); }} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
+            <input type="date" aria-label="Tugash sanasi" value={toDay} onChange={e => selectDates('custom', { start: fromDay, end: e.target.value })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
           </label>
-          {(fromDay || toDay) && <button type="button" onClick={() => { setFromDay(''); setToDay(''); setPage(0); }} className="min-h-[44px] px-3 text-xs text-theme-muted">Sanani tozalash</button>}
+          <button type="button" aria-pressed={dateMode === 'today'} onClick={() => selectDates('today', reportDateRange('today'))} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">Bugun</button>
+          <button type="button" aria-pressed={dateMode === 'all'} onClick={() => selectDates('all', { start: '', end: '' })} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">Barcha kunlar</button>
           {/* Receipt Type Filter */}
           <select
             value={receiptType}

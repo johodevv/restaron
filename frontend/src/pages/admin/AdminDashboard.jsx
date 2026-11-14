@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
+import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
 import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -182,6 +185,29 @@ export const AdminDashboard = () => {
       const [statsData, menuData, tablesData, staffData, callsData, reviewsData, lanData, zonesData, ordersData] = await Promise.all([
         (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
         api.get(`/menu/full/${restaurantId}`).catch(() => []),
+  const categoryDialogRef = useDialogFocus(showCategoryModal, () => setShowCategoryModal(false));
+  const dishDialogRef = useDialogFocus(showDishModal, () => setShowDishModal(false));
+  useNavigationOverlay('menu-category', showCategoryModal, setShowCategoryModal);
+  useNavigationOverlay('menu-dish', showDishModal, setShowDishModal);
+  const [printerSettings, setPrinterSettings] = useState(null);
+  useEffect(() => {
+    if (!showDishModal) return;
+    let active = true;
+    setPrinterSettings(null);
+    api.get(`/restaurants/${restaurantId}`).then(data => {
+      if (active) setPrinterSettings(data.settings || {});
+    }).catch(() => { if (active) setPrinterSettings(null); });
+    return () => { active = false; };
+  }, [showDishModal, restaurantId]);
+  const stationPrinter = printerSettings && ({
+    hot_kitchen: printerSettings.printer_kitchen1_name,
+    cold_kitchen: printerSettings.printer_kitchen2_name,
+    bar: printerSettings.printer_bar_name || printerSettings.printer_customer_name,
+    customer_only: printerSettings.printer_customer_name,
+    all_kitchens: [printerSettings.printer_kitchen1_name, printerSettings.printer_kitchen2_name]
+      .map(name => name || 'Belgilanmagan').join(' / '),
+  })[dishKitchenStation];
+
         api.get(`/tables/?restaurant_id=${restaurantId}`).catch(error => { setTablesError(error.message); return null; }),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}&is_active=true`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => []),
@@ -1451,22 +1477,23 @@ export const AdminDashboard = () => {
       </div>
 
       {/* ─── MODAL: CATEGORY CREATE / EDIT ───────────────────────────── */}
-      {showCategoryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-8 space-y-5 shadow-2xl">
-            <button
+      {showCategoryModal && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+          <div role="dialog" aria-modal="true" aria-labelledby="category-editor-title" ref={categoryDialogRef} className="relative flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-3 sm:p-5 gap-3 shadow-2xl">
+            <button aria-label="Yopish" data-dialog-autofocus
               onClick={() => setShowCategoryModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <h3 id="category-editor-title" className="shrink-0 pr-10 text-lg font-bold text-white flex items-center gap-2">
               <Layers className="w-5 h-5 text-theme-primary" />
               <span>{editingCategory ? 'Kategoriyani Tahrirlash' : 'Yangi Kategoriya Qo\'shish'}</span>
             </h3>
 
-            <form onSubmit={handleSaveCategory} className="space-y-3.5">
+            <form onSubmit={handleSaveCategory} className="flex min-h-0 flex-col gap-2">
+              <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3.5 px-1">
               <div>
                 <label className="block text-xs font-semibold text-theme-muted mb-1">
                   Kategoriya Nomi (O'zbekcha): *
@@ -1558,7 +1585,8 @@ export const AdminDashboard = () => {
                 </div>
               </div>
 
-              <div className="pt-3 flex items-center justify-end gap-2">
+              </div>
+              <div className="shrink-0 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowCategoryModal(false)}
@@ -1576,26 +1604,26 @@ export const AdminDashboard = () => {
             </form>
           </div>
         </div>
-      )}
+      , document.body)}
 
       {/* ─── MODAL: DISH CREATE / EDIT ───────────────────────────── */}
-      {showDishModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
-          <div className="relative w-full max-w-lg rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-8 space-y-5 shadow-2xl my-8">
-            <button
+      {showDishModal && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+          <div role="dialog" aria-modal="true" aria-labelledby="dish-editor-title" ref={dishDialogRef} className="relative flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden w-full max-w-lg rounded-3xl glass-card border border-theme-border bg-theme-surface p-3 sm:p-5 gap-3 shadow-2xl">
+            <button aria-label="Yopish" data-dialog-autofocus
               onClick={() => setShowDishModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <h3 id="dish-editor-title" className="shrink-0 pr-10 text-lg font-bold text-white flex items-center gap-2">
               <UtensilsCrossed className="w-5 h-5 text-theme-primary" />
               <span>{editingDish ? 'Taomni Tahrirlash' : 'Yangi Taom Qo\'shish'}</span>
             </h3>
 
-            <form onSubmit={handleSaveDish} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={handleSaveDish} className="min-h-0 flex flex-col gap-2">
+              <div className="min-h-0 overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 gap-3 px-1">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
                     Taom Nomi: *
@@ -1624,8 +1652,8 @@ export const AdminDashboard = () => {
                 </div>
 
                 <div className="sm:col-span-2 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30">
-                  <label className="block text-xs font-bold text-amber-300 mb-1">
-                    🖨️ Oshxona Stansiyasi (Qaysi printerdan chiqadi): *
+                  <label htmlFor="menu-dish-station" className="block text-xs font-bold text-amber-300 mb-1">
+                    🖨️ Oshxona stansiyasi *
                   </label>
                   <select
                     value={dishKitchenStation}
@@ -1633,14 +1661,14 @@ export const AdminDashboard = () => {
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white focus:outline-none focus:border-amber-400 font-bold"
                     required
                   >
-                    <option value="hot_kitchen">🍲 1-Oshxona (Qozon taomlari - osh, sho'rva, qozon kabob...)</option>
-                    <option value="cold_kitchen">🐟 2-Oshxona (Baliq, Somsa, mangal, shashlik...)</option>
-                    <option value="bar">🥤 Bar (Ichimliklar / Choyxona) [4-Printer]</option>
-                    <option value="customer_only">🧾 Kassa (Kassadagi USB printer — suv, non, desert)</option>
+                    <option value="hot_kitchen">{printerSettings?.kitchen1_title || '1-Oshxona'}</option>
+                    <option value="cold_kitchen">{printerSettings?.kitchen2_title || '2-Oshxona'}</option>
+                    <option value="bar">{printerSettings?.bar_title || 'Bar'}</option>
+                    <option value="customer_only">Kassa</option>
                     <option value="all_kitchens">📢 Har ikkala oshxona</option>
                   </select>
                   <span className="text-[10px] text-theme-muted mt-1 block">
-                    Ofitsiant buyurtmani oshxonaga yuborganida faqat o'z stansiyasidagi printerdan begunok chiqadi.
+                    {printerSettings ? `Printer: ${stationPrinter || 'Belgilanmagan'}` : 'Printer manzili yuklanmadi yoki tekshirilmoqda.'}
                   </span>
                 </div>
 
@@ -1658,9 +1686,8 @@ export const AdminDashboard = () => {
                         ⚖️ Tortiladigan taom (baliq, go'sht, tovuq)
                       </span>
                       <span className="block text-[10px] text-theme-muted mt-0.5">
-                        Belgilansa, narx 1 kg uchun bo'ladi. Ofitsiant aniq og'irlikni
-                        kiritmaguncha chek chiqmaydi — shunda mijoz chekda nechchi kg
-                        olganini va aynan shuning pulini ko'radi.
+                        Narx tanlangan birlik uchun. Buyurtmani oshxonaga darhol yuborish mumkin.
+                        Mijoz hisobini chiqarish uchun miqdor yoki yakuniy narxni kiriting.
                       </span>
                     </span>
                   </label>
@@ -1705,7 +1732,7 @@ export const AdminDashboard = () => {
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
                     Kategoriya: *
                   </label>
-                  <select
+                  <select id="menu-dish-station"
                     value={dishCategory}
                     onChange={(e) => setDishCategory(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white focus:outline-none focus:border-theme-primary"
@@ -1718,27 +1745,6 @@ export const AdminDashboard = () => {
                       </option>
                     ))}
                   </select>
-                </div>
-
-                {/* Printer / Oshxona stansiyasi sozlamasi */}
-                <div className="sm:col-span-2 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
-                  <label className="block text-xs font-bold text-amber-300">
-                    🖨️ Qaysi printerdan chiqsin? (Oshxona stansiyasi):
-                  </label>
-                  <select
-                    value={dishKitchenStation}
-                    onChange={(e) => setDishKitchenStation(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white font-bold focus:outline-none focus:border-amber-400 cursor-pointer"
-                  >
-                    <option value="hot_kitchen">🫕 1-Oshxona (Qozon taomlari — Osh, Sho'rva, Lag'mon, Qozon kabob...) [2-Printer]</option>
-                    <option value="cold_kitchen">🐟 2-Oshxona (Baliq, Somsa, Shashlik, Mangal, Salatlar...) [3-Printer]</option>
-                    <option value="bar">🥤 Bar (Ichimliklar, choy) [4-Printer]</option>
-                    <option value="customer_only">🧾 Kassa (Kassadagi USB printer — suv, non, desert)</option>
-                    <option value="all_kitchens">📢 Barcha oshxonalarga (1- va 2-oshxona ikkalasidan ham chiqarilsin)</option>
-                  </select>
-                  <p className="text-[10px] text-theme-muted">
-                    Ofitsiant zakaz olib "Buyurtmani tasdiqlash"ni bosganda, ushbu taom avtomatik ravishda tanlangan printerdan chop etiladi.
-                  </p>
                 </div>
 
                 <div>
@@ -1842,7 +1848,7 @@ export const AdminDashboard = () => {
                 </div>
               </div>
 
-              <div className="pt-3 flex items-center justify-end gap-2 border-t border-theme-border/60">
+              <div className="shrink-0 pt-2 flex items-center justify-end gap-2 border-t border-theme-border/60">
                 <button
                   type="button"
                   onClick={() => setShowDishModal(false)}
@@ -1861,7 +1867,7 @@ export const AdminDashboard = () => {
             </form>
           </div>
         </div>
-      )}
+      , document.body)}
 
       <ThermalReceiptModal
         isOpen={thermalOpen}
