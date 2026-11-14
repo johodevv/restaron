@@ -9,7 +9,7 @@ export default function StaffDismissDialog({ staff, busy, onClose, onConfirm, er
     <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="dismiss-staff-title" aria-describedby="dismiss-staff-description" className="w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 text-slate-100 p-5 shadow-2xl">
       <h2 id="dismiss-staff-title" className="text-xl font-bold">Xodimni bo‘shatish</h2>
       <p className="mt-3 text-base font-semibold break-words">{staff.full_name || staff.username}</p>
-      <p id="dismiss-staff-description" className="mt-3 text-sm text-slate-300 leading-relaxed">Xodimning tizimga kirishi yopiladi va xodimlar ro‘yxatidan olib tashlanadi. Oldingi buyurtmalari, hisoblari va ish tarixi saqlanadi.</p>
+      <p id="dismiss-staff-description" className="mt-3 text-sm text-slate-300 leading-relaxed">Xodimning tizimga kirishi yopiladi. Uni «Bo‘shatilgan» ro‘yxatidan topasiz. Oldingi buyurtmalari, hisoblari va ish tarixi saqlanadi.</p>
       {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
       <div className="mt-5 flex flex-wrap gap-3">
         <button type="button" disabled={busy} onClick={onClose} className="flex-1 min-h-[48px] px-4 rounded-xl border border-slate-600 bg-slate-800 font-semibold disabled:opacity-50">Bekor qilish</button>

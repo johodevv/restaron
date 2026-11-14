@@ -1,4 +1,5 @@
 import logging
+import json
 import asyncio
 import weakref
 from time import perf_counter
@@ -261,6 +262,8 @@ def _sync_schema_migrations(sync_conn):
             ("unit", "VARCHAR(10) DEFAULT 'dona'"),
         ],
         "users": [
+            ("is_dismissed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("released_username", "VARCHAR(50)"),
             ("pos_favorites", "JSON"),
             ("pos_menu_quantities", "BOOLEAN NOT NULL DEFAULT TRUE"),
             ("tokens_valid_after", "FLOAT NOT NULL DEFAULT 0"),
@@ -286,6 +289,9 @@ def _sync_schema_migrations(sync_conn):
                     added.add((table_name, col_name))
         except Exception as exc:
             raise RuntimeError(f'Schema migration failed for {table_name}') from exc
+
+    if ('users', 'is_dismissed') in added and inspect(sync_conn).has_table('audit_logs'):
+        _backfill_dismissed_users(sync_conn)
 
     if ('order_items', 'name_snapshot') in added:
         sync_conn.execute(text('UPDATE order_items SET name_snapshot = (SELECT name FROM menu_items WHERE menu_items.id = order_items.menu_item_id) WHERE name_snapshot IS NULL'))
@@ -328,6 +334,35 @@ def _sync_schema_migrations(sync_conn):
             ))
         except Exception:
             pass
+
+
+def _backfill_dismissed_users(conn):
+    # Old DELETE recorded user_deactivated. A later PATCH of is_active supersedes it.
+    rows = conn.execute(text("""
+        SELECT u.id, a.action, a.details FROM users u JOIN audit_logs a
+          ON a.entity_type = 'user' AND a.entity_id = CAST(u.id AS VARCHAR)
+          AND a.restaurant_id = COALESCE(u.restaurant_id, 1)
+        WHERE u.is_active = FALSE AND a.action IN ('user_updated', 'user_deactivated')
+        ORDER BY a.id DESC
+    """))
+    resolved = set()
+    dismissed = []
+    for user_id, action, details in rows:
+        if user_id in resolved:
+            continue
+        if action == 'user_updated':
+            if isinstance(details, str):
+                try:
+                    details = json.loads(details)
+                except ValueError:
+                    continue
+            if not isinstance(details, dict) or 'is_active' not in (details.get('updated_fields') or []):
+                continue
+        else:
+            dismissed.append({'id': user_id})
+        resolved.add(user_id)
+    if dismissed:
+        conn.execute(text('UPDATE users SET is_dismissed = TRUE WHERE id = :id'), dismissed)
 
 
 def _sync_database_indexes(sync_conn):

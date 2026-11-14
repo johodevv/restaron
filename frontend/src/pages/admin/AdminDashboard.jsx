@@ -13,6 +13,7 @@ import ThermalReceiptModal from '../../components/ThermalReceiptModal';
 import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import TablesTab from './TablesTab';
 import StaffDismissDialog from '../../components/StaffDismissDialog';
+import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
 import { AdminPrimaryNavigation, AdminSectionNavigation } from '../../components/AdminNavigation';
 import { resolveQrBaseUrl } from '../../utils/tableDirectory';
 import { DebtsTab } from './DebtsTab';
@@ -111,6 +112,8 @@ export const AdminDashboard = () => {
   const [tables, setTables] = useState([]);
   const [tablesError, setTablesError] = useState('');
   const [staff, setStaff] = useState([]);
+  const [staffStatus, setStaffStatus] = useState('active');
+  const visibleStaff = staff.filter(person => staffStatus === 'all' || person.employment_status === staffStatus);
   const [waiterCalls, setWaiterCalls] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [recentOrders, setRecentOrders] = useState([]);
@@ -145,6 +148,8 @@ export const AdminDashboard = () => {
   const [newStaffFullName, setNewStaffFullName] = useState('');
   const [newStaffPassword, setNewStaffPassword] = useState('');
   const [newStaffRole, setNewStaffRole] = useState('waiter');
+  const [loginOwner, setLoginOwner] = useState(null);
+  const newStaffNameRef = useRef(null);
 
   // Zonalar (stol kategoriyalari): Zal, Terrassa, 2-qavat, VIP
   const [zones, setZones] = useState([]);
@@ -180,11 +185,6 @@ export const AdminDashboard = () => {
   const [dishIsAvailable, setDishIsAvailable] = useState(true);
   const [savingDish, setSavingDish] = useState(false);
 
-  const loadAll = async () => {
-    try {
-      const [statsData, menuData, tablesData, staffData, callsData, reviewsData, lanData, zonesData, ordersData] = await Promise.all([
-        (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
-        api.get(`/menu/full/${restaurantId}`).catch(() => []),
   const categoryDialogRef = useDialogFocus(showCategoryModal, () => setShowCategoryModal(false));
   const dishDialogRef = useDialogFocus(showDishModal, () => setShowDishModal(false));
   useNavigationOverlay('menu-category', showCategoryModal, setShowCategoryModal);
@@ -208,8 +208,16 @@ export const AdminDashboard = () => {
       .map(name => name || 'Belgilanmagan').join(' / '),
   })[dishKitchenStation];
 
+  const loadAll = async () => {
+    try {
+      const [statsData, menuData, tablesData, staffData, callsData, reviewsData, lanData, zonesData, ordersData] = await Promise.all([
+        (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
+        api.get(`/menu/full/${restaurantId}`).catch(() => []),
         api.get(`/tables/?restaurant_id=${restaurantId}`).catch(error => { setTablesError(error.message); return null; }),
-        (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}&is_active=true`)).catch(() => []),
+        (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}`)).catch(error => {
+          setStaffNotice({ type: 'error', message: error.message || 'Xodimlar ro‘yxatini yuklab bo‘lmadi.' });
+          return null;
+        }),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/reviews/?restaurant_id=${restaurantId}`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve(null) : api.get('/stats/lan-info')).catch(() => null),
@@ -221,7 +229,7 @@ export const AdminDashboard = () => {
       setCategories(menuData || []);
       if (tablesData !== null) { setTables(tablesData || []); setTablesError(''); }
       setZones(zonesData || []);
-      setStaff(staffData || []);
+      if (staffData) setStaff(staffData);
       setWaiterCalls(callsData || []);
       setReviews(reviewsData || []);
       setRecentOrders(ordersData || []);
@@ -349,9 +357,9 @@ export const AdminDashboard = () => {
     setStaffDismissError('');
     try {
       await api.delete(`/users/${target.id}`);
-      setStaff(previous => previous.filter(person => person.id !== target.id));
+      setStaff(previous => previous.map(person => person.id === target.id ? { ...person, is_active: false, employment_status: 'dismissed' } : person));
       setStaffToDismiss(null);
-      setStaffNotice({ type: 'success', message: `${target.full_name || target.username} ro‘yxatdan olib tashlandi. Tizimga kirishi yopildi; oldingi hisob tarixi saqlangan.` });
+      setStaffNotice({ type: 'success', message: `${target.full_name || target.username} bo‘shatildi. Ish tarixi saqlandi.` });
     } catch (err) {
       setStaffDismissError(err.message || 'Xodimni bo‘shatib bo‘lmadi. Qayta urinib ko‘ring.');
     } finally { setStaffActionLoading(null); }
@@ -674,12 +682,42 @@ export const AdminDashboard = () => {
   };
 
   // ─── STAFF MANAGEMENT ──────────────────────────────────────────
+  const changeStaffActivity = async (person) => {
+    const active = !person.is_active;
+    const data = { is_active: active };
+    if (active && person.released_username) {
+      const name = window.prompt('Bu xodimning avvalgi logini boshqa odamga berilgan. Ishga qaytarish uchun yangi login kiriting.');
+      if (!name?.trim()) return;
+      data.reactivation_username = name.trim();
+    }
+    setStaffActionLoading(person.id);
+    try {
+      const updated = await api.patch(`/users/${person.id}`, data);
+      setStaff(previous => previous.map(s => s.id === updated.id ? updated : s));
+      setStaffNotice({ type: 'success', message: `${updated.full_name} — ${staffStatuses[updated.employment_status]}.` });
+    } catch (error) {
+      setStaffNotice({ type: 'error', message: error.message || 'Xodim holatini o‘zgartirib bo‘lmadi.' });
+    } finally {
+      setStaffActionLoading(null);
+    }
+  };
+
+  const selectLoginForNewStaff = person => {
+    setLoginOwner(person);
+    setNewStaffUsername(person.username);
+    setNewStaffFullName('');
+    setNewStaffPassword('');
+    setNewStaffRole('waiter');
+    newStaffNameRef.current?.focus();
+  };
+
   const handleCreateStaff = async (e) => {
     e.preventDefault();
     if (!newStaffUsername || !newStaffPassword) return;
     try {
       await api.post('/users/', {
         username: newStaffUsername.trim(),
+        reuse_dismissed_user_id: loginOwner?.id,
         full_name: newStaffFullName.trim() || newStaffUsername.trim(),
         password: newStaffPassword,
         role: newStaffRole,
@@ -688,6 +726,9 @@ export const AdminDashboard = () => {
       setNewStaffUsername('');
       setNewStaffFullName('');
       setNewStaffPassword('');
+      setLoginOwner(null);
+      setStaffStatus('active');
+      setStaffNotice({ type: 'success', message: 'Yangi xodim qo‘shildi.' });
       loadAll();
     } catch (err) {
       alert(err.message || 'Xatolik');
@@ -1257,8 +1298,12 @@ export const AdminDashboard = () => {
           >
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Plus className="w-4 h-4 text-theme-primary" />
-              <span>Yangi Xodim Akkaunti (Ofitsiant / Oshpaz / Admin)</span>
+              <span>Yangi xodim akkaunti</span>
             </h3>
+            {loginOwner && <p className="text-sm text-theme-muted">
+              @{loginOwner.username} yangi xodimga beriladi. {loginOwner.full_name}ning hisoblari o‘zida saqlanadi.
+              <button type="button" onClick={() => { setLoginOwner(null); setNewStaffUsername(''); }} className="ml-2 underline">Bekor qilish</button>
+            </p>}
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <input
@@ -1266,12 +1311,14 @@ export const AdminDashboard = () => {
                 placeholder="Login (username)"
                 value={newStaffUsername}
                 onChange={(e) => setNewStaffUsername(e.target.value)}
+                readOnly={Boolean(loginOwner)}
                 className="px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                 required
               />
               <input
                 type="text"
                 placeholder="To'liq ismi"
+                ref={newStaffNameRef}
                 value={newStaffFullName}
                 onChange={(e) => setNewStaffFullName(e.target.value)}
                 className="px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
@@ -1292,7 +1339,8 @@ export const AdminDashboard = () => {
               >
                 <option value="waiter">Ofitsiant</option>
                 <option value="chef">Oshpaz</option>
-                <option value="admin">Admin</option>
+                <option value="cashier">Kassir</option>
+                {user?.role === 'developer' && <option value="admin">Admin</option>}
               </select>
             </div>
 
@@ -1305,12 +1353,12 @@ export const AdminDashboard = () => {
           </form>
 
           <div className="space-y-3">
-            <p className="text-sm text-theme-muted">Faol xodimlar. Bo‘shatilgan xodimlar ro‘yxatdan olib tashlanadi; oldingi hisoblar saqlanadi.</p>
+            <StaffStatusFilter value={staffStatus} onChange={setStaffStatus} />
             {staffNotice && <p role={staffNotice.type === 'error' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${staffNotice.type === 'error' ? 'bg-red-950/40 border-red-700 text-red-200' : 'bg-emerald-950/40 border-emerald-700 text-emerald-200'}`}>{staffNotice.message}</p>}
           </div>
           {/* Staff List */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {staff.filter(person => person.is_active).map((s) => (
+            {visibleStaff.map((s) => (
               <div
                 key={s.id}
                 data-testid={`staff-card-${s.id}`}
@@ -1321,7 +1369,7 @@ export const AdminDashboard = () => {
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-bold text-sm text-white">{s.full_name || s.username}</h4>
-                    <div className="text-xs text-theme-muted font-mono">@{s.username}</div>
+                    <div className="text-xs text-theme-muted font-mono">{s.released_username ? `Avvalgi login @${s.released_username}` : `@${s.username}`}</div>
                     <span className="inline-block mt-2 text-[10px] uppercase font-extrabold px-2.5 py-0.5 rounded-full bg-theme-primary/20 text-theme-primary">
                       {s.role === 'waiter' ? 'Ofitsiant' : s.role === 'chef' ? 'Oshpaz' : s.role}
                     </span>
@@ -1329,17 +1377,23 @@ export const AdminDashboard = () => {
 
                   <div className="text-right text-xs">
                     <span className={`w-2 h-2 rounded-full inline-block mr-1.5 ${s.is_active ? 'bg-emerald-400' : 'bg-red-400'}`} />
-                    <span className="text-theme-muted font-medium">{s.is_active ? 'Faol' : 'Nofaol'}</span>
+                    <span className="text-theme-muted font-medium">{staffStatuses[s.employment_status]}</span>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-theme-border/60 flex items-center gap-2">
-                  {s.id === user?.id ? <span className="text-sm text-theme-muted">Bu sizning hisobingiz</span> : <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />Bo‘shatish</button>}
+                <div className="pt-3 border-t border-theme-border/60 flex flex-wrap items-center gap-2">
+                  {s.id === user?.id ? <span className="text-sm text-theme-muted">Bu sizning hisobingiz</span> : <>
+                    <button type="button" onClick={() => changeStaffActivity(s)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-theme-border font-bold text-sm">
+                      {s.is_active ? 'Vaqtincha nofaol qilish' : s.employment_status === 'dismissed' ? 'Ishga qaytarish' : 'Faollashtirish'}
+                    </button>
+                    {s.employment_status !== 'dismissed' && <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />Bo‘shatish</button>}
+                    {s.employment_status === 'dismissed' && !s.released_username && <button type="button" onClick={() => selectLoginForNewStaff(s)} className="min-h-[48px] text-sm underline">Loginni yangi xodimga berish</button>}
+                  </>}
                 </div>
               </div>
             ))}
           </div>
-          {!staff.some(person => person.is_active) && <p className="py-8 text-center text-theme-muted">Bu bo‘limda xodim yo‘q.</p>}
+          {visibleStaff.length === 0 && <p className="py-8 text-center text-theme-muted">Bu bo‘limda xodim yo‘q.</p>}
         </div>
       )}
 
@@ -1655,7 +1709,7 @@ export const AdminDashboard = () => {
                   <label htmlFor="menu-dish-station" className="block text-xs font-bold text-amber-300 mb-1">
                     🖨️ Oshxona stansiyasi *
                   </label>
-                  <select
+                  <select id="menu-dish-station"
                     value={dishKitchenStation}
                     onChange={(e) => setDishKitchenStation(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white focus:outline-none focus:border-amber-400 font-bold"
@@ -1732,7 +1786,7 @@ export const AdminDashboard = () => {
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
                     Kategoriya: *
                   </label>
-                  <select id="menu-dish-station"
+                  <select
                     value={dishCategory}
                     onChange={(e) => setDishCategory(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white focus:outline-none focus:border-theme-primary"

@@ -27,8 +27,11 @@ def validate_username(value: str) -> str:
     return value
 
 
+Username = Annotated[str, Field(min_length=3, max_length=50), AfterValidator(validate_username)]
+
+
 class UserBase(BaseModel):
-    username: Annotated[str, AfterValidator(validate_username)] = Field(..., min_length=3, max_length=50)
+    username: Username
     full_name: str = Field(..., min_length=2, max_length=100)
     phone: Optional[str] = None
     role: UserRole = UserRole.WAITER
@@ -37,9 +40,11 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: Password = Field(..., min_length=6, max_length=100)
     restaurant_id: Optional[int] = None
+    reuse_dismissed_user_id: Optional[int] = Field(default=None, gt=0)
 
 
 class UserUpdate(BaseModel):
+    reactivation_username: Optional[Username] = None
     full_name: Optional[str] = None
     phone: Optional[str] = None
     is_active: Optional[bool] = None
@@ -59,6 +64,8 @@ class UserPasswordReset(BaseModel):
 class UserResponse(UserBase):
     id: int
     is_active: bool
+    employment_status: str
+    released_username: Optional[str] = None
     is_approved: bool = True
     avatar_url: Optional[str] = None
     restaurant_id: Optional[int] = None

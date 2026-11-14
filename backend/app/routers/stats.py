@@ -20,7 +20,7 @@ from app.core.security import require_role
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.menu import MenuItem
 from app.models.table import Table
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, StaffStatusFilter
 from app.models.review import Review
 
 router = APIRouter(prefix="/stats", tags=["📊 Statistika"])
@@ -391,6 +391,7 @@ async def get_waiter_kpi_detail(
     restaurant_id: int,
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
+    staff_status: StaffStatusFilter = "active",
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
@@ -402,18 +403,20 @@ async def get_waiter_kpi_detail(
     query = (
         select(
             User.id,
-            User.username,
+            func.coalesce(User.released_username, User.username).label("username"),
             User.full_name,
             User.commission_percent,
             func.count(Order.id).label("orders_count"),
             func.coalesce(func.sum(Order.total), 0.0).label("total_sales"),
             func.coalesce(func.sum(Order.service_fee_amount), 0.0).label("total_service_fee"),
             func.coalesce(func.sum(Order.waiter_share_amount), 0.0).label("earned_share"),
+            User.employment_status.label("employment_status"),
         )
         .outerjoin(
             Order,
             and_(
                 Order.waiter_id == User.id,
+                Order.restaurant_id == restaurant_id,
                 func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
                 func.coalesce(Order.closed_at, Order.created_at) < end_utc,
                 Order.status.in_([OrderStatus.PAID, OrderStatus.SERVED]),
@@ -427,6 +430,8 @@ async def get_waiter_kpi_detail(
         .group_by(User.id)
         .order_by(User.id)
     )
+    if staff_status != "all":
+        query = query.where(User.employment_status == staff_status)
     res = await db.execute(query)
 
     kpi_list = []
@@ -440,6 +445,7 @@ async def get_waiter_kpi_detail(
             "total_sales": float(row[5] or 0.0),
             "total_service_fee": float(row[6] or 0.0),
             "earned_share": float(row[7] or 0.0),
+            "employment_status": row.employment_status,
         })
 
     return kpi_list

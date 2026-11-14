@@ -1,6 +1,7 @@
 import time
 import asyncio
 import logging
+from uuid import uuid4
 """
 Foydalanuvchilar API — Admin va Developer tomonidan boshqarish
 VAZIFA 10A: foydalanuvchilar boshqaruvi va xavfsizlik cheklovlari
@@ -15,7 +16,8 @@ from app.core.database import get_db
 from app.core.security import get_password_hash, require_role, get_current_user, revoke_user_tokens
 from app.core.audit import log_audit_event
 from app.core.transactions import lock_rows
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, StaffStatusFilter
+from app.models.restaurant import Restaurant
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserPasswordReset
 from app.core.usernames import canonical_username
 from sqlalchemy.exc import IntegrityError
@@ -129,18 +131,26 @@ async def create_user(
                 detail="Admin faqat waiter, chef yoki cashier yarata oladi. Admin va developer rollarini faqat developer yarata oladi.",
             )
 
-    # Username mavjudligini tekshirish
-    result = await db.execute(select(User).where(User.username_key == canonical_username(payload.username)))
-    if result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu username allaqachon mavjud",
-        )
-
     # Admin faqat o'z restoraniga xodim qo'sha oladi
     restaurant_id = payload.restaurant_id
     if current_role == "admin":
         restaurant_id = current_user.restaurant_id
+
+    key = canonical_username(payload.username)
+    owner = await db.scalar(select(User).where(User.username_key == key).with_for_update())
+    if payload.reuse_dismissed_user_id is not None:
+        if not owner or owner.id != payload.reuse_dismissed_user_id or owner.restaurant_id != restaurant_id:
+            raise HTTPException(409, "Login egasi o‘zgargan. Xodimlar ro‘yxatini yangilang.")
+        check_user_access(current_user, owner)
+        if owner.employment_status != "dismissed" or owner.released_username:
+            raise HTTPException(409, "Faqat bo‘shatilgan xodimning band loginini berish mumkin.")
+        owner.released_username = owner.username
+        owner.username = f"archived-{uuid4().hex}"
+        await db.flush()
+    elif owner:
+        if owner.restaurant_id == restaurant_id and owner.employment_status == "dismissed" and owner.role != UserRole.DEVELOPER:
+            raise HTTPException(409, "Bu login bo‘shatilgan xodimga tegishli. Bo‘shatilganlar ro‘yxatidan «Loginni yangi xodimga berish»ni tanlang.")
+        raise HTTPException(409, "Bu username allaqachon mavjud")
 
     new_user = User(
         username=payload.username,
@@ -160,6 +170,12 @@ async def create_user(
         if await db.scalar(select(User.id).where(User.username_key == canonical_username(payload.username))):
             raise HTTPException(409, 'Bu username allaqachon mavjud')
         raise
+    if owner:
+        audit = await log_audit_event(db, restaurant_id or 1, action="staff_login_reassigned",
+                                     user=current_user, entity_type="user", entity_id=owner.id,
+                                     details={"released_username": owner.released_username, "new_user_id": new_user.id})
+        if audit is None:
+            raise HTTPException(503, "Login o‘zgarishini tarixga saqlab bo‘lmadi.")
     await db.commit()
     await db.refresh(new_user)
     return UserResponse.model_validate(new_user)
@@ -169,6 +185,8 @@ async def create_user(
 async def list_users(
     role: Optional[UserRole] = None,
     is_active: Optional[bool] = None,
+    staff_status: StaffStatusFilter = "all",
+    restaurant_id: Optional[int] = None,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
@@ -184,6 +202,10 @@ async def list_users(
 
     if role:
         query = query.where(User.role == role)
+    if current_role == "developer" and restaurant_id is not None:
+        query = query.where(User.restaurant_id == restaurant_id)
+    if staff_status != "all":
+        query = query.where(User.employment_status == staff_status)
     if is_active is not None:
         query = query.where(User.is_active == is_active)
 
@@ -225,6 +247,12 @@ async def update_user(
     check_user_access(current_user, user)
 
     update_data = payload.model_dump(exclude_unset=True)
+    reactivation_username = update_data.pop("reactivation_username", None)
+    if "is_active" in update_data and update_data["is_active"] is None:
+        raise HTTPException(422, "Xodimning holatini tanlang.")
+    if reactivation_username and not (update_data.get("is_active") is True and user.released_username):
+        raise HTTPException(422, "Yangi login avvalgi logini berilgan xodim ishga qaytganda kiritiladi.")
+    previous_status = user.employment_status
 
     # O'z profilini adashib nofaol qilib qo'yishdan himoya
     if current_user.id == user.id and update_data.get("is_active") is False:
@@ -236,6 +264,7 @@ async def update_user(
     # Restoranning oxirgi faol admin'ini nofaol qilishga yo'l qo'yma (400)
     target_role = user.role.value if hasattr(user.role, "value") else str(user.role)
     if update_data.get("is_active") is False and target_role == "admin" and user.is_active:
+        await lock_rows(db, Restaurant, [user.restaurant_id])
         res = await db.execute(
             select(func.count(User.id)).where(
                 User.restaurant_id == user.restaurant_id,
@@ -251,6 +280,15 @@ async def update_user(
                 detail="Restoranning oxirgi faol adminini nofaol qilib bo'lmaydi",
             )
 
+    if update_data.get("is_active") is True:
+        if user.released_username:
+            if not reactivation_username:
+                raise HTTPException(409, "Avvalgi login boshqa xodimga berilgan. Ishga qaytarish uchun yangi login kiriting.")
+            if await db.scalar(select(User.id).where(User.username_key == canonical_username(reactivation_username))):
+                raise HTTPException(409, "Bu username allaqachon mavjud")
+            user.username = reactivation_username
+            user.released_username = None
+        user.is_dismissed = False
     for field, value in update_data.items():
         setattr(user, field, value)
 
@@ -258,7 +296,15 @@ async def update_user(
     if update_data.get("is_active") is False:
         user.tokens_valid_after = time.time()
 
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        if not reactivation_username:
+            raise
+        await db.rollback()
+        if await db.scalar(select(User.id).where(User.username_key == canonical_username(reactivation_username))):
+            raise HTTPException(409, "Bu username allaqachon mavjud")
+        raise
     audit = await log_audit_event(
         db=db,
         restaurant_id=user.restaurant_id or 1,
@@ -266,7 +312,8 @@ async def update_user(
         user=current_user,
         entity_type="user",
         entity_id=user.id,
-        details={"updated_fields": list(update_data.keys()), "target_username": user.username},
+        details={"updated_fields": list(update_data.keys()), "target_username": user.username,
+                 "previous_status": previous_status, "new_status": user.employment_status},
     )
     if audit is None:
         raise HTTPException(503, "Xodim o‘zgarishini tarixga saqlab bo‘lmadi. O‘zgarish bekor qilindi; qayta urinib ko‘ring.")
@@ -356,6 +403,7 @@ async def delete_user(
     # Restoranning oxirgi faol admin'ini nofaol qilishga yo'l qo'yma (400)
     target_role = user.role.value if hasattr(user.role, "value") else str(user.role)
     if target_role == "admin" and user.is_active:
+        await lock_rows(db, Restaurant, [user.restaurant_id])
         res = await db.execute(
             select(func.count(User.id)).where(
                 User.restaurant_id == user.restaurant_id,
@@ -371,11 +419,12 @@ async def delete_user(
                 detail="Restoranning oxirgi faol adminini nofaol qilib bo'lmaydi",
             )
 
-    if not user.is_active:
+    if user.is_dismissed:
         return {"message":"Foydalanuvchi nofaol qilindi", "detail":"Foydalanuvchi nofaol qilindi", "user_id":user.id, "is_active":False, "already_inactive":True}
 
     # Save deactivation and its audit together; preserve historical foreign keys.
     user.is_active = False
+    user.is_dismissed = True
     user.tokens_valid_after = time.time()
 
     await db.flush()

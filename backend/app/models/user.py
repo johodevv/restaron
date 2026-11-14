@@ -7,9 +7,11 @@ import enum
 from datetime import datetime
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Enum as SAEnum, ForeignKey, func, JSON
+    Enum as SAEnum, ForeignKey, func, JSON, false, case
 )
 from sqlalchemy.orm import relationship, validates
+from sqlalchemy.ext.hybrid import hybrid_property
+from typing import Literal
 from app.core.usernames import canonical_username
 from app.core.database import Base
 
@@ -20,6 +22,9 @@ class UserRole(str, enum.Enum):
     CASHIER = "cashier"       # Kassir (AliPoster kassa boshqaruvi)
     WAITER = "waiter"         # Ofitsiant
     CHEF = "chef"             # Oshpaz
+
+
+StaffStatusFilter = Literal["active", "paused", "dismissed", "all"]
 
 
 class User(Base):
@@ -36,6 +41,8 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     role = Column(SAEnum(UserRole), nullable=False, default=UserRole.WAITER)
     is_active = Column(Boolean, default=True)
+    is_dismissed = Column(Boolean, nullable=False, default=False, server_default=false())
+    released_username = Column(String(50), nullable=True)
     is_approved = Column(Boolean, default=False, nullable=False)
     avatar_url = Column(String(500), nullable=True)
     # Ofitsiant xizmat haqi ulushi / komissiya foizi (masalan: 3.0%)
@@ -55,6 +62,16 @@ class User(Base):
 
     def __repr__(self):
         return f"<User {self.username} ({self.role})>"
+
+    @hybrid_property
+    def employment_status(self):
+        if self.is_active:
+            return "active"
+        return "dismissed" if self.is_dismissed else "paused"
+
+    @employment_status.expression
+    def employment_status(cls):
+        return case((cls.is_active.is_(True), "active"), (cls.is_dismissed.is_(True), "dismissed"), else_="paused")
 
     @validates('username')
     def set_username_key(self, name, value):
