@@ -217,6 +217,24 @@ class RepositoryFixture(unittest.TestCase):
         (instance.work / 'resolved-requirements.txt').write_text('')
         return instance
 
+    def test_smoke_uses_only_isolated_database_and_backup_paths(self):
+        instance = self.updater()
+        with patch.dict(os.environ, {
+            'SQLITE_DB_PATH': str(self.db), 'BACKUP_DIR': str(self.root/'backups'),
+            'BACKUP_EXTRA_DIR': str(self.base/'external-backups')
+        }), patch.object(update.subprocess, 'Popen') as launch, patch.object(update, 'health', return_value=True), \
+                patch.object(update.subprocess, 'run'):
+            launch.return_value.poll.return_value = None
+            for fresh in (True, False):
+                instance.smoke(self.root, sys.executable, reset_db=fresh)
+                env = launch.call_args.kwargs['env']
+                probe = instance.work / 'smoke.db'
+                self.assertEqual(env['SQLITE_DB_PATH'], str(probe))
+                self.assertEqual(env['DATABASE_URL'], 'sqlite+aiosqlite:///' + probe.as_posix())
+                self.assertEqual(env['SYNC_DATABASE_URL'], 'sqlite:///' + probe.as_posix())
+                self.assertEqual(env['BACKUP_DIR'], str(instance.work / 'smoke-backups'))
+                self.assertEqual(env['BACKUP_EXTRA_DIR'], '')
+
     def exercise_apply(self, failure=None):
         instance = self.updater()
         events = []

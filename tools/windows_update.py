@@ -24,7 +24,7 @@ from urllib.request import Request, urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-UPDATER_PROTOCOL = 1
+UPDATER_PROTOCOL = 2
 BOOTSTRAP_FILES = {'tools/windows_update.py', 'tools/windows_update.ps1', 'RESTARON_YANGILASH.bat'}
 CODE_EXTENSIONS = {'.py', '.js', '.jsx', '.ts', '.tsx', '.css', '.html', '.json', '.toml', '.yaml', '.yml', '.bat', '.ps1'}
 DEPLOY_FILES = {'tools/windows_update.py', 'tools/windows_update.ps1', 'tools/windows_autostart.py',
@@ -520,6 +520,8 @@ class Updater:
         env = os.environ.copy()
         env.update({'DATABASE_URL': 'sqlite+aiosqlite:///' + probe_db.as_posix(),
                     'SYNC_DATABASE_URL': 'sqlite:///' + probe_db.as_posix(),
+                    'SQLITE_DB_PATH': str(probe_db),
+                    'BACKUP_DIR': str(self.work / 'smoke-backups'), 'BACKUP_EXTRA_DIR': '',
                     'SECRET_KEY': secrets.token_hex(32), 'AUTO_SEED': 'false',
                     'UPLOAD_DIR': str(self.work / 'smoke-uploads'), 'PDF_ARCHIVE_DIR': str(self.work / 'smoke-pdf'),
                     'QR_BASE_URL': self.domain, 'FRONTEND_URL': self.domain, 'DEBUG': 'false',
