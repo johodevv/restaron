@@ -58,6 +58,12 @@ class RepositoryFixture(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as conn, conn:
             conn.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY, total INTEGER)')
             conn.execute('INSERT INTO orders VALUES (1, 1000)')
+            conn.execute('CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT)')
+            conn.execute("INSERT INTO categories VALUES (9, 'Joyida nomi o‘zgargan')")
+            conn.execute('CREATE TABLE menu_items(id INTEGER PRIMARY KEY, category_id INTEGER, name TEXT, price INTEGER, kitchen_station TEXT)')
+            conn.execute("INSERT INTO menu_items VALUES (51, 9, 'Faqat choyxonada', 220000, 'cold_kitchen')")
+            conn.execute('CREATE TABLE receipt_archives(id INTEGER PRIMARY KEY, raw_text TEXT)')
+            conn.execute("INSERT INTO receipt_archives VALUES (50, 'Somsa 8')")
             conn.execute('CREATE TABLE print_jobs(status TEXT)')
             conn.execute("INSERT INTO print_jobs VALUES ('pending')")
         # Simulate the zip copy, including staged and untracked edits.
@@ -113,7 +119,23 @@ class RepositoryFixture(unittest.TestCase):
         self.assertEqual((self.root / 'backend/.venv_eski/runtime.txt').read_text(), 'OLDER VENV')
         with closing(sqlite3.connect(self.db)) as conn:
             self.assertEqual(conn.execute('SELECT total FROM orders WHERE id=1').fetchone()[0], 1000)
+            self.assertEqual(conn.execute('SELECT * FROM categories').fetchall(), [(9, 'Joyida nomi o‘zgargan')])
+            self.assertEqual(conn.execute('SELECT * FROM menu_items').fetchall(), [(51, 9, 'Faqat choyxonada', 220000, 'cold_kitchen')])
+            self.assertEqual(conn.execute('SELECT * FROM receipt_archives').fetchall(), [(50, 'Somsa 8')])
             self.assertEqual(conn.execute('SELECT status FROM print_jobs').fetchone()[0], 'pending')
+
+    def test_menu_migration_guard_detects_a_changed_price_but_allows_new_columns(self):
+        probe = self.base / 'probe.db'
+        update.backup_sqlite(self.db, probe)
+        before = update.menu_snapshot(probe)
+        with closing(sqlite3.connect(probe)) as conn, conn:
+            conn.execute('ALTER TABLE menu_items ADD COLUMN new_field TEXT')
+        update.verify_menu_snapshot(probe, before)
+        with closing(sqlite3.connect(probe)) as conn, conn:
+            conn.execute('UPDATE menu_items SET price=1')
+        with self.assertRaisesRegex(update.UpdateError, 'menu_items'):
+            update.verify_menu_snapshot(probe, before)
+        self.assert_data_preserved()
 
     def test_dirty_staged_untracked_code_is_replaced_and_backed_up(self):
         record = update.snapshot_code(self.root, self.backup, self.names)

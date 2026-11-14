@@ -266,6 +266,36 @@ def backup_sqlite(source, destination):
             raise UpdateError('Baza zaxirasi tekshiruvdan otmadi.')
 
 
+def menu_snapshot(database, columns=None):
+    """Fingerprint the restaurant's existing menu, including names, prices and routing."""
+    fingerprints = {}
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as conn:
+        for table in ('categories', 'menu_items'):
+            fields = [row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')]
+            if columns is not None and table in columns:
+                expected = columns[table][0]
+                if not set(expected).issubset(fields):
+                    raise UpdateError(f'Menyu ustunlari yoqoldi: {table}.')
+                fields = expected
+            if not fields:
+                continue
+            selected = ', '.join('"' + field.replace('"', '""') + '"' for field in fields)
+            digest = hashlib.sha256()
+            count = 0
+            for row in conn.execute(f'SELECT {selected} FROM "{table}" ORDER BY id'):
+                digest.update(json.dumps(row, ensure_ascii=False, separators=(',', ':')).encode('utf-8') + b'\n')
+                count += 1
+            fingerprints[table] = (fields, count, digest.hexdigest())
+    return fingerprints
+
+
+def verify_menu_snapshot(database, before):
+    after = menu_snapshot(database, before)
+    for table, original in before.items():
+        if after.get(table) != original:
+            raise UpdateError(f'Sinov yangilanishida {table} tarkibi ozgardi. Ishchi server saqlandi.')
+
+
 def load_helper(path):
     spec = importlib.util.spec_from_file_location('restaron_update_runtime', path)
     module = importlib.util.module_from_spec(spec)
@@ -483,6 +513,7 @@ class Updater:
         probe_db = self.work / 'smoke.db'
         if reset_db:
             backup_sqlite(self.database, probe_db)
+        menu_before = menu_snapshot(probe_db)
         with socket.socket() as reserve:
             reserve.bind(('127.0.0.1', 0))
             port = reserve.getsockname()[1]
@@ -509,6 +540,7 @@ class Updater:
                 deadline = time.monotonic() + 90
                 while proc.poll() is None and time.monotonic() < deadline:
                     if health(f'http://127.0.0.1:{port}'):
+                        verify_menu_snapshot(probe_db, menu_before)
                         return
                     time.sleep(1)
                 raise UpdateError('Yangi backend sinov bazasida ishga tushmadi. smoke.log ni tekshiring; ishchi server saqlandi.')
