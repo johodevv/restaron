@@ -115,7 +115,7 @@ async def test_claim_is_durable_before_transport_and_keeps_exact_ticket(env):
     order = await create()
     async with AsyncSessionLocal() as db:
         job = PrintJob(restaurant_id=rid, order_id=order['id'], printer_name='ORIGINAL-STATION',
-            raw_text='IMMUTABLE TICKET', options={'copies': 1}, status='pending')
+            raw_text='IMMUTABLE TICKET', options={'cut_paper': False, 'source_print_job_id': 88}, status='pending')
         db.add(job); await db.commit(); identity = job.id
     async def transport(**kwargs):
         # A separate connection must see the committed claim before any bytes
@@ -123,7 +123,8 @@ async def test_claim_is_durable_before_transport_and_keeps_exact_ticket(env):
         async with AsyncSessionLocal() as db:
             claimed = await db.get(PrintJob, identity)
             assert claimed.status == 'printing' and claimed.printed_at is None
-        assert kwargs == {'raw_text': 'IMMUTABLE TICKET', 'printer_name': 'ORIGINAL-STATION', 'copies': 1}
+            assert claimed.options == {'cut_paper': False, 'source_print_job_id': 88}
+        assert kwargs == {'raw_text': 'IMMUTABLE TICKET', 'printer_name': 'ORIGINAL-STATION', 'cut_paper': False}
         return {'success': True}
     with patch('app.core.printer_service.async_print_to_windows_printer', new=transport):
         await _execute_print_job(identity)

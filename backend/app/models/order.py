@@ -5,7 +5,7 @@ Buyurtmalar va Buyurtma Elementlari modellari
 import enum
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func, Enum as SAEnum
+    Text, ForeignKey, func, JSON, Enum as SAEnum
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -117,6 +117,7 @@ class OrderItem(Base):
     order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
     menu_item_id = Column(Integer, ForeignKey("menu_items.id"), nullable=False)
     name_snapshot = Column(String(200), nullable=True)
+    kitchen_dispatches = Column(JSON, nullable=True)
 
     quantity = Column(Integer, nullable=False, default=1)
     unit_price = Column(Float, nullable=False)          # Buyurtma vaqtidagi narx

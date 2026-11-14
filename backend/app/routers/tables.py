@@ -968,6 +968,7 @@ async def remove_bill_items(
         )
 
     from app.routers.orders import _send_cancellation_receipt, load_order_full
+    from app.core.kitchen_permissions import kitchen_sent_quantity
     rsettings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id))
     removed_name = items[0].name_snapshot or (items[0].menu_item.name if items[0].menu_item else "Taom")
     removed = 0
@@ -980,10 +981,11 @@ async def remove_bill_items(
         qty = it.quantity or 0
         take = min(qty, to_remove - removed)
         removed += take
-        cancelled_qty = max(0, min(it.sent_quantity or 0, qty) - (qty - take))
+        sent_before = kitchen_sent_quantity(it)
+        cancelled_qty = max(0, sent_before - (qty - take))
         if cancelled_qty:
             full_order = await load_order_full(db, it.order_id)
-            await _send_cancellation_receipt(db, full_order, it.menu_item, cancelled_qty,
+            await _send_cancellation_receipt(db, full_order, it, cancelled_qty,
                 current_user.full_name or current_user.username, rsettings)
             await log_audit_event(db=db, restaurant_id=table.restaurant_id, action='remove_kitchen_bill_item',
                 user=current_user, entity_type='order_item', entity_id=it.id,
@@ -997,7 +999,7 @@ async def remove_bill_items(
             it.prepared_quantity = min(it.prepared_quantity or 0, it.quantity)
             # Oshxonaga yuborilgan son ham kamayishi kerak, aks holda
             # qolgan qism keyin "yangi" bo'lib begunokdan qayta chiqadi.
-            it.sent_quantity = min(it.sent_quantity or 0, it.quantity)
+            it.sent_quantity = min(sent_before, it.quantity)
             mi = it.menu_item
             if it.manual_price is not None:
                 # Qo'lda yozilgan summa — bu aniq shu baliqning puli,

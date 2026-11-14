@@ -52,6 +52,7 @@ class ReceiptArchive(Base):
     # Xprinter uchun tayyorlangan matn (58mm/80mm format)
     raw_text = Column(Text, nullable=True)
     print_document = Column(JSON, nullable=True)
+    kitchen_dispatch = Column(JSON, nullable=True)
 
     created_at = Column(UTCDateTime(), server_default=func.now(), index=True)
 

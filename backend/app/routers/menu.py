@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.core.rate_limit import RateLimiter
 from app.core.image_utils import compress_image_bytes
 from app.core.disk_utils import safe_write_upload
+from app.core.kitchen_stations import menu_station, validated_menu_station
 from app.core.security import require_role
 from app.core.config import settings
 from app.models.menu import Category, MenuItem
@@ -295,7 +296,9 @@ async def create_menu_item(
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
-    item = MenuItem(**payload.model_dump())
+    data = payload.model_dump()
+    data['kitchen_station'] = validated_menu_station(data['kitchen_station'])
+    item = MenuItem(**data)
     db.add(item)
     await db.flush()
     await db.refresh(item)
@@ -352,6 +355,10 @@ async def update_menu_item(
     data = payload.model_dump(exclude_unset=True)
     if 'price' in data and data['price'] is None:
         raise HTTPException(422, "Taom narxi bo'sh bo'lishi mumkin emas")
+    if 'kitchen_station' in data:
+        station = data['kitchen_station']
+        if station != item.kitchen_station or menu_station(station):
+            data['kitchen_station'] = validated_menu_station(station)
     if any(field in data and data[field] != getattr(item, field) for field in ('is_weighted', 'unit')):
         used = await db.scalar(select(OrderItem.id).where(OrderItem.menu_item_id == item.id).limit(1))
         if used:

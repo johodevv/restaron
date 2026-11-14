@@ -47,6 +47,7 @@ class OrderItemResponse(BaseModel):
     menu_item_name: Optional[str] = None
     menu_item_image: Optional[str] = None
     kitchen_station: str = 'hot_kitchen'
+    kitchen_stations: List[str] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -56,7 +57,7 @@ class OrderCreate(BaseModel):
     qr_token: Optional[str] = Field(default=None, max_length=200)
     restaurant_id: Optional[int] = None     # Stolsiz buyurtmalarda (takeaway / delivery) talab qilinadi
     table_id: Optional[int] = None
-    order_type: Literal['dine_in', 'takeaway', 'delivery', 'table'] = "dine_in"
+    order_type: Optional[Literal['dine_in', 'takeaway', 'delivery', 'table']] = None
     customer_name: Optional[str] = Field(default=None, max_length=100)
     customer_phone: Optional[str] = Field(default=None, max_length=30)
     delivery_address: Optional[str] = Field(default=None, max_length=500)

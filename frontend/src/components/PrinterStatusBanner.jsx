@@ -72,10 +72,18 @@ export const PrinterStatusBanner = () => {
   const dialogRef = useDialogFocus(expanded && stuckPrinters.length > 0, () => setExpanded(false));
   useNavigationOverlay('printer-queue', expanded && stuckPrinters.length > 0, setExpanded);
   const resolve = async (id, action) => {
-    const question = action === 'printed' ? `#${id} chek qog'ozda chiqqanini tekshirdingizmi?` : `#${id} chekni TAKROR belgisi bilan qayta yuborilsinmi?`;
-    if (!window.confirm(question)) return;
+    const params = new URLSearchParams({ action });
+    if (action === 'fulfilled') {
+      const reason = window.prompt(`#${id} vazifa qanday bajarildi? Sababni yozing. Bu chek qayta chop etilmaydi.`);
+      if (!reason?.trim()) return;
+      if (reason.trim().length > 300) { window.alert('Sabab 300 belgidan oshmasin.'); return; }
+      params.set('reason', reason.trim());
+    } else {
+      const question = action === 'printed' ? `#${id} chek qog‘ozda chiqqanini tekshirdingizmi?` : `#${id} chek TAKROR belgisi bilan qayta yuborilsinmi?`;
+      if (!window.confirm(question)) return;
+    }
     setResolving(id);
-    try { await api.post(`/receipts/print-jobs/${id}/resolve?action=${action}`, {}); await fetchSummary(); }
+    try { await api.post(`/receipts/print-jobs/${id}/resolve?${params}`, {}); await fetchSummary(); }
     catch (err) { window.alert(err.message); }
     finally { setResolving(null); }
   };
@@ -105,15 +113,17 @@ export const PrinterStatusBanner = () => {
           {stuckPrinters.map((printer, index) => <article key={printer.printer_name || index} className="p-3 rounded-xl border border-rose-900 bg-rose-950/20">
             <h3 className="font-bold break-words">{printer.printer_name || label("Noma'lum")}</h3>
             <p className="text-sm text-amber-200 mt-1">{printer.pending_count || 0} {label('ta chek')}</p>
-            {printer.last_error && <p className="text-xs text-rose-200 mt-2 break-words">{printer.last_error}</p>}
-            {canCheckout && (printer.uncertain_ids || []).map(id => <div key={id} className="flex flex-wrap items-center gap-2 mt-3 border-t border-slate-700 pt-2 text-xs">
-              <span className="text-slate-400">#{id}</span>
-              <button disabled={resolving !== null} onClick={() => resolve(id, 'printed')} className="min-h-[44px] px-3 rounded-lg border border-slate-600 hover:bg-slate-800 disabled:opacity-40">{label('Qog‘ozda chiqdi')}</button>
-              <button disabled={resolving !== null} onClick={() => resolve(id, 'retry')} className="min-h-[44px] px-3 rounded-lg border border-amber-800 text-amber-300 hover:bg-slate-800 disabled:opacity-40">{label('Qayta yuborish')}</button>
-            </div>)}
-            {canCheckout && (printer.paused_ids || []).map(id => <div key={id} className="flex flex-wrap items-center gap-2 mt-3 border-t border-slate-700 pt-2 text-xs">
-              <span>#{id} · Printer xatolari sabab to‘xtatildi</span>
-              <button disabled={resolving !== null} onClick={() => resolve(id, 'retry')} className="min-h-[44px] px-3 rounded-lg border border-amber-800 text-amber-300 disabled:opacity-40">Printer tekshirildi — qayta yuborish</button>
+            {(!canCheckout || !printer.jobs?.length) && printer.last_error && <p className="text-xs text-rose-200 mt-2 break-words">{printer.last_error}</p>}
+            {canCheckout && (printer.jobs || []).map(job => <div key={job.id} className="mt-3 border-t border-slate-700 pt-2 text-xs space-y-2">
+              <p className="font-semibold">#{job.id}{job.order_number && ` · Buyurtma ${job.order_number}`}{job.station_title && ` · ${job.station_title}`}</p>
+              <p>{({ pending: 'Navbatda', printing: 'Printerga yuborilmoqda', uncertain: 'Natijani tekshiring', paused: 'To‘xtatilgan' })[job.status]}
+                {' · '}{job.attempts} urinish{job.source_print_job_id ? ` · #${job.source_print_job_id} nusxasi` : job.is_reprint ? ' · Takroriy chek' : ''}</p>
+              {job.last_error && <p className="text-rose-200 break-words">{job.last_error}</p>}
+              <div className="flex flex-wrap gap-2">
+                {job.status === 'uncertain' && <button disabled={resolving !== null} onClick={() => resolve(job.id, 'printed')} className="min-h-[44px] px-3 rounded-lg border border-slate-600">{label('Qog‘ozda chiqdi')}</button>}
+                {['uncertain','paused'].includes(job.status) && <button disabled={resolving !== null} onClick={() => resolve(job.id, 'retry')} className="min-h-[44px] px-3 rounded-lg border border-amber-800 text-amber-300">{label('Qayta yuborish')}</button>}
+                {['uncertain','pending','paused'].includes(job.status) && <button disabled={resolving !== null} onClick={() => resolve(job.id, 'fulfilled')} className="min-h-[44px] px-3 rounded-lg border border-slate-600">{['kitchen','bar'].includes(job.ticket_type) ? 'Oshxonada qo‘lda bajarildi' : 'Qo‘lda bajarildi'}</button>}
+              </div>
             </div>)}
           </article>)}
         </div>

@@ -20,6 +20,8 @@ from app.core.transactions import lock_rows
 from app.core.rate_limit import RateLimiter, get_client_ip
 from app.core.security import get_current_user, get_optional_current_user, require_role
 from app.core.kitchen_permissions import kitchen_sent_quantity, require_kitchen_admin, require_kitchen_item_editor
+from app.core.kitchen_history import restore_legacy_routes
+from app.core.kitchen_stations import kitchen_route, pending_stations
 from app.core.kitchen_cancellations import record_kitchen_cancellation, notify_kitchen_cancellation
 from app.models.order import Order, OrderItem, OrderStatus, CallStatus
 from app.models.menu import MenuItem, Category
@@ -119,88 +121,82 @@ def create_bg_task(coro) -> asyncio.Task:
     return task
 
 
-KITCHEN_STATION_MAP = {
-    # Hot kitchen (1-oshxona: qozon taomlari)
-    "hot_kitchen": "hot_kitchen",
-    "hot": "hot_kitchen",
-    "kitchen1": "hot_kitchen",
-    "qozon": "hot_kitchen",
-    # Cold kitchen (2-oshxona: baliq, somsa, shashlik/mangal)
-    "cold_kitchen": "cold_kitchen",
-    "cold": "cold_kitchen",
-    "kitchen2": "cold_kitchen",
-    "somsa": "cold_kitchen",
-    "baliq": "cold_kitchen",
-    "mangal": "cold_kitchen",
-    "grill": "cold_kitchen",
-    "fish": "cold_kitchen",
-    # Bar (ichimliklar, choy, suv)
-    "bar": "bar",
-    "drink": "bar",
-    "drinks": "bar",
-    "ichimlik": "bar",
-    "ichimliklar": "bar",
-    "choyxona": "bar",
-    # Kassa (mijozga berish, USB printer)
-    "customer_only": "kassa",
-    "customer": "kassa",
-    "kassa": "kassa",
-    "bill_only": "kassa",
-    # Ikkala oshxona
-    "all_kitchens": "all",
-    "both": "all",
-    "all": "all",
-}
-
-
-def resolve_kitchen_station(st_raw: Optional[str]) -> str:
-    if not st_raw:
-        return "hot_kitchen"
-    st = str(st_raw).lower().strip()
-    station = KITCHEN_STATION_MAP.get(st)
+def resolve_kitchen_station(value):
+    station = kitchen_route(value)
     if not station:
-        logger.warning(f"Noma'lum kitchen_station: '{st_raw}', hot_kitchen ga yo'naltirilmoqda")
-        return "hot_kitchen"
+        raise HTTPException(400, 'Taomning oshxona stansiyasi aniqlanmadi. Menyuda stansiyani tanlang')
     return station
+
+
+def _station_routes(settings):
+    cashier = (getattr(settings, 'printer_customer_name', '') or '').strip()
+    return {
+        'hot_kitchen': ('KITCHEN1', (getattr(settings, 'kitchen1_title', '') or '').strip() or '1-Oshxona (Qozon taomlari)',
+                        (getattr(settings, 'printer_kitchen1_name', '') or '').strip()),
+        'cold_kitchen': ('KITCHEN2', (getattr(settings, 'kitchen2_title', '') or '').strip() or '2-Oshxona (Baliq / Somsa)',
+                         (getattr(settings, 'printer_kitchen2_name', '') or '').strip()),
+        'bar': ('BAR', (getattr(settings, 'bar_title', '') or '').strip() or 'BAR (Ichimliklar)',
+                (getattr(settings, 'printer_bar_name', '') or '').strip() or cashier),
+        'kassa': ('KASSA', 'KASSA (Mijozga berish)', cashier),
+    }
+
+
+def _dispatch_batches(item, quantity, *, consume=False):
+    """Return most recent outstanding portions first, including both destinations of a dual ticket."""
+    remaining = quantity
+    retained = list(item.kitchen_dispatches or [])
+    batches = []
+    while remaining and retained:
+        batch = retained.pop()
+        take = min(remaining, batch['quantity'])
+        batches.append((take, batch['targets']))
+        remaining -= take
+        if take < batch['quantity']:
+            retained.append({**batch, 'quantity': batch['quantity'] - take})
+    if remaining:
+        raise HTTPException(409, 'Eski chekda taomning asl printeri qayd etilmagan. Oshxona va chek arxivini tekshiring')
+    if consume:
+        item.kitchen_dispatches = retained
+    return batches
 
 
 async def _send_cancellation_receipt(
     db: AsyncSession,
     order: Order,
-    menu_item: Optional[MenuItem],
+    order_item: OrderItem,
     cancelled_qty: int,
     waiter_name: str,
     settings: Optional[RestaurantSettings],
 ):
-    if not getattr(settings, 'auto_print_kitchen', True) and getattr(settings, 'enable_chef_kds', False):
-        return
-    station = resolve_kitchen_station(getattr(menu_item, 'kitchen_station', 'hot_kitchen'))
-    customer = (getattr(settings, 'printer_customer_name', '') or '').strip()
-    printers = {
-        'hot_kitchen': (getattr(settings, 'printer_kitchen1_name', '') or '').strip(),
-        'cold_kitchen': (getattr(settings, 'printer_kitchen2_name', '') or '').strip(),
-        'bar': (getattr(settings, 'printer_bar_name', '') or customer).strip(), 'kassa': customer,
-    }
-    targets = ['hot_kitchen', 'cold_kitchen'] if station == 'all' else [station]
-    if any(not printers.get(target) for target in targets):
-        raise HTTPException(400, "Bekor qilish chekini yuborish uchun oshxona printerini sozlang")
-    dish_name = getattr(menu_item, 'name_cyrillic', None) or getattr(menu_item, 'name', 'Taom')
-    text = ("*** BEKOR QILINDI (OTMENA) ***\n"
+    routes = _station_routes(settings)
+    totals = {}
+    if cancelled_qty > sum(batch['quantity'] for batch in (order_item.kitchen_dispatches or [])):
+        await restore_legacy_routes(db, order, order_item, kitchen_sent_quantity(order_item))
+    for quantity, targets in _dispatch_batches(order_item, cancelled_qty, consume=True):
+        for target in targets:
+            if target['printer']:
+                if not routes[target['station']][2]:
+                    raise HTTPException(400, "Bekor qilish chekini yuborish uchun oshxona printerini sozlang")
+                key = (target['station'], target['title'], target['printer'])
+                totals[key] = totals.get(key, 0) + quantity
+    dish_name = order_item.name_snapshot or getattr(order_item.menu_item, 'name', 'Taom')
+    layout = layout_settings(settings, 'kitchen')
+    for (station, title, printer), quantity in totals.items():
+        text = ("*** BEKOR QILINDI (OTMENA) ***\n"
             f"Zona: {order.table.room if order.table else '—'}\n"
             f"Stol: #{order.table.number if order.table else order.order_number}\n"
-            f"Ofitsiant: {waiter_name}\nTaom: {dish_name} (-{cancelled_qty} ta)\n"
+            f"Ofitsiant: {waiter_name}\nTaom: {dish_name} (-{quantity} ta)\n"
             f"Vaqt: {datetime.now(UZ_TZ).strftime('%d.%m.%Y %H:%M')}\n\n\n")
-    layout = layout_settings(settings, 'kitchen')
-    if layout:
-        text = format_kitchen_ticket(
-            hall_name=order.table.room if order.table else order.hall_name,
-            room_name=None, table_number=order.table.number if order.table else order.order_number,
-            waiter_name=waiter_name, items=[{'name': dish_name, 'quantity': -cancelled_qty}],
-            station_title='BEKOR QILINDI (OTMENA)', order_number=order.order_number,
-            paper_width=getattr(settings, 'printer_paper_width', 80) or 80, layout=layout)
-    for target in targets:
+        if layout:
+            text = format_kitchen_ticket(
+                hall_name=order.table.room if order.table else order.hall_name,
+                room_name=None, table_number=order.table.number if order.table else order.order_number,
+                waiter_name=waiter_name, items=[{'name': dish_name, 'quantity': -quantity}],
+                station_title='BEKOR QILINDI (OTMENA)', order_number=order.order_number,
+                paper_width=getattr(settings, 'printer_paper_width', 80) or 80, layout=layout)
         await enqueue_print_job(db, restaurant_id=order.restaurant_id, order_id=order.id,
-            ticket_type='cancel', printer_name=printers[target], raw_text=text, options=printer_options(settings))
+            ticket_type='cancel', printer_name=printer, raw_text=text,
+            options={**printer_options(settings), 'station': station, 'station_title': title})
 
 
 
@@ -451,6 +447,8 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
         m_img = _safe_get_rel(menu_item, "image_url") if menu_item else None
         m_weighted = bool(_safe_get_rel(menu_item, "is_weighted") or False) if menu_item else False
         m_unit = str(_safe_get_rel(menu_item, "unit") or "dona") if menu_item else "dona"
+        pending = max(0, int(_safe_get_attr(item, 'sent_quantity', 0) or 0) -
+                      int(_safe_get_attr(item, 'prepared_quantity', 0) or 0))
 
         items_response.append(
             OrderItemResponse(
@@ -471,11 +469,12 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
                 sent_quantity=int(_safe_get_attr(item, "sent_quantity", 0) or 0),
                 is_prepared=bool(_safe_get_attr(item, "is_prepared", False)),
                 prepared_quantity=min(int(_safe_get_attr(item, 'prepared_quantity', 0) or 0), int(_safe_get_attr(item, 'sent_quantity', 0) or 0)),
-                kitchen_pending_quantity=max(0, int(_safe_get_attr(item, 'sent_quantity', 0) or 0) - int(_safe_get_attr(item, 'prepared_quantity', 0) or 0)),
+                kitchen_pending_quantity=pending,
                 prepared_at=_safe_get_attr(item, "prepared_at"),
                 menu_item_name=m_name,
                 menu_item_image=m_img,
-                kitchen_station=getattr(menu_item, 'kitchen_station', None) or 'hot_kitchen',
+                kitchen_station=kitchen_route(getattr(menu_item, 'kitchen_station', None)) or 'unknown',
+                kitchen_stations=pending_stations(_safe_get_attr(item, 'kitchen_dispatches'), pending),
             )
         )
 
@@ -1412,7 +1411,7 @@ async def update_item_quantity(
         set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
         settings = set_res.scalar_one_or_none()
         waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-        await _send_cancellation_receipt(db, order, order_item.menu_item, cancelled_qty, waiter_name, settings)
+        await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
         order_item.sent_quantity = payload.quantity
 
     order_item.quantity = payload.quantity
@@ -1528,7 +1527,7 @@ async def update_item_delta(
             set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
             settings = set_res.scalar_one_or_none()
             waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-            await _send_cancellation_receipt(db, order, order_item.menu_item, cancelled_qty, waiter_name, settings)
+            await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
 
         if order.items:
             order.items = [i for i in order.items if i.id != item_id]
@@ -1579,7 +1578,7 @@ async def update_item_delta(
             set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
             settings = set_res.scalar_one_or_none()
             waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-            await _send_cancellation_receipt(db, order, order_item.menu_item, cancelled_qty, waiter_name, settings)
+            await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
             order_item.sent_quantity = new_quantity
 
         order_item.quantity = new_quantity
@@ -1821,7 +1820,7 @@ async def delete_order_item(
         set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
         settings = set_res.scalar_one_or_none()
         waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-        await _send_cancellation_receipt(db, order, order_item.menu_item, cancelled_qty, waiter_name, settings)
+        await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
 
     if order.items:
         order.items = [i for i in order.items if i.id != item_id]
@@ -2061,7 +2060,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     pending: List[tuple] = []   # (OrderItem, shu begunokda chiqadigan yangi soni)
     for it in order.items:
         qty = it.quantity or 0
-        already = it.sent_quantity or 0
+        already = kitchen_sent_quantity(it)
         delta = qty - already
         if delta > 0:
             pending.append((it, delta))
@@ -2090,6 +2089,8 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
             raise HTTPException(409, "Chek hali navbatda yoki natijasi noaniq. Printer holatini tekshiring")
 
     if reprint:
+        if pending:
+            raise HTTPException(409, "Avval yangi taomlarni oshxonaga yuboring")
         target_items = [(it, it.quantity or 0) for it in order.items if (it.quantity or 0) > 0]
     else:
         target_items = pending
@@ -2115,77 +2116,54 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     settings = set_res.scalar_one_or_none()
     paper_width = settings.printer_paper_width if settings else 80
 
-    k1_items = []
-    k2_items = []
-    bar_items = []
-    kassa_items = []
-
-    for it, send_qty in target_items:
-        st_raw = getattr(it.menu_item, "kitchen_station", None) if it.menu_item else None
-        station = resolve_kitchen_station(st_raw)
-
-        dish_name = it.name_snapshot or (it.menu_item.name if it.menu_item else "Таом")
-
-        item_dict = {
-            "name": dish_name,
-            "quantity": send_qty,
-            "note": it.special_note,
-            "size": it.portion_size,
-            "weight": it.weight,
-            "manual_price": it.manual_price,
-            "unit": (getattr(it.menu_item, "unit", None) or "kg") if it.menu_item else "kg",
-            "is_weighted": bool(getattr(it.menu_item, "is_weighted", False)) if it.menu_item else False,
-        }
-
-        # Stansiya bo'yicha saralash
-        if station == "kassa":
-            kassa_items.append(item_dict)
-        elif station == "bar":
-            bar_items.append(item_dict)
-        elif station == "cold_kitchen":
-            k2_items.append(item_dict)
-        elif station == "all":
-            k1_items.append(item_dict)
-            k2_items.append(item_dict)
-        else:
-            k1_items.append(item_dict)
-
-    k1_title = (getattr(settings, "kitchen1_title", None) or "").strip() or "1-Oshxona (Qozon taomlari)"
-    k2_title = (getattr(settings, "kitchen2_title", None) or "").strip() or "2-Oshxona (Baliq / Somsa)"
-    bar_title = (getattr(settings, "bar_title", None) or "").strip() or "BAR (Ichimliklar)"
-    kassa_title = "KASSA (Mijozga berish)"
-
-    k1_printer = (getattr(settings, "printer_kitchen1_name", None) or "").strip()
-    k2_printer = (getattr(settings, "printer_kitchen2_name", None) or "").strip()
-    kassa_printer = (getattr(settings, "printer_customer_name", None) or "").strip()
-    # Bar printeri sozlanmagan bo'lsa — kassa printeriga chiqadi.
-    bar_printer = (getattr(settings, 'printer_bar_name', None) or kassa_printer).strip()
-
-    auto_print = getattr(settings, "auto_print_kitchen", True)
+    routes = _station_routes(settings)
     popts = printer_options(settings)
-    cp = popts["codepage"]
     fsize = popts["font_size"]
-
-    stations = [
-        ("hot_kitchen", k1_title, k1_printer, k1_items, "KITCHEN1"),
-        ("cold_kitchen", k2_title, k2_printer, k2_items, "KITCHEN2"),
-        ("bar", bar_title, bar_printer, bar_items, "BAR"),
-        ("kassa", kassa_title, kassa_printer, kassa_items, "KASSA"),
-    ]
-
+    auto_print = getattr(settings, "auto_print_kitchen", True)
     if not auto_print and not getattr(settings, 'enable_chef_kds', False):
         raise HTTPException(400, "Oshxona printeri yoki KDS ekranini yoqing")
-    if auto_print:
-        missing_printers = [title for _, title, printer, items, _ in stations if items and not printer]
-        if missing_printers:
-            raise HTTPException(400, "Printer sozlanmagan: " + ", ".join(missing_printers))
+
+    station_items_by_route = {}
+    for it, send_qty in target_items:
+        if reprint:
+            await restore_legacy_routes(db, order, it, send_qty)
+            batches = _dispatch_batches(it, send_qty)
+        else:
+            station = resolve_kitchen_station(getattr(it.menu_item, 'kitchen_station', None))
+            keys = ('hot_kitchen', 'cold_kitchen') if station == 'all' else (station,)
+            targets = []
+            for key in keys:
+                _, title, printer = routes[key]
+                if auto_print and not printer:
+                    raise HTTPException(400, "Printer sozlanmagan: " + title)
+                targets.append({'station': key, 'title': title, 'printer': printer if auto_print else ''})
+            history = list(it.kitchen_dispatches or [])
+            if history and history[-1]['targets'] == targets:
+                history[-1] = {**history[-1], 'quantity': history[-1]['quantity'] + send_qty}
+            else:
+                history.append({'quantity': send_qty, 'targets': targets})
+            it.kitchen_dispatches = history
+            batches = [(send_qty, targets)]
+
+        quantities = {}
+        for quantity, targets in batches:
+            for target in targets:
+                route = (target['station'], target['title'], target['printer'])
+                quantities[route] = quantities.get(route, 0) + quantity
+        for route, quantity in quantities.items():
+            station_items_by_route.setdefault(route, []).append({
+                'name': it.name_snapshot or getattr(it.menu_item, 'name', 'Таом'),
+                'quantity': quantity, 'note': it.special_note, 'size': it.portion_size,
+                'weight': it.weight, 'manual_price': it.manual_price,
+                'unit': getattr(it.menu_item, 'unit', None) or 'kg',
+                'is_weighted': bool(getattr(it.menu_item, 'is_weighted', False)),
+            })
 
     prepared_tickets = []
     combined_texts = []
 
-    for station_key, station_title, station_printer, station_items, prefix in stations:
-        if not station_items:
-            continue
+    for (station_key, station_title, station_printer), station_items in station_items_by_route.items():
+        prefix = routes[station_key][0]
 
         ticket_text = format_kitchen_ticket(
             layout=layout_settings(settings, 'kitchen'),
@@ -2205,7 +2183,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
         )
         combined_texts.append(ticket_text)
 
-        db.add(ReceiptArchive(
+        archive = ReceiptArchive(
             restaurant_id=order.restaurant_id,
             order_id=order.id,
             receipt_number=f"{prefix}-{order.order_number}",
@@ -2222,9 +2200,11 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
             notes=order.kitchen_note,
             raw_text=ticket_text,
             print_document=getattr(ticket_text, 'print_document', None),
-        ))
+        )
+        db.add(archive)
 
         prepared_tickets.append({
+            "archive": archive,
             "station": station_key,
             "station_title": station_title,
             "printer_name": station_printer,
@@ -2244,10 +2224,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
         job = None
         print_error = None
 
-        if not st_printer:
-            print_error = f"Printer sozlanmagan: {st_title}"
-            logger.warning(f"send_to_kitchen: {print_error} (order_id={order.id})")
-        elif auto_print:
+        if st_printer:
             t_type = "bar" if st_key == "bar" else "kitchen"
             job = await enqueue_print_job(
                 db,
@@ -2256,7 +2233,7 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
                 ticket_type=t_type,
                 printer_name=st_printer,
                 raw_text=ticket_text,
-                options=popts,
+                options={**popts, 'station': st_key, 'station_title': st_title, 'is_reprint': bool(reprint)},
                 flush=False,
             )
         else:
@@ -2280,8 +2257,14 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     # Persist every station snapshot and job together. IDs are available before
     # the replay response is saved; the caller still owns the atomic commit.
     await db.flush()
-    for ticket, job in zip(generated_tickets, ticket_jobs):
+    for ticket, job, prepared in zip(generated_tickets, ticket_jobs, prepared_tickets):
         ticket['job_id'] = job.id if job is not None else None
+        if job:
+            job.options = {**job.options, 'archive_id': prepared['archive'].id}
+        prepared['archive'].kitchen_dispatch = {
+            'station': ticket['station'], 'title': ticket['station_title'],
+            'printer': ticket['printer_name'], 'job_id': ticket['job_id'], 'options': popts,
+        }
 
     print_document = None
     documents = [t['print_document'] for t in generated_tickets if t.get('print_document')]
@@ -3736,7 +3719,7 @@ async def update_order_status(
             settings = set_res.scalar_one_or_none()
             waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
             for item in sent_items:
-                await _send_cancellation_receipt(db, order, item.menu_item, kitchen_sent_quantity(item), waiter_name, settings)
+                await _send_cancellation_receipt(db, order, item, kitchen_sent_quantity(item), waiter_name, settings)
 
         from app.core.audit import log_audit_event
         await log_audit_event(

@@ -187,6 +187,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const mutationQueueRef = useRef(null);
   const mountedRef = useRef(true);
   const selectionKey = orderType === 'table' ? `table:${selectedTable?.id || ''}` : orderType;
+  const printPollTimers = useRef(new Set());
+  useEffect(() => () => {
+    for (const timer of printPollTimers.current) clearInterval(timer);
+    printPollTimers.current.clear();
+  }, []);
   const selectionKeyRef = useRef(selectionKey);
   selectionKeyRef.current = selectionKey;
   const orderTypeRef = useRef(orderType);
@@ -1048,8 +1053,14 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         return;
       }
 
-      // 1. Javobdan keyin qisqa tasdiq toasti (konfeti olib tashlangan)
-      showToast("Buyurtma oshxonaga muvaffaqiyatli yuborildi", "success", "Oshxona");
+      const tickets = res.tickets || [];
+      const jobIds = tickets.map(t => t.job_id).filter(Boolean);
+      const title = activeOrder.order_number || `Buyurtma #${activeOrder.id}`;
+      const displayOnly = tickets.filter(t => !t.job_id && t.status === 'display');
+      const displayNames = displayOnly.map(t => t.station_title || t.station).join(', ');
+      const queued = jobIds.length ? 'Chek printer navbatiga qo‘shildi.' : '';
+      const displayed = displayOnly.length ? `Oshxona ekraniga yuborildi: ${displayNames}.` : '';
+      showToast([queued, displayed].filter(Boolean).join(' ') || 'Buyurtma saqlandi. Chek holatini tekshiring.', 'info', title);
 
       setKitchenSendSuccess(true);
       setTimeout(() => setKitchenSendSuccess(false), 4000);
@@ -1061,57 +1072,42 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       }
       api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`).then((d) => setOrders(d || [])).catch(() => {});
 
-      // 2. tickets[].job_id lar bo'yicha GET /receipts/print-jobs?ids=... ni har 1s (max 15s) so'rab turish
-      const tickets = res.tickets || [];
-      const jobIds = tickets.map((t) => t.job_id).filter(Boolean);
-
-      if (jobIds.length > 0) {
-        let secondsPassed = 0;
-        let warnedPending = false;
-
-        const pollTimer = setInterval(async () => {
-          secondsPassed += 1;
+      if (jobIds.length) {
+        const until = Date.now() + 15000;
+        let warned = false;
+        let polling = false;
+        const stop = () => {
+          clearInterval(timer);
+          printPollTimers.current.delete(timer);
+        };
+        const timer = setInterval(async () => {
+          if (polling) return;
+          polling = true;
           try {
             const jobs = await api.get(`/receipts/print-jobs?ids=${jobIds.join(',')}`);
-            if (Array.isArray(jobs) && jobs.length > 0) {
-              const allDone = jobs.every((j) => j.status === 'done');
-              const hasPending = jobs.some((j) => j.status === 'pending' || j.status === 'printing');
-
-              // Hammasi done bo'lsa toast: Chek chiqdi
-              if (allDone) {
-                clearInterval(pollTimer);
-                showToast("Chek printerga uzatildi", "success", "Printer");
-                return;
-              }
-
-              // 8 soniyadan keyin ham pending bo'lsa sariq xabar:
-              // Chek hali chiqmadi (printer nomi), tizim qayta urinyapti.
-              // Bu holatda 'Qayta chiqarish' tugmasini TAKLIF QILMA (ikki chek chiqib qoladi).
-              if (secondsPassed >= 8 && hasPending && !warnedPending) {
-                warnedPending = true;
-                const pNames = Array.from(
-                  new Set(
-                    jobs
-                      .filter((j) => j.status === 'pending' || j.status === 'printing')
-                      .map((j) => j.printer_name)
-                      .filter(Boolean)
-                  )
-                ).join(', ') || 'oshxona printeri';
-
-                showToast(`Chek hali chiqmadi (${pNames}), tizim qayta urinyapti`, "warning", "Kutilmoqda");
-              }
+            if (!printPollTimers.current.has(timer) || !Array.isArray(jobs)) return;
+            const blocked = jobs.filter(j => ['paused', 'uncertain', 'cancelled'].includes(j.status));
+            if (blocked.length) {
+              stop();
+              const details = blocked.map(j => `#${j.id} (${j.printer_name})`).join(', ');
+              showToast(`Chek holatini admin bilan tekshiring: ${details}`, 'warning', title);
+            } else if (jobs.length === jobIds.length && jobs.every(j => j.status === 'done')) {
+              stop();
+              showToast('Chek printerga uzatildi', 'success', title);
+            } else if (!warned && until - Date.now() <= 7000) {
+              warned = true;
+              showToast('Chek printer navbatida. Tafsilotlar printer navbatida ko‘rinadi.', 'warning', title);
             }
-
-            if (secondsPassed >= 15) {
-              clearInterval(pollTimer);
+          } catch (err) {
+            if (Date.now() >= until && printPollTimers.current.has(timer)) {
+              showToast('Printer javobini olib bo‘lmadi. Admin navbatni tekshirsin.', 'warning', title);
             }
-          } catch (pollErr) {
-            console.warn('Print jobs polling xatosi:', pollErr);
-            if (secondsPassed >= 15) {
-              clearInterval(pollTimer);
-            }
+          } finally {
+            polling = false;
+            if (Date.now() >= until) stop();
           }
         }, 1000);
+        printPollTimers.current.add(timer);
       }
     } catch (err) {
       showToast(err.message || 'Oshxonaga yuborishda xatolik yuz berdi', 'urgent');

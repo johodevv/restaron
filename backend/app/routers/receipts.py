@@ -19,6 +19,7 @@ from app.core.database import get_db
 from app.core.security import require_role
 from app.core.idempotency import IdempotencyHandler, get_idempotency_handler
 from app.core.transactions import lock_rows
+from app.core.kitchen_history import archive_source, acknowledge_kitchen_archive, RETRY_HEADER
 from app.models.receipt import ReceiptArchive, ShiftReport
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.restaurant import Restaurant, RestaurantSettings
@@ -44,6 +45,8 @@ router = APIRouter(prefix="/receipts", tags=["🖨️ Cheklar Arxivi va Kassa Hi
 
 async def _queue_kitchen_reprint(db, source, user):
     """Reprint the immutable ticket on its original physical printer, under its order lock."""
+    if user.role != UserRole.DEVELOPER and source.restaurant_id != user.restaurant_id:
+        raise HTTPException(404, 'Chek vazifasi topilmadi')
     if source.order_id is None or source.ticket_type not in ('kitchen', 'bar'):
         raise HTTPException(409, 'Buyurtmaga bog‘langan oshxona cheki topilmadi')
     await lock_rows(db, Order, [source.order_id])
@@ -245,19 +248,27 @@ async def get_print_jobs_summary(
     """
     rest_id = restaurant_id or current_user.restaurant_id
     base_filter = []
-    if rest_id is not None and current_user.role != UserRole.DEVELOPER:
-        base_filter.append(PrintJob.restaurant_id == rest_id)
+    if current_user.role != UserRole.DEVELOPER:
+        if rest_id != current_user.restaurant_id or rest_id is None:
+            raise HTTPException(403, 'Bu restoran navbatini ko‘rish uchun ruxsat yo‘q')
+        base_filter.append(PrintJob.restaurant_id == current_user.restaurant_id)
     elif rest_id is not None:
         base_filter.append(PrintJob.restaurant_id == rest_id)
 
     # 1. Hozirda kutayotgan yoki chop etilayotgan barcha ishlar
     stmt = (
-        select(PrintJob)
+        select(PrintJob.id, PrintJob.printer_name, PrintJob.order_id, Order.order_number,
+               PrintJob.status, PrintJob.ticket_type, PrintJob.attempts, PrintJob.last_error, PrintJob.created_at,
+               PrintJob.options['station'].as_string().label('station'),
+               PrintJob.options['station_title'].as_string().label('station_title'),
+               PrintJob.options['is_reprint'].as_boolean().label('is_reprint'),
+               PrintJob.options['source_print_job_id'].as_integer().label('source_print_job_id'))
+        .outerjoin(Order, Order.id == PrintJob.order_id)
         .where(*base_filter, PrintJob.status.in_(["pending", "printing", "uncertain", "paused"]))
-        .order_by(PrintJob.created_at.asc())
+        .order_by(PrintJob.id.asc())
     )
     res = await db.execute(stmt)
-    active_jobs = res.scalars().all()
+    active_jobs = res.all()
 
     summary_map: Dict[str, Dict[str, Any]] = {}
     now = datetime.now(timezone.utc)
@@ -278,29 +289,18 @@ async def get_print_jobs_summary(
                 "last_error": None,
                 "uncertain_ids": [],
                 "paused_ids": [],
+                "jobs": [],
             }
 
         summary_map[p_name]["pending_count"] += 1
+        if current_user.role != UserRole.WAITER:
+            summary_map[p_name]['jobs'].append(dict(job._mapping))
         if job.status == 'uncertain':
             summary_map[p_name]['uncertain_ids'].append(job.id)
         if job.status == 'paused':
             summary_map[p_name]['paused_ids'].append(job.id)
         if job.last_error and not summary_map[p_name]["last_error"]:
             summary_map[p_name]["last_error"] = job.last_error
-
-    # Agar kutayotgan ishlarda last_error bo'lmasa, printer bo'yicha oxirgi xatoni qidirish
-    for p_name, data in summary_map.items():
-        if not data["last_error"]:
-            err_stmt = (
-                select(PrintJob.last_error)
-                .where(*base_filter, PrintJob.printer_name == p_name, PrintJob.last_error.isnot(None))
-                .order_by(PrintJob.id.desc())
-                .limit(1)
-            )
-            err_res = await db.execute(err_stmt)
-            last_err = err_res.scalar_one_or_none()
-            if last_err:
-                data["last_error"] = last_err
 
     # Sozlamalardagi printerlarni ham qo'shish (agar pending bo'lmasa ham 0 sifatida ko'rinsin)
     if rest_id is not None:
@@ -310,40 +310,41 @@ async def get_print_jobs_summary(
             for p_attr in ("printer_customer_name", "printer_kitchen1_name", "printer_kitchen2_name", "printer_bar_name"):
                 configured_p = getattr(st, p_attr, None)
                 if configured_p and configured_p not in summary_map:
-                    err_stmt = (
-                        select(PrintJob.last_error)
-                        .where(PrintJob.restaurant_id == rest_id, PrintJob.printer_name == configured_p, PrintJob.last_error.isnot(None))
-                        .order_by(PrintJob.id.desc())
-                        .limit(1)
-                    )
-                    err_res = await db.execute(err_stmt)
-                    last_err = err_res.scalar_one_or_none()
                     summary_map[configured_p] = {
                         "printer": configured_p,
                         "printer_name": configured_p,
                         "pending_count": 0,
                         "oldest_age_seconds": None,
-                        "last_error": last_err,
+                        "last_error": None,
+                        "jobs": [],
                     }
 
     return list(summary_map.values())
 
 
 @router.post('/print-jobs/{job_id}/resolve')
-async def resolve_print_job(job_id: int, action: Literal['printed', 'retry'],
+async def resolve_print_job(job_id: int, action: Literal['printed', 'retry', 'fulfilled'],
+                            reason: Optional[str] = Query(None, max_length=300),
                             db=Depends(get_db, scope="function"), user=Depends(require_role('admin', 'cashier', 'developer'))):
-    from app.core.transactions import lock_rows
     from app.core.audit import log_audit_event
-    await lock_rows(db, PrintJob, [job_id])
-    job = await db.scalar(select(PrintJob).where(PrintJob.id == job_id))
+    query = select(PrintJob).where(PrintJob.id == job_id)
+    if user.role != UserRole.DEVELOPER:
+        query = query.where(PrintJob.restaurant_id == user.restaurant_id)
+    job = await db.scalar(query.with_for_update())
     if not job:
         raise HTTPException(404, 'Chop etish vazifasi topilmadi')
-    if job.status not in ('uncertain', 'paused'):
+    previous_status = job.status
+    previous_error = job.last_error
+    if action == 'fulfilled' and not (reason or '').strip():
+        raise HTTPException(400, 'Qo‘lda bajarish sababini kiriting')
+    if job.status not in ('uncertain', 'paused') and not (action == 'fulfilled' and job.status == 'pending'):
         raise HTTPException(409, 'Bu vazifa uchun tasdiq talab qilinmaydi')
     if job.status == 'paused' and action == 'printed':
         raise HTTPException(409, 'To‘xtatilgan vazifani qayta yuborish kerak')
-    job.status = 'done' if action == 'printed' else 'pending'
+    job.status = {'printed': 'done', 'retry': 'pending', 'fulfilled': 'cancelled'}[action]
     job.printed_at = datetime.now(timezone.utc) if action == 'printed' else None
+    if action == 'printed':
+        await acknowledge_kitchen_archive(db, job.id, job.options)
     if action == 'retry':
         from app.models.audit_log import AuditLog
         archived_orphan = await db.scalar(select(AuditLog.id).where(
@@ -354,18 +355,21 @@ async def resolve_print_job(job_id: int, action: Literal['printed', 'retry'],
             raise HTTPException(409, 'Buyurtmasi yo‘q arxivlangan vazifa qayta chop etilmaydi. Audit arxivini tekshiring')
         if job.order_id is not None and await db.scalar(select(Order.id).where(Order.id == job.order_id, Order.restaurant_id == job.restaurant_id)) is None:
             raise HTTPException(409, 'Buyurtmasi topilmagan eski vazifani qayta yuborib bo‘lmaydi')
-        job.raw_text = '*** TAKROR / QAYTA YUBORILDI ***\n' + job.raw_text
-        if (job.options or {}).get('print_document'):
-            import copy
-            options = copy.deepcopy(job.options)
-            options['print_document']['blocks'].insert(0, {'cells': ['ТАКРОР / ҚАЙТА ЮБОРИЛДИ'], 'role': 'header'})
-            job.options = options
+        if not job.raw_text.startswith(RETRY_HEADER):
+            job.raw_text = RETRY_HEADER + job.raw_text
+            if (job.options or {}).get('print_document'):
+                options = copy.deepcopy(job.options)
+                options['print_document']['blocks'].insert(0, {'cells': ['ТАКРОР / ҚАЙТА ЮБОРИЛДИ'], 'role': 'header'})
+                job.options = options
         job.next_attempt_at = datetime.now(timezone.utc)
         job.attempts = 0
     job.alerted = False
     job.last_error = None
     await log_audit_event(db=db, restaurant_id=job.restaurant_id, action='print_delivery_resolved',
-                          user=user, entity_type='print_job', entity_id=job.id, details={'resolution': action})
+                          user=user, entity_type='print_job', entity_id=job.id,
+                          details={'resolution': action, 'reason': (reason or '').strip(),
+                                   'previous_status': previous_status, 'previous_error': previous_error,
+                                   'order_id': job.order_id, 'printer': job.printer_name})
     await db.commit()
     wake_printer_worker()
     return {'success': True, 'id': job.id, 'status': job.status}
@@ -390,7 +394,7 @@ async def get_print_jobs_by_ids(
         return []
 
     stmt = select(PrintJob).where(PrintJob.id.in_(job_ids))
-    if current_user.role != UserRole.DEVELOPER and current_user.restaurant_id:
+    if current_user.role != UserRole.DEVELOPER:
         stmt = stmt.where(PrintJob.restaurant_id == current_user.restaurant_id)
 
     stmt = stmt.order_by(PrintJob.id.asc())
@@ -564,7 +568,7 @@ async def get_printers_health(
         select(RestaurantSettings).where(RestaurantSettings.restaurant_id == rest_id)
     )
     st = set_res.scalar_one_or_none()
-    if not st:
+    if not st and current_user.role == UserRole.DEVELOPER:
         set_res = await db.execute(select(RestaurantSettings))
         st = set_res.scalars().first()
 
@@ -572,7 +576,7 @@ async def get_printers_health(
         {"slot": "customer", "label": "Kassa / Mijoz cheki", "printer": (getattr(st, "printer_customer_name", None) if st else None) or ""},
         {"slot": "kitchen1", "label": "1-Oshxona (Issiq ovqat)", "printer": (getattr(st, "printer_kitchen1_name", None) if st else None) or ""},
         {"slot": "kitchen2", "label": "2-Oshxona (Salat/Shashlik)", "printer": (getattr(st, "printer_kitchen2_name", None) if st else None) or ""},
-        {"slot": "bar", "label": "Bar", "printer": (getattr(st, "printer_bar_name", None) if st else None) or ""},
+        {"slot": "bar", "label": "Bar", "printer": (getattr(st, "printer_bar_name", "") or "").strip() or getattr(st, "printer_customer_name", "") or ""},
     ]
 
     results = []
@@ -694,9 +698,7 @@ async def print_receipt_usb(
         raise HTTPException(status_code=404, detail="Chek matni topilmadi")
 
     if r.receipt_type == 'kitchen':
-        source = await db.scalar(select(PrintJob).where(PrintJob.order_id == r.order_id,
-            PrintJob.restaurant_id == r.restaurant_id, PrintJob.raw_text == r.raw_text,
-            PrintJob.ticket_type.in_(('kitchen', 'bar'))).order_by(PrintJob.id).limit(1))
+        source = await archive_source(db, r)
         if source is None:
             raise HTTPException(409, 'Asl printer vazifasi arxivlangan. Buyurtma orqali qayta chiqaring')
         if printer_name and get_printer_key(printer_name) != get_printer_key(source.printer_name):

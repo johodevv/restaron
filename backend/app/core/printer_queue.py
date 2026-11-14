@@ -32,6 +32,7 @@ _active_job_ids: Set[int] = set()
 _running_tasks: Set[asyncio.Task] = set()
 MAX_AUTO_ATTEMPTS = 5
 OPEN_PRINT_STATES = ('pending', 'printing', 'uncertain', 'paused')
+TRANSPORT_OPTIONS = ('cut_paper', 'codepage', 'font_size', 'char_spacing', 'line_spacing', 'print_document')
 
 
 async def eligible_print_jobs(session, now):
@@ -190,7 +191,8 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
         claimed_job = jobs[0]
     raw_text = claimed_job.raw_text
     printer_name = claimed_job.printer_name
-    options = dict(claimed_job.options) if claimed_job.options else {}
+    queued_options = claimed_job.options or {}
+    options = {key: queued_options[key] for key in TRANSPORT_OPTIONS if key in queued_options}
     restaurant_id = claimed_job.restaurant_id
     already_alerted = claimed_job.alerted
 
@@ -226,6 +228,8 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
             if completed.scalar_one_or_none() is None:
                 await session.rollback()
                 return
+            from app.core.kitchen_history import acknowledge_kitchen_archive
+            await acknowledge_kitchen_archive(session, job_id, queued_options)
             if already_alerted:
                 should_send_ok = True
                 logger.info(f"PrintJob #{job_id} muvaffaqiyatli chop etildi (alert holati yechildi)")

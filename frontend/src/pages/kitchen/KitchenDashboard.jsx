@@ -34,7 +34,7 @@ export default function KitchenDashboard() {
     finally { setBusy(null); }
   };
   const visible = orders.map(order => ({ ...order, items: order.items.filter(item => item.kitchen_pending_quantity > 0 &&
-    (station === 'all' || item.kitchen_station === station || item.kitchen_station === 'all')) })).filter(order => order.items.length > 0);
+    (station === 'all' || item.kitchen_stations?.includes(station))) })).filter(order => order.items.length > 0);
   return <section className="min-h-[80vh] bg-slate-950 text-white p-4 sm:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3 mb-5">
       <h1 className="text-2xl font-bold flex gap-2 items-center"><ChefHat /> Oshpaz ekrani</h1>

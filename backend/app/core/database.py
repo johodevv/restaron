@@ -248,6 +248,7 @@ def _sync_schema_migrations(sync_conn):
         ],
         "order_items": [
             ("name_snapshot", "VARCHAR(200)"),
+            ("kitchen_dispatches", "JSON DEFAULT NULL"),
             ("prepared_quantity", "INTEGER NOT NULL DEFAULT 0"),
             ("item_time", "VARCHAR(20)"),
             ("portion_size", "VARCHAR(50)"),
@@ -275,7 +276,8 @@ def _sync_schema_migrations(sync_conn):
             ("commission_percent", "FLOAT DEFAULT 0.0"),
             ("is_approved", "BOOLEAN DEFAULT 0"),
         ],
-        "receipt_archives": [("advance_amount", "FLOAT NOT NULL DEFAULT 0"), ("print_document", "JSON DEFAULT NULL")],
+        "receipt_archives": [("advance_amount", "FLOAT NOT NULL DEFAULT 0"), ("print_document", "JSON DEFAULT NULL"),
+                             ("kitchen_dispatch", "JSON DEFAULT NULL")],
     }
 
     added = set()
@@ -297,6 +299,9 @@ def _sync_schema_migrations(sync_conn):
 
     if ('users', 'is_dismissed') in added and inspect(sync_conn).has_table('audit_logs'):
         _backfill_dismissed_users(sync_conn)
+
+    if ('receipt_archives', 'kitchen_dispatch') in added and inspect(sync_conn).has_table('print_jobs'):
+        _hold_preupgrade_print_jobs(sync_conn)
 
     if ('orders', 'service_fee_fixed') in added:
         sync_conn.execute(text("""
@@ -350,6 +355,25 @@ def _sync_schema_migrations(sync_conn):
             ))
         except Exception:
             pass
+
+
+def _hold_preupgrade_print_jobs(conn):
+    """Old pending tickets need an operator to distinguish work already prepared by hand."""
+    from app.models.audit_log import AuditLog
+    from app.models.print_job import PrintJob
+    from sqlalchemy import select, update
+    jobs = conn.execute(select(PrintJob.id, PrintJob.restaurant_id, PrintJob.order_id,
+                               PrintJob.printer_name, PrintJob.last_error, PrintJob.attempts)
+                        .where(PrintJob.status == 'pending')).mappings().all()
+    reason = 'Yangilashdan oldingi chek. Oshxona bilan tekshirib, qayta yuboring yoki qo‘lda bajarilganini belgilang.'
+    if jobs:
+        conn.execute(AuditLog.__table__.insert(), [
+            {'restaurant_id': job.restaurant_id, 'action': 'print_upgrade_hold', 'entity_type': 'print_job',
+             'entity_id': str(job.id), 'details': {'previous_error': job.last_error, 'previous_status': 'pending',
+                 'attempts': job.attempts, 'order_id': job.order_id, 'printer': job.printer_name, 'reason': reason}}
+            for job in jobs])
+        conn.execute(update(PrintJob).where(PrintJob.status == 'pending').values(
+            status='paused', alerted=True, last_error=reason))
 
 
 def _backfill_dismissed_users(conn):
