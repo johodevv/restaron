@@ -1,41 +1,79 @@
 """
-Stollar API â€” QR kod generatsiya bilan
+Stollar API — QR kod generatsiya bilan
 """
 import os
 import time
 import uuid
 import random
+import logging
 import qrcode
 import aiofiles
 from io import BytesIO
 from datetime import datetime, timezone
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, status, Body, Query, Request
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 
 from app.core.database import get_db
-from app.core.security import require_role
+from app.core.money import money_sum, percent
+from app.core.order_fees import combined_fees, initial_fees, order_fee_amount
+from app.core.transactions import lock_rows
+from app.core.deposits import set_deposit, record_movement
+from app.core.security import require_role, get_optional_current_user
 from app.core.config import settings
+from app.core.rate_limit import RateLimiter, get_client_ip
 from app.models.table import Table, TableStatus, TableZone
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderItem, OrderStatus, CallStatus
 from app.models.restaurant import Restaurant, RestaurantSettings
 from app.models.receipt import ReceiptArchive
+from app.core.receipt_styles import layout_settings
 from app.core.printer_service import (
-    format_pre_check, async_print_to_windows_printer, DEFAULT_FONT_SIZE,
+    format_pre_check, DEFAULT_FONT_SIZE,
     printer_options, receipt_title,
 )
-from app.core.printer_queue import print_with_retry
-from app.schemas.table import TableCreate, TableUpdate, TableResponse, TablePublic
+from app.core.printer_queue import enqueue_print_job, wake_printer_worker
+
+from app.schemas.table import TableCreate, TableUpdate, TableResponse, TablePublic, TableReserveRequest
 from app.schemas.order import TableBillResponse, BillItemSummary
 from app.websockets.manager import manager
 from app.core.disk_utils import ensure_disk_space
+from app.core.audit import log_audit_event
+from app.core.idempotency import get_idempotency_handler, IdempotencyHandler
+from app.core.table_merge import MergeAccountsRequest, read_merge, merge_accounts
+
+logger = logging.getLogger("tables")
 
 router = APIRouter(prefix="/tables", tags=["🪑 Stollar"])
+
+
+@router.get('/qr-image/{qr_token}')
+async def qr_image(qr_token: str, base_url: str = Query(..., max_length=512), db=Depends(get_db, scope="function")):
+    from urllib.parse import urlparse
+    parsed = urlparse(base_url)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        raise HTTPException(422, 'QR uchun http yoki https manzil kiriting')
+    table = await db.scalar(select(Table).where(Table.qr_token == qr_token, Table.is_active == True))
+    if not table:
+        raise HTTPException(404, 'Stol topilmadi')
+    output = BytesIO()
+    qrcode.make(f'{base_url.rstrip("/")}/?table={qr_token}').save(output, format='PNG')
+    output.seek(0)
+    return StreamingResponse(output, media_type='image/png', headers={'Cache-Control': 'private, max-age=300'})
+
+def scan_rate_limit_key(request: Request) -> str:
+    ip = get_client_ip(request)
+    qr_token = request.path_params.get("qr_token", "")
+    return f"scan:{ip}:{qr_token}"
+
+def unlock_rate_limit_key(request: Request) -> str:
+    ip = get_client_ip(request)
+    table_id = request.path_params.get("table_id", "")
+    return f"unlock:{ip}:{table_id}"
 
 _cached_qr_base_url: Optional[str] = None
 _qr_base_url_cached_at: float = 0.0
@@ -138,7 +176,7 @@ async def ensure_table_number_free(
 )
 async def create_table(
     payload: TableCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Yangi stol yaratish va avtomatik QR kod generatsiya"""
@@ -162,7 +200,7 @@ async def create_table(
     db.add(table)
     await db.flush()
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -220,7 +258,7 @@ async def _zone_rows(db: AsyncSession, restaurant_id: int) -> List[TableZoneResp
 
 
 @router.get("/zones", response_model=List[TableZoneResponse], summary="Zonalar (stol kategoriyalari) ro'yxati")
-async def list_zones(restaurant_id: int = 1, db: AsyncSession = Depends(get_db)):
+async def list_zones(restaurant_id: int = 1, db: AsyncSession = Depends(get_db, scope="function")):
     """Zonalar ro'yxati.
 
     Eski stollarda zona nomi faqat matn sifatida saqlangan edi. Shuning
@@ -253,7 +291,7 @@ async def list_zones(restaurant_id: int = 1, db: AsyncSession = Depends(get_db))
 @router.post("/zones", response_model=TableZoneResponse, status_code=201, summary="Yangi zona qo'shish")
 async def create_zone(
     payload: TableZoneCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     name = (payload.name or "").strip()
@@ -289,7 +327,7 @@ async def create_zone(
 async def update_zone(
     zone_id: int,
     payload: TableZoneUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     res = await db.execute(select(TableZone).where(TableZone.id == zone_id))
@@ -342,7 +380,7 @@ async def update_zone(
 @router.delete("/zones/{zone_id}", status_code=204, summary="Zonani o'chirish")
 async def delete_zone(
     zone_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     res = await db.execute(select(TableZone).where(TableZone.id == zone_id))
@@ -372,8 +410,8 @@ async def delete_zone(
 @router.get("/", response_model=List[TableResponse], summary="Stollar ro'yxati")
 async def list_tables(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "waiter", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "waiter", "developer", "cashier")),
 ):
     result = await db.execute(
         select(Table)
@@ -381,24 +419,130 @@ async def list_tables(
         .order_by(Table.number)
     )
     tables = result.scalars().all()
-    return [TableResponse.model_validate(t) for t in tables]
+    return await table_responses_with_accounts(db, tables)
 
 
-@router.get("/scan/{qr_token}", response_model=TablePublic, summary="QR kodni skanerlash")
-async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db)):
-    # 1. QR token bo'yicha qidirish
+async def table_responses_with_accounts(db, tables):
+    """Open accounts determine occupancy even if a historical status is stale.
+
+    Derive the display without rewriting any table, order or money on a GET.
+    """
+    ids = [table.id for table in tables]
+    if not ids:
+        return []
+    from app.core.table_assignment import open_accounts, owner_id
+    accounts = await open_accounts(db, ids)
+    owner_ids = {owner_id(table, accounts[table.id]) for table in tables} - {None}
+    # Open accounts already join the waiter name. Only empty claims or an
+    # explicit assignment differing from the account owner need a lookup.
+    names = {row[0].waiter_id: row[1] for rows in accounts.values() for row in rows
+             if row[0].waiter_id in owner_ids}
+    missing_names = owner_ids - names.keys()
+    if missing_names:
+        names.update((await db.execute(select(User.id, User.full_name).where(
+            User.id.in_(missing_names)))).all())
+    responses = []
+    for table in tables:
+        response = TableResponse.model_validate(table)
+        current = accounts[table.id]
+        count = len(current)
+        response.occupied_since = min((row[0].created_at for row in current if row[0].created_at), default=None)
+        order_id = current[0][0].id if count == 1 else None
+        response.assigned_waiter_id = owner_id(table, current)
+        response.assigned_waiter_name = names.get(response.assigned_waiter_id)
+        if current or response.assigned_waiter_id is None:
+            response.assignment_expires_at = None
+        response.open_orders_count = count
+        response.active_order_id = order_id if count == 1 else None
+        response.is_occupied = count > 0 or table.status == TableStatus.OCCUPIED
+        if count and table.status == TableStatus.AVAILABLE:
+            response.status = TableStatus.OCCUPIED
+        responses.append(response)
+    return responses
+
+
+class TableAssignmentRequest(BaseModel):
+    waiter_id: Optional[int] = Field(default=None, gt=0)
+
+
+@router.get('/waiters')
+async def assignment_waiters(restaurant_id: int, db=Depends(get_db, scope="function"),
+        user=Depends(require_role('admin', 'cashier', 'developer'))):
+    if user.role != UserRole.DEVELOPER and restaurant_id != user.restaurant_id:
+        raise HTTPException(403, 'Boshqa restoran xodimlarini ko‘rish mumkin emas')
+    rows = (await db.execute(select(User.id, User.full_name).where(
+        User.restaurant_id == restaurant_id, User.role == UserRole.WAITER,
+        User.is_active == True, User.is_approved == True).order_by(User.full_name, User.id))).all()
+    return [{'id':row[0], 'full_name':row[1]} for row in rows]
+
+
+async def _assignment_result(db, table, changed):
+    response = (await table_responses_with_accounts(db, [table]))[0]
+    await db.commit()
+    if changed:
+        await manager.broadcast_to_restaurant(table.restaurant_id, {
+            'type': 'table_assignment_changed', 'table_id': table.id,
+            'assigned_waiter_id': response.assigned_waiter_id,
+            'assigned_waiter_name': response.assigned_waiter_name,
+            'assignment_expires_at': response.assignment_expires_at.isoformat() if response.assignment_expires_at else None,
+        })
+    return response
+
+
+@router.post('/{table_id}/claim', response_model=TableResponse)
+async def claim_table(table_id: int, db=Depends(get_db, scope="function"), user=Depends(require_role('waiter'))):
+    from app.core.table_assignment import assign_table
+    table, changed = await assign_table(db, table_id, user)
+    return await _assignment_result(db, table, changed)
+
+
+@router.post('/{table_id}/open', summary='Stolni bir so‘rovda ochish va mavjud hisobini olish')
+async def open_waiter_table(table_id: int, db=Depends(get_db, scope="function"), user=Depends(require_role('waiter'))):
+    from app.core.table_assignment import assign_table, open_accounts
+    from app.routers.orders import load_order_full, build_order_response
+    table, changed = await assign_table(db, table_id, user)
+    accounts = (await open_accounts(db, [table_id]))[table_id]
+    orders = [build_order_response(await load_order_full(db, row[0].id)) for row in accounts]
+    response = await _assignment_result(db, table, changed)
+    return {'table': response, 'orders': orders}
+
+
+@router.post('/{table_id}/release-claim', response_model=TableResponse)
+async def release_table_claim(table_id: int, db=Depends(get_db, scope="function"), user=Depends(require_role('waiter'))):
+    from app.core.table_assignment import assign_table
+    table, changed = await assign_table(db, table_id, user, release=True)
+    return await _assignment_result(db, table, changed)
+
+
+@router.post('/{table_id}/assignment', response_model=TableResponse)
+async def reassign_table(table_id: int, payload: TableAssignmentRequest, db=Depends(get_db, scope="function"),
+                         user=Depends(require_role('admin', 'cashier', 'developer'))):
+    from app.core.table_assignment import assign_table
+    table, changed = await assign_table(db, table_id, user, waiter_id=payload.waiter_id, admin=True)
+    return await _assignment_result(db, table, changed)
+
+
+@router.get(
+    "/scan/{qr_token}",
+    response_model=TablePublic,
+    summary="QR kodni skanerlash",
+    dependencies=[
+        Depends(
+            RateLimiter(
+                times=30,
+                seconds=60,
+                key_func=scan_rate_limit_key,
+                detail="QR skanerlash bo'yicha so'rovlar limiti oshdi. Birozdan so'ng qayta urinib ko'ring.",
+            )
+        )
+    ],
+)
+async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db, scope="function")):
+    # Faqat noyob UUID qr_token bo'yicha qidirish (raqam bilan skan qilish xavfsizlik sababli o'chirildi)
     result = await db.execute(
         select(Table).where(Table.qr_token == qr_token, Table.is_active == True)
     )
     table = result.scalar_one_or_none()
-
-    # 2. Agar topilmasa va raqamli bo'lsa, stol raqami yoki ID bo'yicha topish
-    if not table and qr_token.isdigit():
-        num = int(qr_token)
-        result = await db.execute(
-            select(Table).where((Table.number == num) | (Table.id == num), Table.is_active == True)
-        )
-        table = result.scalar_one_or_none()
 
     if not table:
         raise HTTPException(status_code=404, detail="QR kod yaroqsiz yoki stol faol emas")
@@ -433,7 +577,7 @@ async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db)):
                 "table_number": table.number,
                 "room": table.room,
                 "pin": table.current_pin,
-                "message": f"ðŸ”” Stol #{table.number} ga yangi mijoz keldi! Tasdiqlash kodi: {table.current_pin}",
+                "message": f"🔔 Stol #{table.number} ga yangi mijoz keldi! Tasdiqlash kodi: {table.current_pin}",
             },
         )
         await manager.broadcast_to_roles(
@@ -450,19 +594,45 @@ async def scan_qr(qr_token: str, db: AsyncSession = Depends(get_db)):
         )
 
     res = TablePublic.model_validate(table)
-    res.pin = table.current_pin
-    res.current_pin = table.current_pin
+    # PIN mijozga qaytarilmaydi — faqat ofitsiant POS / WebSocket orqali ko'radi
+    res.pin = None
+    res.current_pin = None
     res.is_unlocked = bool(table.is_unlocked)
     return res
 
 
-@router.post("/{table_id}/unlock", summary="Ofitsiant tomonidan stolni tasdiqlash / faollashtirish")
-async def unlock_table(table_id: int, db: AsyncSession = Depends(get_db)):
+@router.post(
+    "/{table_id}/unlock",
+    summary="Ofitsiant tomonidan stolni tasdiqlash / faollashtirish",
+    dependencies=[
+        Depends(
+            RateLimiter(
+                times=20,
+                seconds=60,
+                key_func=unlock_rate_limit_key,
+                detail="Stolni ochish bo'yicha so'rovlar limiti oshdi. Birozdan so'ng qayta urinib ko'ring.",
+            )
+        )
+    ],
+)
+async def unlock_table(
+    table_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "cashier", "developer")),
+):
     """Ofitsiant stolga borib kodni ko'rib stolni faollashtiradi"""
     result = await db.execute(select(Table).where(Table.id == table_id))
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
+
+    # Stol va foydalanuvchi restorani mos bo'lsin (developer istisno)
+    user_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if user_role != "developer" and table.restaurant_id != current_user.restaurant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Boshqa restoranning stolini ochishga ruxsat yo'q",
+        )
 
     table.is_unlocked = True
     table.status = TableStatus.OCCUPIED
@@ -485,7 +655,7 @@ async def unlock_table(table_id: int, db: AsyncSession = Depends(get_db)):
 @router.post("/{table_id}/lock", summary="Stolni qayta qulflash va yangi PIN berish")
 async def lock_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer")),
 ):
     """Ofitsiant yoki Admin stolni qayta bloklaydi va yangi PIN generatsiya qiladi"""
@@ -515,7 +685,12 @@ async def lock_table(
 
 
 @router.get("/{table_id}/bill", response_model=TableBillResponse, summary="Stol hisobi (Chek)")
-async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
+async def get_table_bill(
+    table_id: int,
+    qr_token: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     """Mijoz, Ofitsiant yoki Admin stol hisobi va chekini ko'radi"""
     result = await db.execute(
         select(Table)
@@ -525,6 +700,14 @@ async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
+
+    # Xodim bo'lmasa -> ?qr_token= shu stolning qr_token iga teng bo'lishi shart
+    if not current_user:
+        if not qr_token or qr_token != table.qr_token:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Ushbu stol hisobini ko'rish uchun yaroqli qr_token talab qilinadi",
+            )
 
     # Ushbu stoldagi faol / so'nggi to'lanmagan buyurtmalar (yoki joriy sessiya)
     order_res = await db.execute(
@@ -587,7 +770,7 @@ async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
 
         for item in o.items:
             m_id = item.menu_item_id
-            name = item.menu_item.name if item.menu_item else f"Taom #{m_id}"
+            name = item.name_snapshot or (item.menu_item.name if item.menu_item else f"Taom #{m_id}")
             size = (item.portion_size or "").strip() or None
             wt = item.weight if (item.weight and item.weight > 0) else None
             unit = (getattr(item.menu_item, "unit", None) or "dona") if item.menu_item else "dona"
@@ -596,7 +779,7 @@ async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
             # qatorda turadi. Tortiladigan taom esa HECH QACHON
             # birlashtirilmaydi — har bir baliqning o'z og'irligi bor va
             # kassir uni alohida tuzata olishi kerak.
-            key = ("w", item.id) if weighed else (m_id, size, wt)
+            key = ("w", item.id) if weighed else (m_id, name, size, wt)
             if key not in items_map:
                 items_map[key] = {
                     "menu_item_id": m_id,
@@ -625,24 +808,14 @@ async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
                 items_map[key]["special_notes"].append(item.special_note)
             subtotal += item.total_price
 
-    # Xizmat haqi foizi buyurtmaning o'zidan olinadi. Ilgari bu yerda 10%
-    # qattiq yozilgan edi: ofitsiant panelida 12%, chekda 10% chiqib,
-    # ikki xil summa ko'rinardi (masalan 705 600 va 693 000).
-    fee_candidates = [o.service_fee_percent for o in orders if o.service_fee_percent is not None]
-    if fee_candidates:
-        service_fee_percent = fee_candidates[0]
-    else:
-        set_res = await db.execute(
-            select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id)
-        )
-        rsettings = set_res.scalar_one_or_none()
-        # 0% ham haqiqiy qiymat — `or 12.0` yozilsa restoran xizmat
-        # haqini butunlay o'chirganda ham 12% chiqib ketardi.
-        cfg = rsettings.service_fee_percent if rsettings else None
-        service_fee_percent = 12.0 if cfg is None else float(cfg)
-
-    service_fee_amount = round(subtotal * (service_fee_percent / 100.0), 2)
-    grand_total = round(subtotal + service_fee_amount, 2)
+    fallback = 12.0
+    if not orders or any(o.service_fee_percent is None for o in orders):
+        settings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id))
+        fallback, _ = initial_fees("dine_in", settings)
+    service_fee_percent, service_fee_amount, mixed_rates = combined_fees(orders, fallback)
+    discount = money_sum(o.discount for o in orders)
+    grand_total = money_sum([subtotal, service_fee_amount, -discount])
+    advance = (table.deposit_amount or 0) if has_open_bill else sum(o.advance_amount or 0 for o in orders)
 
     restaurant = table.restaurant
     restaurant_name = restaurant.name if restaurant else "Dunyo Choyxonasi"
@@ -650,6 +823,13 @@ async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
     restaurant_address = restaurant.address if restaurant else "Xorazm viloyati, Xiva tumani"
 
     items_list = [BillItemSummary(**v) for v in items_map.values()]
+    # Mehmon (xodimsiz) ko'rinishidan ichki id lar olib tashlansin
+    if not current_user:
+        for it in items_list:
+            it.order_id = None
+            it.order_item_id = None
+            it.order_item_ids = []
+
     waiter_display = ", ".join(waiter_names) if waiter_names else None
 
     return TableBillResponse(
@@ -665,14 +845,41 @@ async def get_table_bill(table_id: int, db: AsyncSession = Depends(get_db)):
         order_numbers=order_numbers,
         items=items_list,
         subtotal=subtotal,
+        mixed_service_fees=mixed_rates,
         service_fee_percent=service_fee_percent,
         service_fee_amount=service_fee_amount,
-        discount=0.0,
+        discount=discount,
         grand_total=grand_total,
+        advance_amount=advance,
+        amount_due=max(0, grand_total - advance),
         has_active_orders=has_open_bill,
         is_paid=is_all_paid,
         created_at=earliest_time or table.created_at,
     )
+
+
+async def open_orders_count(db: AsyncSession, table_id: int) -> int:
+    """Ochiq (is_paid=False, status CANCELLED/PAID emas) buyurtmalar soni"""
+    res = await db.execute(
+        select(func.count(Order.id)).where(
+            Order.table_id == table_id,
+            Order.is_paid == False,
+            Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED]),
+        )
+    )
+    return res.scalar() or 0
+
+
+async def get_open_orders(db: AsyncSession, table_id: int) -> List[Order]:
+    """Ochiq (is_paid=False, status CANCELLED/PAID emas) buyurtmalar ro'yxati"""
+    res = await db.execute(
+        select(Order).where(
+            Order.table_id == table_id,
+            Order.is_paid == False,
+            Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED]),
+        )
+    )
+    return res.scalars().all()
 
 
 class TableCheckoutRequest(BaseModel):
@@ -684,119 +891,26 @@ class TableCheckoutRequest(BaseModel):
 async def checkout_table(
     table_id: int,
     payload: Optional[TableCheckoutRequest] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("waiter", "admin", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
-    """Admin yoki ofitsiant stol hisobini yopadi, buyurtmalarni to'langan deb belgilaydi va stolni bo'shatadi"""
-    result = await db.execute(select(Table).where(Table.id == table_id))
-    table = result.scalar_one_or_none()
+    from app.routers.orders import checkout_order
+    from app.schemas.order import OrderCheckoutRequest
+    from app.core.idempotency import IdempotencyHandler
+    await lock_rows(db, Table, [table_id])
+    table = await db.scalar(select(Table).where(Table.id == table_id))
     if not table:
-        raise HTTPException(status_code=404, detail="Stol topilmadi")
-
-    method = (payload.payment_method if payload else "cash") or "cash"
-    if method not in ("cash", "card", "click"):
-        raise HTTPException(
-            status_code=400,
-            detail="Stolni yopishda faqat naqd, karta yoki Click qabul qilinadi. "
-                   "Nasiya uchun buyurtma kassasidan (checkout) foydalaning.",
-        )
-
-    set_res = await db.execute(
-        select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id)
-    )
-    rest_settings = set_res.scalar_one_or_none()
-    _cfg_fee = rest_settings.service_fee_percent if rest_settings else None
-    default_fee = 12.0 if _cfg_fee is None else float(_cfg_fee)
-
-    # Ushbu stoldagi barcha to'lanmagan faol buyurtmalarni PAID qilish
-    orders_res = await db.execute(
-        select(Order)
-        .options(selectinload(Order.items).selectinload(OrderItem.menu_item))
-        .where(
-            Order.table_id == table.id,
-            Order.is_paid == False,
-            Order.status != OrderStatus.CANCELLED,
-        )
-    )
-    active_orders = orders_res.scalars().all()
-
-    # Tortilmagan taom bo'lsa stolni yopib bo'lmaydi — summa noto'g'ri
-    # bo'lib qoladi (tortiladigan taom narxi 0 bo'lib hisoblanadi).
-    not_weighed = []
-    for o in active_orders:
-        for it in o.items:
-            mi = it.menu_item
-            priced = (it.manual_price is not None and it.manual_price >= 0) or \
-                     bool(it.weight and it.weight > 0)
-            if mi and getattr(mi, "is_weighted", False) and not priced:
-                not_weighed.append(mi.name)
-    if not_weighed:
-        raise HTTPException(
-            status_code=400,
-            detail="Stolni yopib bo'lmaydi: " + ", ".join(sorted(set(not_weighed))) +
-                   " narxi kiritilmagan. Ofitsiant panelida summasini yozing.",
-        )
-
-    closed_at = datetime.now(timezone.utc)
-    for o in active_orders:
-        # Summalarni qayta hisoblaymiz — hisobot va kassa mos kelishi uchun
-        subtotal = sum(i.total_price or 0.0 for i in o.items)
-        fee_pct = o.service_fee_percent if o.service_fee_percent is not None else default_fee
-        fee_amount = round(subtotal * (float(fee_pct) / 100.0), 2)
-        total = round(max(0.0, subtotal + fee_amount - (o.discount or 0.0)), 2)
-
-        o.subtotal = subtotal
-        o.service_fee_percent = fee_pct
-        o.service_fee_amount = fee_amount
-        o.total = total
-
-        # To'lovni kassaga yozamiz — aks holda buyurtma "to'langan" bo'lib
-        # ko'rinadi, lekin to'lovlar hisobotida 0 so'm bo'lib qoladi.
-        o.payment_method = method
-        o.cash_amount = total if method == "cash" else 0.0
-        o.card_amount = total if method == "card" else 0.0
-        o.click_amount = total if method == "click" else 0.0
-        o.debt_amount = 0.0
-
-        o.is_paid = True
-        o.status = OrderStatus.PAID
-        o.closed_at = closed_at
-        if o.call_waiter:
-            o.call_waiter = False
-            o.call_status = CallStatus.COMPLETED
-
-    table.status = TableStatus.AVAILABLE
-    table.is_unlocked = False
-    table.current_pin = None
-    await db.flush()
-    await db.commit()
-
-    # Real-time WebSocket orqali xabar
-    await manager.broadcast_to_restaurant(
-        table.restaurant_id,
-        {
-            "type": "table_cleared",
-            "table_id": table.id,
-            "table_number": table.number,
-            "status": TableStatus.AVAILABLE.value,
-            "new_status": TableStatus.AVAILABLE.value,
-            "message": f"Stol #{table.number} hisobi yopildi va bo'shatildi",
-        },
-    )
-
-    # Mijoz stoliga xabar
-    await manager.broadcast_to_table(
-        table.restaurant_id,
-        table.id,
-        {
-            "type": "bill_paid",
-            "table_id": table.id,
-            "table_number": table.number,
-            "message": "To'lovingiz qabul qilindi. Tashrifingiz uchun rahmat!",
-        },
-    )
-
-    return TableResponse.model_validate(table)
+        raise HTTPException(404, 'Stol topilmadi')
+    active_orders = await get_open_orders(db, table_id)
+    if not active_orders:
+        raise HTTPException(409, "Stolda yopiladigan ochiq hisob yo'q")
+    if len(active_orders) != 1:
+        raise HTTPException(409, "Stolda bir nechta eski hisob bor; kassa oynasida har birini alohida yoping")
+    method = (payload.payment_method if payload else 'cash') or 'cash'
+    await checkout_order(active_orders[0].id, OrderCheckoutRequest(payment_method=method),
+                         db, current_user, IdempotencyHandler(None, '', db))
+    await db.refresh(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 class RemoveBillItemsRequest(BaseModel):
@@ -809,7 +923,7 @@ class RemoveBillItemsRequest(BaseModel):
 async def remove_bill_items(
     table_id: int,
     payload: RemoveBillItemsRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Mijoz taomni qaytarib bersa — uni hisobdan olib tashlash.
@@ -821,6 +935,7 @@ async def remove_bill_items(
     uchun `order_item_ids` ro'yxati yuboriladi va kerakli soni
     oxirgisidan boshlab ayriladi.
     """
+    await lock_rows(db, Table, [table_id])
     res = await db.execute(select(Table).where(Table.id == table_id))
     table = res.scalar_one_or_none()
     if not table:
@@ -852,7 +967,10 @@ async def remove_bill_items(
             detail=f"Hisobda bu taomdan {available} ta bor — {to_remove} tasini olib bo'lmaydi.",
         )
 
-    removed_name = (items[0].menu_item.name if items[0].menu_item else "Taom")
+    from app.routers.orders import _send_cancellation_receipt, load_order_full
+    from app.core.kitchen_permissions import kitchen_sent_quantity
+    rsettings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id))
+    removed_name = items[0].name_snapshot or (items[0].menu_item.name if items[0].menu_item else "Taom")
     removed = 0
     touched_orders = set()
 
@@ -863,13 +981,25 @@ async def remove_bill_items(
         qty = it.quantity or 0
         take = min(qty, to_remove - removed)
         removed += take
+        sent_before = kitchen_sent_quantity(it)
+        cancelled_qty = max(0, sent_before - (qty - take))
+        if cancelled_qty:
+            full_order = await load_order_full(db, it.order_id)
+            await _send_cancellation_receipt(db, full_order, it, cancelled_qty,
+                current_user.full_name or current_user.username, rsettings)
+            await log_audit_event(db=db, restaurant_id=table.restaurant_id, action='remove_kitchen_bill_item',
+                user=current_user, entity_type='order_item', entity_id=it.id,
+                details={'order_id':it.order_id,'cancelled_qty':cancelled_qty,'name':it.name_snapshot})
         if take >= qty:
+            full_order = await load_order_full(db, it.order_id)
+            full_order.items = [row for row in full_order.items if row.id != it.id]
             await db.delete(it)
         else:
             it.quantity = qty - take
+            it.prepared_quantity = min(it.prepared_quantity or 0, it.quantity)
             # Oshxonaga yuborilgan son ham kamayishi kerak, aks holda
             # qolgan qism keyin "yangi" bo'lib begunokdan qayta chiqadi.
-            it.sent_quantity = min(it.sent_quantity or 0, it.quantity)
+            it.sent_quantity = min(sent_before, it.quantity)
             mi = it.menu_item
             if it.manual_price is not None:
                 # Qo'lda yozilgan summa — bu aniq shu baliqning puli,
@@ -885,7 +1015,7 @@ async def remove_bill_items(
 
     # Tegilgan buyurtmalarning summalarini qayta hisoblaymiz
     ord_res = await db.execute(
-        select(Order).options(selectinload(Order.items)).where(Order.id.in_(touched_orders))
+        select(Order).options(selectinload(Order.items)).where(Order.id.in_(touched_orders)).execution_options(populate_existing=True)
     )
     orders = ord_res.scalars().all()
     set_res = await db.execute(
@@ -900,10 +1030,20 @@ async def remove_bill_items(
         pct = o.service_fee_percent if o.service_fee_percent is not None else cfg_fee
         o.subtotal = round(subtotal, 2)
         o.service_fee_percent = pct
-        o.service_fee_amount = round(subtotal * (float(pct) / 100.0), 2)
+        o.service_fee_amount = order_fee_amount(o, subtotal, pct)
         o.total = round(max(0.0, subtotal + o.service_fee_amount - (o.discount or 0.0)), 2)
+        if not o.items:
+            o.status = OrderStatus.CANCELLED
+
+    remaining = await db.scalar(select(func.count(Order.id)).where(Order.table_id == table_id,
+        Order.is_paid == False, Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED])))
+    if not remaining:
+        table.status = TableStatus.RESERVED if table.deposit_amount else TableStatus.AVAILABLE
+        table.is_occupied = False
 
     await db.flush()
+    await db.commit()
+    wake_printer_worker()
 
     await manager.broadcast_to_restaurant(table.restaurant_id, {
         "type": "order_updated",
@@ -930,8 +1070,8 @@ class TableServiceFeeRequest(BaseModel):
 async def set_table_service_fee(
     table_id: int,
     payload: TableServiceFeeRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "waiter", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """Shu stolning OCHIQ hisobiga boshqa xizmat haqi foizini qo'yish.
 
@@ -943,10 +1083,15 @@ async def set_table_service_fee(
     Restoranning umumiy sozlamasiga TEGILMAYDI: boshqa stollar
     avvalgidek ishlayveradi.
     """
+    await lock_rows(db, Table, [table_id])
     res = await db.execute(select(Table).where(Table.id == table_id))
     table = res.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
+
+    current_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if current_role != "developer" and current_user.restaurant_id and table.restaurant_id != current_user.restaurant_id:
+        raise HTTPException(status_code=403, detail="Bu stol sizning restoraningizga tegishli emas")
 
     orders_res = await db.execute(
         select(Order)
@@ -964,15 +1109,35 @@ async def set_table_service_fee(
             detail=f"Stol #{table.number} da ochiq hisob yo'q — foizni o'zgartirib bo'lmaydi.",
         )
 
+    if any(o.order_type in ("takeaway", "delivery") for o in orders):
+        raise HTTPException(409, "Bu hisobda stol tarifidan boshqa buyurtma bor")
+    old_percent = orders[0].service_fee_percent if orders else None
     pct = round(float(payload.percent), 2)
     for o in orders:
         subtotal = sum((i.total_price or 0.0) for i in o.items)
         o.service_fee_percent = pct
         o.subtotal = round(subtotal, 2)
-        o.service_fee_amount = round(subtotal * (pct / 100.0), 2)
-        o.total = round(subtotal + o.service_fee_amount - (o.discount or 0.0), 2)
+        o.service_fee_amount = percent(o.subtotal, pct)
+        o.total = money_sum([o.subtotal, o.service_fee_amount, -(o.discount or 0)])
 
     await db.flush()
+
+    await log_audit_event(
+        db=db,
+        restaurant_id=table.restaurant_id,
+        action="service_fee_changed",
+        user=current_user,
+        entity_type="table",
+        entity_id=table.id,
+        details={
+            "table_number": table.number,
+            "old_percent": old_percent,
+            "new_percent": pct,
+            "orders_count": len(orders),
+        },
+    )
+
+    await db.commit()
 
     total = round(sum((o.total or 0.0) for o in orders), 2)
     await manager.broadcast_to_restaurant(table.restaurant_id, {
@@ -995,8 +1160,8 @@ async def set_table_service_fee(
 @router.post("/{table_id}/print-bill", summary="Stol hisob chekini Printer 1 ga chop etish (Kassa / Mijoz)")
 async def print_table_bill(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("waiter", "admin", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Admin yoki ofitsiant stol hisob chekini (1-Printer: Mijoz cheki) to'g'ridan-to'g'ri chop etadi"""
     result = await db.execute(
@@ -1013,7 +1178,12 @@ async def print_table_bill(
         select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id)
     )
     settings = s_res.scalar_one_or_none()
-    cust_printer = getattr(settings, "printer_customer_name", None) or "X-Q80A"
+    cust_printer = (getattr(settings, "printer_customer_name", None) or "").strip()
+    if not cust_printer:
+        raise HTTPException(
+            status_code=400,
+            detail="Printer sozlanmagan: Mijoz kassa cheki (printer_customer_name)",
+        )
     paper_width = getattr(settings, "printer_paper_width", 80) or 80
     popts = printer_options(settings)
     cp = popts["codepage"]
@@ -1080,7 +1250,7 @@ async def print_table_bill(
         if ord.waiter:
             waiter_names.add(ord.waiter.full_name or ord.waiter.username)
         for it in ord.items:
-            dish_name = getattr(it.menu_item, "name_cyrillic", None) or (it.menu_item.name if it.menu_item else "Таом")
+            dish_name = it.name_snapshot or (it.menu_item.name if it.menu_item else "Таом")
             items_for_receipt.append({
                 "name": dish_name,
                 "quantity": it.quantity,
@@ -1094,21 +1264,17 @@ async def print_table_bill(
             })
             subtotal += it.total_price
 
-    # Xizmat haqi foizi BUYURTMADAN olinadi. Kassir shu stol uchun
-    # foizni o'zgartirgan bo'lsa (masalan VIP xonaga 15%), chekda ham
-    # aynan shu foiz chiqishi kerak — aks holda ekranda bir summa,
-    # qog'ozda boshqa summa bo'lib qoladi.
-    fee_candidates = [o.service_fee_percent for o in target_orders
-                      if o.service_fee_percent is not None]
-    _cfg = getattr(settings, "service_fee_percent", None)
-    fee_pct = fee_candidates[0] if fee_candidates else (12.0 if _cfg is None else float(_cfg))
-    fee_amount = round(subtotal * (fee_pct / 100.0), 2)
-    grand_total = subtotal + fee_amount
+    fallback, _ = initial_fees("dine_in", settings)
+    fee_pct, fee_amount, _ = combined_fees(target_orders, fallback)
+    discount = money_sum(o.discount for o in target_orders)
+    grand_total = money_sum([subtotal, fee_amount, -discount])
+    advance = (table.deposit_amount or 0) if active_orders else money_sum(o.advance_amount for o in target_orders)
     rest_name = receipt_title(settings, table.restaurant)
     table_disp = f"{table.room or 'Zal'} N#{table.number}".strip()
     waiter_disp = ", ".join(waiter_names) if waiter_names else (current_user.full_name or current_user.username)
 
     bill_text = format_pre_check(
+        layout=layout_settings(settings, 'customer'),
         restaurant_name=rest_name,
         # Chek sozlamasida bo'sh bo'lsa — restoran ma'lumotidan olamiz.
         address=(getattr(settings, "receipt_address", None) if settings else None)
@@ -1122,7 +1288,8 @@ async def print_table_bill(
         subtotal=subtotal,
         service_fee_percent=fee_pct,
         service_fee_amount=fee_amount,
-        discount=0.0,
+        discount=discount,
+        advance_amount=advance,
         total=grand_total,
         receipt_note=target_orders[0].receipt_note if target_orders else None,
         footer_text=settings.receipt_footer if settings else "Ташрифингиз учун раҳмат! Яна келинг!",
@@ -1131,9 +1298,6 @@ async def print_table_bill(
         font_size=fsize,
         char_spacing=popts["char_spacing"],
     )
-
-    # 1-Printer (USB yoki LAN IP) ga asinxron chop etish (retry queue bilan, non-blocking)
-    p_res = await print_with_retry(bill_text, printer_name=cust_printer, **popts)
 
     archive = ReceiptArchive(
         restaurant_id=table.restaurant_id,
@@ -1147,27 +1311,37 @@ async def print_table_bill(
         service_fee_percent=fee_pct,
         service_fee_amount=fee_amount,
         total_amount=grand_total,
+        advance_amount=advance,
         payment_method="pre_check",
         items_json=items_for_receipt,
         raw_text=bill_text,
+        print_document=getattr(bill_text, 'print_document', None),
     )
     db.add(archive)
-    await db.commit()
 
-    printed_ok = bool(p_res.get("success", False))
-    is_queued = bool(p_res.get("queued", False))
-    msg = (
-        f"Chek {cust_printer} printeriga yuborildi"
-        if printed_ok and not is_queued else
-        (p_res.get("warning") or f"Printerga ({cust_printer}) ulanib bo'lmadi, navbatga olindi")
-        if is_queued else
-        f"Printerga ({cust_printer}) yuborib bo'lmadi: {p_res.get('error') or 'xatolik'}. Chek matni ekranda ko'rsatildi."
+    target_order_id = target_orders[0].id if target_orders else None
+    job = await enqueue_print_job(
+        db,
+        restaurant_id=table.restaurant_id,
+        order_id=target_order_id,
+        ticket_type="bill",
+        printer_name=cust_printer,
+        raw_text=bill_text,
+        options=popts,
     )
+    await db.commit()
+    wake_printer_worker()
+
     return {
-        "success": printed_ok,
+        "success": True,
+        "job_id": job.id,
+        "status": "queued",
+        "printed": False,
+        "queued": True,
         "printer_name": cust_printer,
-        "message": msg,
+        "message": f"Chek {cust_printer} printeri navbatiga qo'shildi",
         "raw_text": bill_text,
+        "print_document": getattr(bill_text, 'print_document', None),
         "total": grand_total,
     }
 
@@ -1175,29 +1349,37 @@ async def print_table_bill(
 @router.get("/{table_id}", response_model=TableResponse, summary="Stol ma'lumoti")
 async def get_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "developer")),
 ):
     result = await db.execute(select(Table).where(Table.id == table_id))
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.patch("/{table_id}", response_model=TableResponse, summary="Stolni yangilash")
 async def update_table(
     table_id: int,
     payload: TableUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
+    await lock_rows(db, Table, [table_id])
     result = await db.execute(select(Table).where(Table.id == table_id))
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
 
     data = payload.model_dump(exclude_unset=True)
+    if any(data.get(field, True) is None for field in ('number', 'capacity', 'is_active', 'status')):
+        raise HTTPException(422, "Stol raqami, sig'imi va holati bo'sh bo'lishi mumkin emas")
+    if await open_orders_count(db, table.id):
+        if data.get('is_active') is False or ('status' in data and data['status'] != TableStatus.OCCUPIED):
+            raise HTTPException(409, "Ochiq hisob bor stolni yashirish yoki bo'shatish mumkin emas")
+    if data.get('is_active') is False and (table.deposit_amount or 0) > 0:
+        raise HTTPException(409, "Avansi bor stolni yashirish mumkin emas")
     if "room" in data:
         data["room"] = norm_zone(data["room"])
 
@@ -1211,35 +1393,137 @@ async def update_table(
             exclude_id=table.id,
         )
 
+    if 'deposit_amount' in data:
+        await set_deposit(db, table, current_user, data.pop('deposit_amount'))
     for field, value in data.items():
         setattr(table, field, value)
 
     await db.flush()
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
-@router.patch("/{table_id}/status", response_model=TableResponse, summary="Stol holatini o'zgartirish")
-async def update_table_status(
+@router.post("/{table_id}/reserve", response_model=TableResponse, summary="Stolni bron qilish (Zakalat/Avans bilan)")
+async def reserve_table(
     table_id: int,
-    table_status: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("waiter", "admin", "developer")),
+    payload: TableReserveRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
-    """Ofitsiant yoki Admin stol holatini (available, occupied, reserved) o'zgartiradi"""
+    """Stolni bron qilish va mijoz ma'lumotlari hamda zakalat summasini saqlash"""
+    await lock_rows(db, Table, [table_id])
     result = await db.execute(select(Table).where(Table.id == table_id))
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
 
-    status_str = table_status.lower()
+    if await open_orders_count(db, table.id):
+        raise HTTPException(409, "Ochiq hisob bor stolni bron qilib bo'lmaydi")
+    await set_deposit(db, table, current_user, float(payload.deposit_amount or 0))
+    table.status = TableStatus.RESERVED
+    c_name = payload.reserved_by_name or payload.name
+    table.reserved_by_name = c_name.strip() if c_name else None
+    c_phone = payload.reserved_by_phone or payload.phone
+    table.reserved_by_phone = c_phone.strip() if c_phone else None
+    c_time = payload.reserved_time or payload.time
+    table.reserved_time = c_time.strip() if c_time else None
+    table.reserved_guests = payload.reserved_guests if payload.reserved_guests is not None else payload.guests
+    c_note = payload.reservation_note or payload.note
+    table.reservation_note = c_note.strip() if c_note else None
+
+    await db.flush()
+    await db.commit()
+
+    await manager.broadcast_to_restaurant(
+        table.restaurant_id,
+        {
+            "type": "table_status_updated",
+            "table_id": table.id,
+            "table_number": table.number,
+            "status": TableStatus.RESERVED.value,
+            "new_status": TableStatus.RESERVED.value,
+            "reserved_time": table.reserved_time,
+            "deposit_amount": table.deposit_amount,
+            "reserved_by_name": table.reserved_by_name,
+            "reserved_by_phone": table.reserved_by_phone,
+        },
+    )
+    return (await table_responses_with_accounts(db, [table]))[0]
+
+
+@router.patch("/{table_id}/status", response_model=TableResponse, summary="Stol holatini o'zgartirish")
+async def update_table_status(
+    table_id: int,
+    table_status: Optional[str] = Query(None),
+    payload: Optional[Dict[str, Any]] = Body(None),
+    force: bool = Query(False),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+):
+    """Ofitsiant yoki Admin stol holatini (available, occupied, reserved) o'zgartiradi"""
+    await lock_rows(db, Table, [table_id])
+    result = await db.execute(select(Table).where(Table.id == table_id))
+    table = result.scalar_one_or_none()
+    if not table:
+        raise HTTPException(status_code=404, detail="Stol topilmadi")
+
+    raw_status = None
+    if payload and isinstance(payload, dict):
+        raw_status = payload.get("status") or payload.get("table_status")
+    if not raw_status and table_status:
+        raw_status = table_status
+
+    if not raw_status or not str(raw_status).strip():
+        raise HTTPException(status_code=400, detail="Stol statusi ko'rsatilmadi")
+
+    status_str = str(raw_status).lower().strip()
     try:
         new_enum_status = TableStatus(status_str)
     except ValueError:
-        new_enum_status = TableStatus.AVAILABLE
+        valid_statuses = [s.value for s in TableStatus]
+        raise HTTPException(
+            status_code=400,
+            detail=f"Noto'g'ri status: '{raw_status}'. Ruxsat etilgan statuslar: {valid_statuses}",
+        )
+
+    if new_enum_status == TableStatus.AVAILABLE:
+        open_count = await open_orders_count(db, table.id)
+        if open_count > 0:
+            user_role_str = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+            if force and user_role_str in ("admin", "developer"):
+                open_orders = await get_open_orders(db, table.id)
+                await log_audit_event(
+                    db=db,
+                    restaurant_id=table.restaurant_id,
+                    action="table_force_cleared",
+                    user=current_user,
+                    entity_type="table",
+                    entity_id=table.id,
+                    details={
+                        "table_number": table.number,
+                        "source": "update_table_status",
+                        "order_numbers": [o.order_number for o in open_orders],
+                        "open_orders_count": open_count,
+                    },
+                )
+            else:
+                raise HTTPException(status_code=409, detail="Stolda ochiq hisob bor")
 
     old_status = table.status.value if hasattr(table.status, "value") else str(table.status)
     table.status = new_enum_status
+
+    if new_enum_status == TableStatus.AVAILABLE:
+        if table.deposit_amount:
+            raise HTTPException(409, "Avansni hisobga o'tkazing yoki bron oynasida qaytaring")
+        table.reserved_by_name = None
+        table.reserved_by_phone = None
+        table.reserved_time = None
+        table.reserved_guests = None
+        table.deposit_amount = 0.0
+        table.reservation_note = None
+        table.current_pin = None
+        table.is_unlocked = False
+
     await db.flush()
     await db.commit()
 
@@ -1256,24 +1540,213 @@ async def update_table_status(
         },
     )
 
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
+
+
+@router.get('/{from_table_id}/merge-preview/{to_table_id}')
+async def preview_table_merge(from_table_id: int, to_table_id: int, db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(require_role('waiter', 'admin', 'developer', 'cashier'))):
+    return (await read_merge(db, from_table_id, to_table_id, user))[-1]
+
+
+@router.post('/{from_table_id}/merge/{to_table_id}')
+async def merge_table_accounts(from_table_id: int, to_table_id: int, payload: MergeAccountsRequest,
+    db: AsyncSession = Depends(get_db, scope="function"), user: User = Depends(require_role('waiter', 'admin', 'developer', 'cashier')),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler)):
+    return await merge_accounts(db, from_table_id, to_table_id, payload, user, idempotency)
+
+
+@router.post("/{from_table_id}/transfer/{to_table_id}", summary="Stolni boshqa stolga ko'chirish (Transfer)")
+async def transfer_table(
+    from_table_id: int,
+    to_table_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+):
+    """Buyurtmalarni boshqa stolga ko'chirish va stollar holatini sinxronlash"""
+    await lock_rows(db, Table, [from_table_id, to_table_id])
+    if from_table_id == to_table_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Boshlang'ich va maqsad stol bir xil bo'lishi mumkin emas",
+        )
+
+    from_res = await db.execute(select(Table).where(Table.id == from_table_id))
+    from_table = from_res.scalar_one_or_none()
+    to_res = await db.execute(select(Table).where(Table.id == to_table_id))
+    to_table = to_res.scalar_one_or_none()
+
+    if not from_table or not to_table:
+        raise HTTPException(status_code=404, detail="Stol topilmadi")
+
+    if from_table.restaurant_id != to_table.restaurant_id:
+        raise HTTPException(403, "Boshqa restoranga ko'chirib bo'lmaydi")
+    if not from_table.is_active or not to_table.is_active or to_table.status == TableStatus.MAINTENANCE:
+        raise HTTPException(409, "Faol bo'lmagan yoki ta'mirdagi stolga ko'chirib bo'lmaydi")
+    if to_table.deposit_amount or to_table.status == TableStatus.RESERVED:
+        raise HTTPException(409, "Maqsad stol bron qilingan; bo'sh stol tanlang")
+    to_open_count = await open_orders_count(db, to_table_id)
+    if to_open_count > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Maqsad stol #{to_table.number} da ochiq buyurtmalar mavjud. Bo'sh stolni tanlang",
+        )
+    if to_table.status == TableStatus.OCCUPIED:
+        raise HTTPException(409, "Maqsad stolda mijoz bor; boshqa bo'sh stol tanlang")
+
+    active_orders = await get_open_orders(db, from_table_id)
+    if not active_orders:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Stol #{from_table.number} da ko'chiriladigan ochiq buyurtma topilmadi",
+        )
+    if len(active_orders) != 1:
+        raise HTTPException(409, "Manba stolda bir nechta eski hisob bor; kassir tekshirishi kerak")
+
+    from app.core.table_assignment import owner_id, open_accounts
+    source_waiter_id = owner_id(from_table, (await open_accounts(db, [from_table_id]))[from_table_id])
+    for ord in active_orders:
+        ord.table_id = to_table.id
+        ord.hall_name = to_table.room or f"Zal #{to_table.number}"
+        ord.version = (ord.version or 0) + 1
+
+    # Eski stolni bo'shatamiz, yangi stolni band qilamiz
+    from_table.status = TableStatus.AVAILABLE
+    from_table.is_unlocked = False
+    from_table.current_pin = None
+
+    to_table.status = TableStatus.OCCUPIED
+    if active_orders:
+        to_table.assigned_waiter_id = source_waiter_id
+        to_table.assigned_order_id = active_orders[0].id
+        to_table.assignment_expires_at = None
+
+    # Zakalat bo'lsa yangi stolga o'tkazish
+    if (from_table.deposit_amount or 0.0) > 0:
+        amount = from_table.deposit_amount
+        await record_movement(db, from_table, current_user, -amount, 'transfer_out')
+        await record_movement(db, to_table, current_user, amount, 'transfer_in')
+        to_table.deposit_amount = (to_table.deposit_amount or 0.0) + (from_table.deposit_amount or 0.0)
+        to_table.reserved_by_name = to_table.reserved_by_name or from_table.reserved_by_name
+        to_table.reserved_by_phone = to_table.reserved_by_phone or from_table.reserved_by_phone
+        to_table.reserved_time = to_table.reserved_time or from_table.reserved_time
+        to_table.reservation_note = to_table.reservation_note or from_table.reservation_note
+
+    from_table.reserved_by_name = None
+    from_table.reserved_by_phone = None
+    from_table.reserved_time = None
+    from_table.reserved_guests = None
+    from_table.deposit_amount = 0.0
+    from_table.reservation_note = None
+
+    await log_audit_event(
+        db=db,
+        restaurant_id=from_table.restaurant_id,
+        action="table_transfer",
+        user=current_user,
+        entity_type="table",
+        entity_id=from_table.id,
+        details={
+            "from_table_id": from_table.id,
+            "from_table_number": from_table.number,
+            "to_table_id": to_table.id,
+            "to_table_number": to_table.number,
+            "transferred_orders_count": len(active_orders),
+            "order_numbers": [o.order_number for o in active_orders],
+        },
+    )
+
+    await db.flush()
+    await db.commit()
+
+    # WebSocket orqali stollar va buyurtmalar yangilanganini e'lon qilish
+    await manager.broadcast_to_restaurant(
+        from_table.restaurant_id,
+        {
+            "type": "table_status_updated",
+            "table_id": from_table.id,
+            "table_number": from_table.number,
+            "status": TableStatus.AVAILABLE.value,
+            "new_status": TableStatus.AVAILABLE.value,
+        },
+    )
+    await manager.broadcast_to_restaurant(
+        to_table.restaurant_id,
+        {
+            "type": "table_status_updated",
+            "table_id": to_table.id,
+            "table_number": to_table.number,
+            "status": TableStatus.OCCUPIED.value,
+            "new_status": TableStatus.OCCUPIED.value,
+            "deposit_amount": to_table.deposit_amount,
+        },
+    )
+    for ord in active_orders:
+        await manager.broadcast_to_restaurant(
+            to_table.restaurant_id,
+            {
+                "type": "order_updated",
+                "order_id": ord.id,
+                "order_number": ord.order_number,
+                "table_id": to_table.id,
+                "table_number": to_table.number,
+            },
+        )
+
+    return {
+        "success": True,
+        "message": f"Buyurtmalar Stol #{from_table.number} dan Stol #{to_table.number} ga muvaffaqiyatli ko'chirildi",
+        "transferred_orders_count": len(active_orders),
+    }
 
 
 @router.post("/{table_id}/clear", response_model=TableResponse, summary="Stolni tozalash / bo'shatish")
 async def clear_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("waiter", "admin", "developer")),
+    force: bool = Query(False),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     """Mijoz ketganidan keyin stolni bo'sh deb belgilash"""
+    await lock_rows(db, Table, [table_id])
     result = await db.execute(select(Table).where(Table.id == table_id))
     table = result.scalar_one_or_none()
     if not table:
         raise HTTPException(status_code=404, detail="Stol topilmadi")
 
+    open_count = await open_orders_count(db, table.id)
+    if open_count > 0:
+        user_role_str = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+        if force and user_role_str in ("admin", "developer"):
+            open_orders = await get_open_orders(db, table.id)
+            await log_audit_event(
+                db=db,
+                restaurant_id=table.restaurant_id,
+                action="table_force_cleared",
+                user=current_user,
+                entity_type="table",
+                entity_id=table.id,
+                details={
+                    "table_number": table.number,
+                    "source": "clear_table",
+                    "order_numbers": [o.order_number for o in open_orders],
+                    "open_orders_count": open_count,
+                },
+            )
+        else:
+            raise HTTPException(status_code=409, detail="Stolda ochiq hisob bor")
+
+    if table.deposit_amount:
+        raise HTTPException(409, "Avans bor: avval uni hisobga o'tkazing yoki bron oynasida qaytaring")
     table.status = TableStatus.AVAILABLE
     table.is_unlocked = False
     table.current_pin = None
+    table.reserved_by_name = None
+    table.reserved_by_phone = None
+    table.reserved_time = None
+    table.reserved_guests = None
+    table.deposit_amount = 0.0
+    table.reservation_note = None
     await db.flush()
     await db.commit()
 
@@ -1288,13 +1761,13 @@ async def clear_table(
         },
     )
 
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.post("/{table_id}/regenerate-qr", response_model=TableResponse, summary="QR kodni yangilash")
 async def regenerate_qr(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Stol uchun yangi QR kod generatsiya"""
@@ -1312,13 +1785,13 @@ async def regenerate_qr(
 
     await db.flush()
     await db.refresh(table)
-    return TableResponse.model_validate(table)
+    return (await table_responses_with_accounts(db, [table]))[0]
 
 
 @router.delete("/{table_id}", status_code=204, summary="Stolni o'chirish")
 async def delete_table(
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Table).where(Table.id == table_id))

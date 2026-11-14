@@ -20,6 +20,7 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
     try {
       const payload = {
         table_id: tableId,
+        qr_token: new URLSearchParams(window.location.search).get('table') || undefined,
         customer_name: customerName.trim() || undefined,
         customer_note: customerNote.trim() || undefined,
         items: items.map((i) => ({
@@ -82,6 +83,8 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
                     <img
                       src={item.image_url}
                       alt={item.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-12 h-12 rounded-xl object-cover border border-theme-border shrink-0"
                     />
                   )}
@@ -161,7 +164,7 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-theme-border/60">
-              <span className="text-xs text-theme-muted font-medium">Jami to'lov:</span>
+              <span className="text-xs text-theme-muted font-medium">Savatdagi taomlar summasi:</span>
               <span className="text-lg font-extrabold text-white">
                 {subtotal.toLocaleString()} so'm
               </span>

@@ -1,9 +1,10 @@
+from app.core.types import UTCDateTime
 """
 Stollar modeli — QR kod bilan birga
 """
 import enum
 from sqlalchemy import (
-    Column, Integer, String, Boolean, DateTime,
+    Column, Integer, String, Boolean, Float, Text, DateTime,
     ForeignKey, func, Enum as SAEnum
 )
 from sqlalchemy.orm import relationship
@@ -32,8 +33,8 @@ class TableZone(Base):
     sort_order = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    created_at = Column(UTCDateTime(), server_default=func.now())
+    updated_at = Column(UTCDateTime(), onupdate=func.now())
 
     def __repr__(self):
         return f"<TableZone {self.name} ({self.restaurant_id})>"
@@ -59,11 +60,24 @@ class Table(Base):
     is_active = Column(Boolean, default=True)
 
     # Xavfsizlik va ofitsiant tasdiqlashi
+    assigned_waiter_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # This marker deliberately survives closing/moving an account. It lets us
+    # ignore an old assignment without rewriting receipts or relying on timers.
+    assigned_order_id = Column(Integer, nullable=True)
+    assignment_expires_at = Column(UTCDateTime(), nullable=True)
     current_pin = Column(String(10), nullable=True)          # 4 xonali tasdiqlash kodi
     is_unlocked = Column(Boolean, default=False)             # Ofitsiant tasdiqlaganligi
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    # Bron (Rezervatsiya) va Zakalat (Avans)
+    reserved_by_name = Column(String(100), nullable=True)
+    reserved_by_phone = Column(String(50), nullable=True)
+    reserved_time = Column(String(50), nullable=True)
+    reserved_guests = Column(Integer, nullable=True)
+    deposit_amount = Column(Float, default=0.0)
+    reservation_note = Column(Text, nullable=True)
+
+    created_at = Column(UTCDateTime(), server_default=func.now())
+    updated_at = Column(UTCDateTime(), onupdate=func.now())
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="tables")

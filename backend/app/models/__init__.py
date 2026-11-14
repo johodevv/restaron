@@ -10,6 +10,10 @@ from app.models.commission import CommissionLog
 from app.models.debt import Debt
 from app.models.receipt import ReceiptArchive, ShiftReport
 from app.models.audit_log import AuditLog
+from app.models.idempotency import IdempotencyKey
+from app.models.print_job import PrintJob
+from app.models.deposit import DepositMovement
+from app.models.token_revocation import TokenRevocation
 
 __all__ = [
     "Base",
@@ -29,5 +33,8 @@ __all__ = [
     "ReceiptArchive",
     "ShiftReport",
     "AuditLog",
+    "IdempotencyKey",
+    "PrintJob",
 ]
+
 

@@ -1,3 +1,4 @@
+from app.core.types import UTCDateTime
 """
 Restoran, Sozlamalar va Dizayn Temalari modellari
 """
@@ -28,8 +29,8 @@ class Restaurant(Base):
     total_revenue = Column(Float, default=0.0)       # Umumiy daromad
     total_commission = Column(Float, default=0.0)    # To'langan komissiya
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    created_at = Column(UTCDateTime(), server_default=func.now())
+    updated_at = Column(UTCDateTime(), onupdate=func.now())
 
     # Relationships
     users = relationship("User", back_populates="restaurant", foreign_keys="User.restaurant_id")
@@ -69,6 +70,8 @@ class RestaurantSettings(Base):
 
     # Xizmat haqi foizi (Admin paneldan o'zgartiriladi: masalan 12%, 13%)
     service_fee_percent = Column(Float, default=12.0)
+    delivery_fee_mode = Column(String(12), nullable=False, default="none", server_default="none")
+    delivery_fee_value = Column(Float, nullable=False, default=0, server_default="0")
 
     # Chek sozlamalari (Xprinter uchun)
     receipt_header = Column(String(200), default="Dunyo Choyxonasi", nullable=True)
@@ -84,6 +87,10 @@ class RestaurantSettings(Base):
     # Chek shrifti o'lchami: "normal" | "katta" | "juda_katta"
     # Keksa odamlar o'qiy olishi uchun "katta" tavsiya etiladi.
     printer_font_size = Column(String(20), default="katta", nullable=True)
+    customer_receipt_style = Column(String(20), default="dunyo", nullable=False, server_default="dunyo")
+    kitchen_receipt_style = Column(String(20), default="dunyo", nullable=False, server_default="dunyo")
+    customer_receipt_options = Column(JSON, nullable=True)
+    kitchen_receipt_options = Column(JSON, nullable=True)
     # Harflar orasidagi masofa (nuqta). Termal printerda harflar
     # bir-biriga yopishib chiqadi — keksa odamga o'qish qiyin.
     printer_char_spacing = Column(Integer, default=1, nullable=True)
@@ -107,9 +114,9 @@ class RestaurantSettings(Base):
     sms_template = Column(Text, default="Hurmatli {name}, {restaurant} restoranidagi {amount} so'm qarzingizni to'lashingizni so'raymiz.")
 
     # 3 ta Chek Printerlari va Oshxona Routing Sozlamalari
-    printer_customer_name = Column(String(100), default="X-Q80A", nullable=True)      # 1-Printer: Mijoz kassa cheki (USB)
-    printer_kitchen1_name = Column(String(100), default="X-Q80A", nullable=True)       # 2-Printer: 1-Oshxona (USB nomi yoki LAN IP)
-    printer_kitchen2_name = Column(String(100), default="X-Q80A", nullable=True)       # 3-Printer: 2-Oshxona (USB nomi yoki LAN IP)
+    printer_customer_name = Column(String(100), default=None, nullable=True)      # 1-Printer: Mijoz kassa cheki (USB)
+    printer_kitchen1_name = Column(String(100), default=None, nullable=True)       # 2-Printer: 1-Oshxona (USB nomi yoki LAN IP)
+    printer_kitchen2_name = Column(String(100), default=None, nullable=True)       # 3-Printer: 2-Oshxona (USB nomi yoki LAN IP)
     kitchen1_title = Column(String(100), default="1-Oshxona (Qozon taomlari)", nullable=True)
     kitchen2_title = Column(String(100), default="2-Oshxona (Baliq / Somsa)", nullable=True)
     # 4-Printer: BAR (choy, suv, ichimliklar). Bo'sh qoldirilsa bar
@@ -127,7 +134,7 @@ class RestaurantSettings(Base):
     # Qo'shimcha sozlamalar (JSON)
     extra_settings = Column(JSON, nullable=True)
 
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    updated_at = Column(UTCDateTime(), onupdate=func.now())
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="settings")

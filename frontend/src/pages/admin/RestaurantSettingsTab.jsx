@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import ReceiptStyleSettings, { receiptAppearance } from '../../components/ReceiptStyleSettings';
 import {
   Settings,
   Percent,
@@ -73,8 +74,12 @@ const Toggle = ({ checked, onChange, label, description, icon: Icon, color = 'th
   </div>
 );
 
-const SettingsSection = ({ title, icon: Icon, children, accentColor = 'text-theme-primary' }) => (
-  <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80 shadow-xl space-y-4">
+const SETTINGS_PAGES = [
+  ['restaurant', 'Restoran'], ['service', 'Xizmat va kassa'], ['receipt', 'Chek ko‘rinishi'],
+  ['printers', 'Printer va oshxona'], ['permissions', 'QR va imkoniyatlar'], ['telegram', 'Telegram'], ['sms', 'SMS'],
+];
+const SettingsSection = ({ section, active, title, icon: Icon, children, accentColor = 'text-theme-primary' }) => (
+  <div id={`settings-panel-${section}`} role="region" aria-labelledby={`settings-tab-${section}`} hidden={active !== section} className="settings-section p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/80 shadow-xl space-y-4">
     <div className={`flex items-center gap-2 font-bold text-sm ${accentColor}`}>
       <Icon className="w-4 h-4" />
       <span>{title}</span>
@@ -84,16 +89,20 @@ const SettingsSection = ({ title, icon: Icon, children, accentColor = 'text-them
 );
 
 export const RestaurantSettingsTab = ({ restaurantId }) => {
+  const [settingsPage, setSettingsPage] = useState('restaurant');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
 
   // Settings fields
   const [serviceFeePercent, setServiceFeePercent] = useState(12);
+  const [deliveryMode, setDeliveryMode] = useState('none');
+  const [deliveryValue, setDeliveryValue] = useState(0);
   const [printerPaperWidth, setPrinterPaperWidth] = useState(80);
   const [printerCodepage, setPrinterCodepage] = useState(17);
   // Chek shrifti o'lchami: keksa odamlar o'qiy olishi uchun
   const [printerFontSize, setPrinterFontSize] = useState('katta');
+  const [receiptStyles, setReceiptStyles] = useState({ customer: { style: 'dunyo', options: {} }, kitchen: { style: 'dunyo', options: {} } });
   // Harflar orasidagi masofa (nuqta) va qatorlar orasi
   const [printerCharSpacing, setPrinterCharSpacing] = useState(1);
   const [printerLineSpacing, setPrinterLineSpacing] = useState('oddiy');
@@ -119,9 +128,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
   const [enableSmsReminders, setEnableSmsReminders] = useState(false);
 
   // 3-Printer Configuration
-  const [printerCustomerName, setPrinterCustomerName] = useState('X-Q80A');
-  const [printerKitchen1Name, setPrinterKitchen1Name] = useState('192.168.1.201');
-  const [printerKitchen2Name, setPrinterKitchen2Name] = useState('192.168.1.202');
+  const [printerCustomerName, setPrinterCustomerName] = useState('');
+  const [printerKitchen1Name, setPrinterKitchen1Name] = useState('');
+  const [printerKitchen2Name, setPrinterKitchen2Name] = useState('');
   const [kitchen1Title, setKitchen1Title] = useState('1-Oshxona (Qozon taomlari)');
   const [kitchen2Title, setKitchen2Title] = useState('2-Oshxona (Baliq / Somsa)');
   const [autoPrintKitchen, setAutoPrintKitchen] = useState(true);
@@ -230,6 +239,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         font_size: printerFontSize,
         char_spacing: printerCharSpacing,
         line_spacing: printerLineSpacing,
+        sample_kind: printerKey === 'p1' ? 'customer' : 'kitchen',
+        receipt_style: receiptStyles[printerKey === 'p1' ? 'customer' : 'kitchen'].style,
+        appearance: receiptAppearance(printerKey === 'p1' ? 'customer' : 'kitchen', receiptStyles[printerKey === 'p1' ? 'customer' : 'kitchen'].options),
       });
       alert(`✅ ${printerName} printeriga test cheki muvaffaqiyatli yuborildi!`);
     } catch (err) {
@@ -252,9 +264,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       const s = data?.settings;
       if (s) {
         setServiceFeePercent(s.service_fee_percent ?? 12);
+        setDeliveryMode(s.delivery_fee_mode ?? 'none');
+        setDeliveryValue(s.delivery_fee_value ?? 0);
         setPrinterPaperWidth(s.printer_paper_width ?? 80);
         setPrinterCodepage(s.printer_codepage || 17);
         setPrinterFontSize(s.printer_font_size || 'katta');
+        setReceiptStyles({ customer: { style: s.customer_receipt_style || 'dunyo', options: s.customer_receipt_options || {} }, kitchen: { style: s.kitchen_receipt_style || 'dunyo', options: s.kitchen_receipt_options || {} } });
         setPrinterCharSpacing(
           s.printer_char_spacing === null || s.printer_char_spacing === undefined
             ? 1
@@ -262,7 +277,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         );
         setPrinterLineSpacing(s.printer_line_spacing || 'oddiy');
         setArchiveRetentionYears(s.archive_retention_years ?? 3);
-        setReceiptHeader(s.receipt_header || 'RestAron Restaurant');
+        setReceiptHeader(s.receipt_header || '');
         setReceiptFooter(s.receipt_footer || 'Tashrif buyurganingiz uchun rahmat!');
         setReceiptAddress(s.receipt_address || '');
         setReceiptPhone(s.receipt_phone || '');
@@ -277,9 +292,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         setSmsTemplate(s.sms_template || smsTemplate);
 
         // 3-Printer settings
-        setPrinterCustomerName(s.printer_customer_name || 'X-Q80A');
-        setPrinterKitchen1Name(s.printer_kitchen1_name || '192.168.1.201');
-        setPrinterKitchen2Name(s.printer_kitchen2_name || '192.168.1.202');
+        setPrinterCustomerName(s.printer_customer_name || '');
+        setPrinterKitchen1Name(s.printer_kitchen1_name || '');
+        setPrinterKitchen2Name(s.printer_kitchen2_name || '');
         setKitchen1Title(s.kitchen1_title || '1-Oshxona (Qozon taomlari)');
         setKitchen2Title(s.kitchen2_title || '2-Oshxona (Baliq / Somsa)');
         setPrinterBarName(s.printer_bar_name || '');
@@ -323,10 +338,16 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
       // Update settings
       await api.patch(`/restaurants/${restaurantId}/settings`, {
-        service_fee_percent: parseFloat(serviceFeePercent) || 12,
+        service_fee_percent: Number(serviceFeePercent),
+        delivery_fee_mode: deliveryMode,
+        delivery_fee_value: deliveryMode === 'none' ? 0 : Number(deliveryValue),
         printer_paper_width: parseInt(printerPaperWidth) || 80,
         printer_codepage: parseInt(printerCodepage) || 17,
         printer_font_size: printerFontSize,
+        customer_receipt_style: receiptStyles.customer.style,
+        kitchen_receipt_style: receiptStyles.kitchen.style,
+        customer_receipt_options: receiptStyles.customer.options,
+        kitchen_receipt_options: receiptStyles.kitchen.options,
         printer_char_spacing: printerCharSpacing,
         printer_line_spacing: printerLineSpacing,
         archive_retention_years: parseInt(archiveRetentionYears) || 3,
@@ -378,13 +399,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
   return (
     <form onSubmit={handleSave} className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface/85 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 rounded-2xl glass-card border border-theme-border bg-theme-surface/85 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-theme-primary text-xs font-bold uppercase tracking-wider mb-1">
             <Settings className="w-4 h-4" />
             <span>Restoran Sozlamalari</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white">
+          <h2 className="text-lg sm:text-xl font-bold text-white">
             Kassa, Chek & Integratsiya Sozlamalari
           </h2>
           <p className="text-xs text-theme-muted mt-1">
@@ -412,6 +433,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
       {/* Dastur versiyasi — yangilanish yetib kelganini tekshirish uchun */}
       {appVersion && (
+        <details className="admin-connection-details"><summary>Dastur versiyasi: {appVersion.version || 'nomalum'}</summary>
         <div className="p-3.5 rounded-2xl bg-black/30 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="text-base">🔖</span>
@@ -434,10 +456,16 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             )}
           </div>
         </div>
+        </details>
       )}
 
+      <div className="settings-workspace">
+        <nav className="settings-navigation" aria-label="Sozlamalar bo‘limlari">
+          {SETTINGS_PAGES.map(([id, title]) => <button key={id} id={`settings-tab-${id}`} type="button" aria-controls={`settings-panel-${id}`} aria-pressed={settingsPage === id} onClick={() => setSettingsPage(id)}>{title}</button>)}
+        </nav>
+        <div className="min-w-0">
       {/* ─── Section 1: Restoran Ma'lumotlari ─────────────────────────── */}
-      <SettingsSection title="Restoran Ma'lumotlari" icon={Globe}>
+      <SettingsSection section="restaurant" active={settingsPage} title="Restoran Ma'lumotlari" icon={Globe}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-theme-muted mb-1">Restoran Nomi:</label>
@@ -481,7 +509,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 2: Xizmat Haqi va Kassa ─────────────────────────── */}
-      <SettingsSection title="💰 Xizmat Haqi (Service Fee) & Kassa Sozlamalari" icon={Percent} accentColor="text-amber-400">
+      <SettingsSection section="service" active={settingsPage} title="💰 Xizmat Haqi (Service Fee) & Kassa Sozlamalari" icon={Percent} accentColor="text-amber-400">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {/* Service Fee with live preview like Ali Poster */}
           <div className="sm:col-span-2">
@@ -493,8 +521,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 <input
                   type="number"
                   min="0"
-                  max="30"
-                  step="0.5"
+                  required
+                  max="100"
+                  step="0.01"
                   value={serviceFeePercent}
                   onChange={(e) => setServiceFeePercent(e.target.value)}
                   className="w-full pl-4 pr-8 py-3 rounded-xl bg-black/40 border-2 border-amber-500/50 text-xl font-black text-amber-300 text-center font-mono focus:outline-none focus:border-amber-400"
@@ -512,10 +541,26 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               </div>
             </div>
             <p className="text-[11px] text-theme-muted mt-2 leading-relaxed">
-              Har bir hisob chekiga avtomatik qo'shiladi. Faqat shu sahifadan o'zgartiring (masalan 12% → 13%).
+              Bu foiz stolda ovqatlanish uchun qo‘llanadi. Olib ketishda ustama doim 0 so‘m.
             </p>
           </div>
 
+          <div className="space-y-2">
+            <label className="block text-sm font-bold" htmlFor="delivery-fee-mode">Dastavka tarifi</label>
+            <select id="delivery-fee-mode" value={deliveryMode} onChange={e => { setDeliveryMode(e.target.value); setDeliveryValue(0); }}
+              className="w-full rounded-xl bg-theme-surface border border-theme-border p-3">
+              <option value="none">Ustamasiz</option>
+              <option value="percent">Buyurtma summasidan foiz</option>
+              <option value="fixed">Har buyurtmaga qat’iy summa</option>
+            </select>
+            {deliveryMode !== 'none' && <>
+              <label className="block text-sm" htmlFor="delivery-fee-value">{deliveryMode === 'percent' ? 'Dastavka foizi (%)' : 'Dastavka summasi (so‘m)'}</label>
+              <input id="delivery-fee-value" type="number" required min="0" max={deliveryMode === 'percent' ? 100 : 1000000000}
+                step="0.01" value={deliveryValue} onChange={e => setDeliveryValue(e.target.value)}
+                className="w-full rounded-xl bg-theme-surface border border-theme-border p-3" />
+            </>}
+            <p className="text-xs text-theme-muted">Tarif saqlangandan keyin ochilgan dastavka buyurtmalariga qo‘llanadi.</p>
+          </div>
           {/* Quick presets */}
           <div>
             <label className="block text-[11px] font-semibold text-theme-muted mb-2">Tezkor Foizlar:</label>
@@ -540,7 +585,8 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 3: Xprinter (Thermal Printer) ────────────────────── */}
-      <SettingsSection title="🖨️ Xprinter Termoprinter Sozlamalari" icon={Printer} accentColor="text-blue-400">
+      <SettingsSection section="receipt" active={settingsPage} title="🖨️ Xprinter Termoprinter Sozlamalari" icon={Printer} accentColor="text-blue-400">
+        <ReceiptStyleSettings value={receiptStyles} onChange={setReceiptStyles} paperWidth={printerPaperWidth} restaurantId={restaurantId} header={receiptHeader} footer={receiptFooter} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Paper Width */}
           <div>
@@ -604,7 +650,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 <span>🧾 Chek Shabloni & Jonli Ko'rinishi (Live Preview)</span>
               </h4>
               <p className="text-[11px] text-theme-muted">
-                Admin paneldan chek matnlarini, sarlavhani va pastki qismini o'zgartiring. Chek real vaqtda yangilanadi.
+                Dunyo uslubining matn namunasi. AliPoster uslubining haqiqiy ko‘rinishi uchun yuqoridagi «Namuna chekni ko‘rish» tugmasini bosing.
               </p>
             </div>
 
@@ -815,10 +861,6 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     </div>
                     <div className="my-2 border-b border-dashed border-zinc-400" />
                     <div className="space-y-0.5 text-left text-[11px]">
-                      <div className="flex justify-between">
-                        <span>{receiptCyrillic ? 'Жами (Итого):' : 'Jami:'}</span>
-                        <span>217 000</span>
-                      </div>
                       <div className="flex justify-between text-zinc-700">
                         <span>{receiptCyrillic ? `Хизмат ҳақи (${serviceFeePercent}%):` : `Xizmat haqi (${serviceFeePercent}%):`}</span>
                         <span>{(217000 * (Number(serviceFeePercent) / 100)).toLocaleString()}</span>
@@ -906,7 +948,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 3.5: 3 ta Chek Printerlari va Oshxona Routing ───────────────── */}
-      <SettingsSection title="🖨️ 3 ta Chek Printerlari va Oshxona Routing Sozlamasi" icon={Printer} accentColor="text-amber-400">
+      <SettingsSection section="printers" active={settingsPage} title="🖨️ 3 ta Chek Printerlari va Oshxona Routing Sozlamasi" icon={Printer} accentColor="text-amber-400">
+        {printerKitchen1Name?.trim() && printerKitchen1Name.trim().toLowerCase() === printerKitchen2Name?.trim().toLowerCase() && (
+          <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+            Ikkala oshxona bir xil printer manziliga ulangan. Ikki alohida LAN printer ishlatilsa, har biriga alohida IP manzil kiriting.
+          </p>
+        )}
         <div className="space-y-4">
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1061,7 +1108,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 </p>
 
                 <div className="pt-2">
-                  <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi (Windows):</label>
+                  <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi yoki LAN IP manzili:</label>
                   <input
                     type="text"
                     placeholder="Masalan: X-Q80A (USB) yoki 192.168.1.201 (LAN)"
@@ -1123,10 +1170,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi (Windows):</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi yoki LAN IP manzili:</label>
                     <input
                       type="text"
-                      placeholder="Masalan: XP-80 Kitchen 1"
+                      aria-label="1-oshxona LAN IP manzili yoki printer nomi"
+                      placeholder="Masalan: 192.168.1.201"
                       value={printerKitchen1Name}
                       onChange={(e) => setPrinterKitchen1Name(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
@@ -1186,10 +1234,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi (Windows):</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi yoki LAN IP manzili:</label>
                     <input
                       type="text"
-                      placeholder="Masalan: XP-80 Kitchen 2"
+                      aria-label="2-oshxona LAN IP manzili yoki printer nomi"
+                      placeholder="Masalan: 192.168.1.202"
                       value={printerKitchen2Name}
                       onChange={(e) => setPrinterKitchen2Name(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-blue-500/40 text-xs text-white font-mono focus:outline-none focus:border-blue-400"
@@ -1228,15 +1277,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-black uppercase tracking-wider">
-                    4-Printer • BAR
+                    Ichimliklar
                   </span>
                   <span className="text-base">🥤</span>
                 </div>
                 <div className="text-sm font-bold text-white">Bar / Ichimliklar Stansiyasi</div>
                 <p className="text-[11px] text-theme-muted leading-relaxed">
-                  Taom kartasida "🥤 Bar" stansiyasi tanlangan bo'lsa (suv, choy,
-                  ichimliklar) begunok shu printerdan chiqadi. Bo'sh qoldirilsa —
-                  kassa printeridan chiqadi. Oshxonaga hech qachon yuborilmaydi.
+                  Bar tanlangan taomlar quyida ko‘rsatilgan printerga yuboriladi. Maydon bo‘sh bo‘lsa, kassa printeridan foydalaniladi.
                 </p>
 
                 <div className="pt-2 space-y-2">
@@ -1251,30 +1298,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                      Printer nomi yoki IP (bo'sh = kassa printeri):
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Masalan: XP-80 Bar yoki 192.168.1.203"
-                      value={printerBarName}
-                      onChange={(e) => setPrinterBarName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-purple-500/40 text-xs text-white font-mono focus:outline-none focus:border-purple-400"
-                    />
-                    {detectedPrinters.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {detectedPrinters.map(p => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => setPrinterBarName(p)}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-300 hover:bg-purple-500/20 border border-purple-500/20"
-                          >
-                            {p}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <label htmlFor="settings-bar-printer" className="block text-xs text-purple-300">Bar printeri</label>
+                    <input id="settings-bar-printer" value={printerBarName} onChange={e => setPrinterBarName(e.target.value)}
+                      placeholder={printerCustomerName || 'Windows printer nomi yoki IP manzili'} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-theme-border text-xs text-white" />
                   </div>
                 </div>
               </div>
@@ -1282,13 +1308,19 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <button
                 type="button"
                 disabled={testPrintLoading.p4}
-                onClick={() => handleTestPrint('p4', printerBarName || printerCustomerName, barTitle || 'BAR')}
+                onClick={() => handleTestPrint('p4', printerBarName.trim() || printerCustomerName, barTitle || 'BAR')}
                 className="w-full py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>{testPrintLoading.p4 ? 'Chop etilmoqda...' : 'Test chop etish'}</span>
               </button>
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-600/50 bg-emerald-950/20 p-4 space-y-2">
+            <h3 className="text-base font-bold text-white">O‘qishga qulay chek</h3>
+            <p className="text-sm text-theme-muted">Yirik harflar va kengroq qator oralig‘ini birga tanlash. So‘ng sozlamalarni saqlang. Qog‘ozdagi tiniqlikni bir dona namuna chek bilan tekshiring.</p>
+            <button type="button" onClick={() => { setPrinterFontSize('katta'); setPrinterCharSpacing(1); setPrinterLineSpacing('keng'); }} className="min-h-[48px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm">Yirik shriftni tanlash</button>
           </div>
 
           {/* Chek shrifti o'lchami — keksa odamlar uchun */}
@@ -1432,7 +1464,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 4: Xususiyat Togglelari ─────────────────────────── */}
-      <SettingsSection title="⚙️ Funksiya va Huquq Sozlamalari" icon={ShieldCheck} accentColor="text-emerald-400">
+      <SettingsSection section="permissions" active={settingsPage} title="⚙️ Funksiya va Huquq Sozlamalari" icon={ShieldCheck} accentColor="text-emerald-400">
         <div className="space-y-2">
           <Toggle
             checked={directQrAccess}
@@ -1461,7 +1493,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 5: Telegram Bot ──────────────────────────────────── */}
-      <SettingsSection title="🤖 Telegram Bot Bildirgi (Xodimlar Guruhi)" icon={Bot} accentColor="text-cyan-400">
+      <SettingsSection section="telegram" active={settingsPage} title="🤖 Telegram Bot Bildirgi (Xodimlar Guruhi)" icon={Bot} accentColor="text-cyan-400">
         <Toggle
           checked={enableTelegramNotifications}
           onChange={setEnableTelegramNotifications}
@@ -1501,7 +1533,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 6: SMS Eslatmalar ────────────────────────────────── */}
-      <SettingsSection title="📲 SMS Eslatmalar (Nasiya Daftari)" icon={Smartphone} accentColor="text-purple-400">
+      <SettingsSection section="sms" active={settingsPage} title="📲 SMS Eslatmalar (Nasiya Daftari)" icon={Smartphone} accentColor="text-purple-400">
         <Toggle
           checked={enableSmsReminders}
           onChange={setEnableSmsReminders}
@@ -1543,6 +1575,8 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Save Button (bottom sticky) ───────────────────────────────── */}
+        </div>
+      </div>
       <div className="sticky bottom-4 z-10">
         <div className="p-3 rounded-2xl bg-black/80 backdrop-blur-md border border-theme-border/70 flex items-center justify-between gap-4">
           <div className="text-xs text-theme-muted">

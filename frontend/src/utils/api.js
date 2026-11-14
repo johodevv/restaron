@@ -1,4 +1,4 @@
-const rawApiUrl = import.meta.env.VITE_API_URL || '';
+const rawApiUrl = import.meta.env?.VITE_API_URL || '';
 export const BASE_URL = rawApiUrl
   ? (rawApiUrl.endsWith('/api/v1') ? rawApiUrl : `${rawApiUrl.replace(/\/+$/, '')}/api/v1`)
   : '/api/v1';
@@ -75,13 +75,90 @@ export function formatApiError(errorData) {
   return String(detail);
 }
 
+async function executeFetch(url, config, timeoutMs) {
+  const controller = new AbortController();
+  const forwardAbort = () => controller.abort();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  if (config.signal) {
+    if (config.signal.aborted) {
+      controller.abort();
+    } else {
+      config.signal.addEventListener('abort', forwardAbort, { once: true });
+    }
+  }
+
+  try {
+    const response = await fetch(url, { ...config, signal: controller.signal });
+    // fetch resolves at headers. Keep the deadline until the body is received,
+    // and let the same safe retry path handle a connection lost during it.
+    const text = await response.text();
+    return { ok: response.ok, status: response.status, headers: response.headers,
+      json: async () => JSON.parse(text), text: async () => text };
+  } catch (err) {
+    if (timedOut || err.name === 'AbortError') {
+      const timeoutErr = new Error("Server javobi kechikdi. Natija noma'lum — hisobni yangilab tekshiring; qayta urinishda shu amal kaliti saqlanadi.");
+      timeoutErr.name = 'TimeoutError';
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    config.signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
 async function request(endpoint, options = {}) {
   const token = localStorage.getItem('restaron_token');
+  const method = (options.method || 'GET').toUpperCase();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
+
+  const isIdempotent = Boolean(
+    options.idempotent ||
+    (method === 'POST' && (
+      endpoint.includes('/waiter-create') ||
+      endpoint.includes('/add-items') ||
+      endpoint.includes('/send-to-kitchen') ||
+      endpoint.includes('/checkout') || endpoint === '/orders/' || endpoint === '/debts/'
+    )) || (method === 'PATCH' && (endpoint.endsWith('/delta') || /^\/debts\/\d+\/pay$/.test(endpoint))) ||
+    (method === 'POST' && (/^\/orders\/\d+\/print-bill$/.test(endpoint) ||
+      /^\/receipts\/print-jobs\/\d+\/reprint$/.test(endpoint) ||
+      /^\/receipts\/\d+\/print-usb(?:\?|$)/.test(endpoint) || endpoint === '/receipts/print-raw-usb'))
+  );
+
+  // A new login changes jti/iat, but an unresolved operation still belongs to
+  // the same user. This value only namespaces retries; the server authenticates.
+  let operationUser = 'guest';
+  try {
+    const payload = token?.split('.')[1];
+    if (payload) operationUser = String(JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))).sub);
+  } catch (_) {}
+  const operationIdentity = JSON.stringify([BASE_URL, operationUser, method, endpoint, options.body || null]);
+  let pendingOperations = {};
+  try { pendingOperations = JSON.parse(sessionStorage.getItem('restaron_pending_operations') || '{}'); } catch (_) {}
+  const saveOperation = (key) => {
+    try {
+      const latest = JSON.parse(sessionStorage.getItem('restaron_pending_operations') || '{}');
+      if (key) latest[operationIdentity] = key; else delete latest[operationIdentity];
+      sessionStorage.setItem('restaron_pending_operations', JSON.stringify(latest));
+    } catch (_) {}
+  };
+  if (isIdempotent && !headers['Idempotency-Key']) {
+    headers['Idempotency-Key'] =
+      pendingOperations[operationIdentity] || (typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`);
+  }
+  if (isIdempotent) saveOperation(headers['Idempotency-Key']);
 
   const config = {
     ...options,
@@ -93,21 +170,37 @@ async function request(endpoint, options = {}) {
   }
 
   const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
+  const isGet = method === 'GET';
+  // Peak-load measurements can exceed 25s on a busy SQLite host. This is a
+  // recovery window, not a performance claim: retry keeps the same saved key.
+  const timeoutMs = options.timeoutMs ?? (isGet ? 15000 : (isIdempotent ? 60000 : 25000));
+
   let response;
   try {
-    response = await fetch(url, config);
+    response = await executeFetch(url, config, timeoutMs);
   } catch (netErr) {
-    // Qayta urinish: Wi-Fi uzilishi yoki bepul hostingdagi backend "uyqudan"
-    // uyg'onishi uchun (Render free tier ~30-60 soniya ketishi mumkin).
+    if (netErr.isTimeout && !isIdempotent) {
+      throw netErr;
+    }
+
+    if (!isGet && !isIdempotent) {
+      // POST, PATCH, DELETE tarmoq xatosida avtomatik qayta yuborilmaydi (dublikat xavfi)
+      throw new Error("Aloqa uzildi. Natija noma'lum — ro'yxatni yangilab tekshiring.");
+    }
+
+    // FAQAT GET uchun 2 marta qayta urinish
     let lastErr = netErr;
     response = null;
     for (const delay of [800, 3000]) {
       try {
         await new Promise((r) => setTimeout(r, delay));
-        response = await fetch(url, config);
+        response = await executeFetch(url, config, timeoutMs);
         break;
       } catch (retryErr) {
         lastErr = retryErr;
+        if (retryErr.isTimeout) {
+          throw retryErr;
+        }
       }
     }
     if (!response) {
@@ -138,9 +231,18 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    if (isIdempotent && response.status < 500) saveOperation(null);
+    // 401 javobida (login so'rovidan tashqari) tokenni o'chir va restaron:unauthorized hodisasi yubor
+    const isLogin = endpoint.includes('/auth/login') || endpoint.endsWith('/login');
+    if (response.status === 401 && !isLogin && localStorage.getItem('restaron_token') === token) {
+      localStorage.removeItem('restaron_token');
+      window.dispatchEvent(new Event('restaron:unauthorized'));
+    }
+
     let errorDetail = 'Xatolik yuz berdi';
+    let errorData = null;
     try {
-      const errorData = await response.json();
+      errorData = await response.json();
       errorDetail = formatApiError(errorData) || errorDetail;
     } catch (e) {
       // JSON emas — status bo'yicha tushunarli xabar
@@ -149,21 +251,33 @@ async function request(endpoint, options = {}) {
       else if (response.status === 404) errorDetail = "Ma'lumot topilmadi.";
       else if (response.status >= 500) errorDetail = `Server xatosi (${response.status}). Qaytadan urinib ko'ring.`;
     }
-    throw new Error(errorDetail);
+    const err = new Error(errorDetail);
+    err.status = response.status;
+    if (errorData) {
+      err.response = { status: response.status, data: errorData };
+    } else {
+      err.response = { status: response.status };
+    }
+    throw err;
   }
 
   if (response.status === 204) {
+    if (isIdempotent) saveOperation(null);
     return null;
   }
 
-  return await response.json();
+  const result = options.responseType === 'text' ? await response.text() : await response.json();
+  if (isIdempotent) saveOperation(null);
+  return result;
 }
 
 export const api = {
-  get: (endpoint) => request(endpoint, { method: 'GET' }),
-  post: (endpoint, body) => request(endpoint, { method: 'POST', body }),
-  patch: (endpoint, body) => request(endpoint, { method: 'PATCH', body }),
-  delete: (endpoint) => request(endpoint, { method: 'DELETE' }),
+  get: (endpoint, options = {}) => request(endpoint, { ...options, method: 'GET' }),
+  getText: (endpoint, options = {}) => request(endpoint, { ...options, method: 'GET', responseType: 'text' }),
+  post: (endpoint, body, options = {}) => request(endpoint, { ...options, method: 'POST', body }),
+  patch: (endpoint, body, options = {}) => request(endpoint, { ...options, method: 'PATCH', body }),
+  put: (endpoint, body, options = {}) => request(endpoint, { ...options, method: 'PUT', body }),
+  delete: (endpoint, options = {}) => request(endpoint, { ...options, method: 'DELETE' }),
 };
 
 export default api;

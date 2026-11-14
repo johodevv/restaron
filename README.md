@@ -1,5 +1,8 @@
 # 🍽️ RestAron — Professional Restoran Boshqaruv va POS Tizimi (Ali Poster Ekvivalenti)
 
+Windows kompyuterga ma’lumotlar bilan ko‘chirish va avtomatik ishga tushirish:
+[bosqichma-bosqich yo‘riqnoma](BOSHQA_KOMPYUTERGA_KOCHIRISH.md).
+
 **RestAron** — Restoran va kafelar uchun to'liq avtomatlashtirilgan aqlli bulutli platforma:
 - **Mijozlar (QR Menyu)**: Stol ustidagi QR kod orqali kirib, chiroyli dizayndagi menyuni, narxlar, taom rasmlari va tavsiflarini ko'radi, 1 bosish bilan **"Ofitsiantni chaqirish"** yoki **"Hisob (Chek) so'rash"** tugmasini bosadi (saytdan mustaqil zakaz berish o'chirilgan, faqat zal nazorati uchun).
 - **Ofitsiantlar (Ali Poster POS Paneli)**: Ali Poster standartidagi qulay sensorli ekran: Zallar, Stollar tanlash, Menyudan taomlarni 1 bosishda qo'shish, oshxonaga begunok chiqarish (**"На кухню"**), mijozga hisob chiqarish (**"К оплате"**), to'lov turlarini belgilash.
@@ -72,16 +75,16 @@ npm run dev
 
 ---
 
-## 🔑 Demo Kirish Ma'lumotlari
+## 🔑 Kirish Ma'lumotlari
 
-Tizimda 1-bosish bilan kiruvchi tezkor sinov akkauntlari mavjud:
+Foydalanuvchi akkauntlarini yaratish va parolini o'rnatish uchun `backend\tools\create_admin.py` skriptidan foydalaning.
 
 | Rol | Login | Parol | Huquqlari |
 |-----|-------|-------|-----------|
-| **Developer** | `developer` | `dev123456` | Platforma monitoringi, barcha restoranlar va komissiyalar |
-| **Admin** | `admin` | `admin123` | Restoran sozlamalari, menyu, stollar, QR, xodimlar |
-| **Ofitsiant** | `ofitsiant1` | `waiter123` | Buyurtmalar, chaqiruvlar, **"Yetkazib berdim"** tugmasi |
-| **Oshpaz** | `oshpaz1` | `chef123` | KDS oshxona ekrani, taomlarni "Tayyor" deb belgilash |
+| **Developer** | `developer` | `<PAROL>` | Platforma monitoringi, barcha restoranlar va komissiyalar |
+| **Admin** | `admin` | `<PAROL>` | Restoran sozlamalari, menyu, stollar, QR, xodimlar |
+| **Ofitsiant** | `ofitsiant1` | `<PAROL>` | Buyurtmalar, chaqiruvlar, **"Yetkazib berdim"** tugmasi |
+| **Oshpaz** | `oshpaz1` | `<PAROL>` | KDS oshxona ekrani, taomlarni "Tayyor" deb belgilash |
 
 ---
 

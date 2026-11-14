@@ -5,6 +5,7 @@ va Kassa smena hisoboti (X/Z Report) generatsiya qilish
 """
 import asyncio
 from datetime import datetime
+from app.core.timeutil import to_uz, uz_now
 from typing import List, Dict, Any, Optional
 
 
@@ -26,6 +27,10 @@ def _wrap_words(text: str, width: int, indent: str = "") -> List[str]:
     """
     text = str(text).strip()
     width = max(4, int(width))
+    if indent:
+        indent = indent[:max(0, width - 4)]
+        parts = _wrap_words(text, width - len(indent))
+        return [parts[0]] + [indent + part for part in parts[1:]]
 
     # Narx "120 000" ko'rinishida yoziladi — minglik ajratgich BO'SH JOY.
     # Shuning uchun oddiy so'z bo'yicha bo'lish raqamni ikkiga uzib
@@ -55,9 +60,7 @@ def _wrap_words(text: str, width: int, indent: str = "") -> List[str]:
         cur = word
     if cur or not out:
         out.append(cur)
-    if not indent:
-        return out
-    return [out[0]] + [f"{indent}{ln}"[:width] for ln in out[1:]]
+    return out
 
 
 def _name_amount_block(name: str, right: str, width: int) -> List[str]:
@@ -149,17 +152,10 @@ def draw_table(columns: List[Dict[str, Any]], rows: List[List[str]],
         if row_sep and r_no > 0:
             out.append(line(BOX["ml"], BOX["mm"], BOX["mr"]))
         cells = list(row) + [""] * (len(widths) - len(row))
-        wrap_idx = next((i for i, c in enumerate(columns) if c.get("wrap")), 0)
-        parts = _wrap_words(str(cells[wrap_idx]), widths[wrap_idx]) or [""]
-        for n, piece in enumerate(parts):
-            vals = []
-            for i, w in enumerate(widths):
-                if i == wrap_idx:
-                    vals.append(_fit(piece, w, columns[i].get("align", "left")))
-                elif n == 0:
-                    vals.append(_fit(cells[i], w, columns[i].get("align", "right")))
-                else:
-                    vals.append(" " * w)
+        parts = [_wrap_words(str(value), width) for value, width in zip(cells, widths)]
+        for n in range(max(map(len, parts))):
+            vals = [_fit(values[n] if n < len(values) else "", width, columns[i].get("align", "left"))
+                    for i, (values, width) in enumerate(zip(parts, widths))]
             out.append(BOX["v"] + BOX["v"].join(vals) + BOX["v"])
 
     out.append(line(BOX["bl"], BOX["bm"], BOX["br"]))
@@ -221,6 +217,8 @@ def _amount_line(label: str, amount: str, width: int = 42) -> str:
     """
     label = str(label)
     amount = str(amount)
+    if len(amount) > width and len(amount.replace(" ", "")) <= width:
+        amount = amount.replace(" ", "")
     if len(label) + 1 + len(amount) <= width:
         return _pad_line(label, amount, width)
 
@@ -250,22 +248,7 @@ def _center_line(text: str, width: int = 42) -> str:
         pad = (width - len(text)) // 2
         return f"{' ' * pad}{text}"
 
-    lines = []
-    current = ""
-    for word in text.split():
-        if not current:
-            current = word[:width]
-        elif len(current) + 1 + len(word) <= width:
-            current = f"{current} {word}"
-        else:
-            lines.append(current)
-            current = word[:width]
-    if current:
-        lines.append(current)
-
-    return "\n".join(
-        f"{' ' * ((width - len(ln)) // 2)}{ln}" for ln in lines
-    )
+    return "\n".join(line.center(width) for line in _wrap_words(text, width))
 
 
 def latin_to_cyrillic(text: Optional[str]) -> str:
@@ -447,7 +430,8 @@ def build_escpos_payload(raw_text: str, cut_paper: bool = True,
                          codepage: int = DEFAULT_CODEPAGE,
                          font_size: str = DEFAULT_FONT_SIZE,
                          char_spacing: Optional[int] = None,
-                         line_spacing: Optional[str] = None) -> bytes:
+                         line_spacing: Optional[str] = None,
+                         print_document: Optional[dict] = None) -> bytes:
     """
     Matnni termal printer tushunadigan baytlarga aylantiradi.
 
@@ -460,11 +444,10 @@ def build_escpos_payload(raw_text: str, cut_paper: bool = True,
     Font A (oddiy o'lcham) ni o'rnatamiz -- aks holda oldingi ishdan
     qolgan kichik shrift (Font B) bilan chop etilishi mumkin.
     """
+    if print_document:
+        from app.core.receipt_styles import raster_payload
+        return raster_payload(print_document, cut_paper=cut_paper)
     clean_text = clean_for_cp866(raw_text or "")
-    try:
-        body = clean_text.encode("cp866", errors="replace")
-    except Exception:
-        body = (raw_text or "").encode("utf-8", errors="replace")
 
     # MUHIM: Xitoyda ishlab chiqarilgan printerlarda ko'pincha IEROGLIF
     # (Kanji/GB) rejimi yoqilgan bo'ladi -- har IKKI bayt bitta ieroglif
@@ -498,10 +481,43 @@ def build_escpos_payload(raw_text: str, cut_paper: bool = True,
 
     payload = (ESC_INIT + FS_KANJI_OFF + FS_KANJI_OFF2
                + esc_codepage + ESC_FONT_A + gs_size + esc_bold
-               + esc_char_sp + esc_line_sp + body)
+               + esc_char_sp + esc_line_sp + _encode_receipt_lines(clean_text, spec, spacing, ls_dots))
     if cut_paper:
         payload += ESC_CUT
     return payload
+
+
+def receipt_line_roles(text: str) -> List[tuple]:
+    """Plain-text roles shared by the encoder and receipt verification."""
+    result = []
+    amount_next = False
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        total = stripped.startswith(("ЖАМИ:", "ЖАМИ ТЎЛОВ:", "ЖАМИ ТУЛОВ:", "ҚОЛГАН ТЎЛОВ:", "КОЛГАН ТУЛОВ:"))
+        amount = amount_next and bool(stripped) and stripped.replace(" ", "").replace(",", "").replace(".", "").isdigit()
+        role = "total" if total or amount else "table" if stripped and stripped[0] in "┌├└│" else "body"
+        result.append((line, role))
+        amount_next = total and stripped.endswith(":")
+    return result
+
+
+def _encode_receipt_lines(text: str, spec: dict, spacing: int, line_dots: Optional[int]) -> bytes:
+    body = bytearray()
+    for line, role in receipt_line_roles(text):
+        if role == "table":
+            # Extra character/line spacing breaks continuous CP866 box glyphs.
+            body.extend(b"\x1b\x20\x00" + b"\x1b\x33" + bytes([FONT_A_H * spec["h"]]))
+        elif role == "total":
+            height = min(8, spec["h"] + 1)
+            size = ((spec["w"] - 1) << 4) | (height - 1)
+            # Keep width unchanged so the amount never falls off the paper.
+            body.extend(b"\x1d\x21" + bytes([size]) + b"\x1b\x2d\x01")
+            body.extend(b"\x1b\x33" + bytes([min(255, FONT_A_H * height + 6)]))
+        body.extend(line.encode("cp866", errors="replace"))
+        if role in ("table", "total"):
+            body.extend(b"\x1b\x20" + bytes([spacing]) + b"\x1d\x21" + bytes([spec["gs"]]) + b"\x1b\x2d\x00")
+            body.extend(b"\x1b\x33" + bytes([line_dots]) if line_dots is not None else b"\x1b\x32")
+    return bytes(body)
 
 
 def receipt_columns(paper_width: int, font_size: str = DEFAULT_FONT_SIZE,
@@ -615,13 +631,15 @@ def format_kitchen_ticket(
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
     is_reprint: bool = False,
+    layout: Optional[dict] = None,
+    order_number: Optional[str] = None,
 ) -> str:
     """
     Oshxona / Bar begunogi (Runner ticket) — To'liq Kirill alifbosida
     """
     col_width = receipt_columns(paper_width, font_size, char_spacing)
     sep = "-" * col_width
-    dt = order_time or datetime.now()
+    dt = to_uz(order_time) if order_time else uz_now()
     dt_str = dt.strftime("%d.%m.%Y | %H:%M")
 
     lines = []
@@ -714,7 +732,11 @@ def format_kitchen_ticket(
         lines.extend(_wrap_words(f"Изоҳ: {note_str}", col_width, indent="  "))
         lines.append(sep)
 
-    return "\n".join(lines) + "\n\n\n"
+    text = "\n".join(lines) + "\n\n\n"
+    if layout:
+        from app.core.receipt_styles import styled_receipt
+        return styled_receipt(text, 'kitchen', layout, paper_width, {**locals(), 'date': dt_str})
+    return text
 
 
 def format_pre_check(
@@ -737,6 +759,9 @@ def format_pre_check(
     paper_width: int = 80,
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
+    advance_amount: float = 0.0,
+    layout: Optional[dict] = None,
+    order_type: str = "dine_in",
 ) -> str:
     """
     Mijoz hisob cheki (Pre-check / Bill) — To'liq Kirill alifbosida
@@ -744,7 +769,7 @@ def format_pre_check(
     col_width = receipt_columns(paper_width, font_size, char_spacing)
     sep = "-" * col_width
     double_sep = "=" * col_width
-    dt = created_at or datetime.now()
+    dt = to_uz(created_at) if created_at else uz_now()
     dt_str = dt.strftime("%d.%m.%Y %H:%M")
 
     lines = []
@@ -792,12 +817,12 @@ def format_pre_check(
             name = f"{name} [{latin_to_cyrillic(size)}]"
         qty = it.get("quantity") or 1
         unit_price = it.get("unit_price") or it.get("price") or 0.0
-        line_total = it.get("total_price") or (qty * unit_price)
+        line_total = it["total_price"] if it.get("total_price") is not None else (qty * unit_price)
         wt = it.get("weight")
         manual = it.get("manual_price")
         unit_cyr = latin_to_cyrillic(it.get("unit") or "kg")
 
-        qty_cell = f"{wt:g} {unit_cyr}" if (it.get("is_weighted") and wt) else str(qty)
+        qty_cell = f"{float(wt) * qty:g} {unit_cyr}" if (it.get("is_weighted") and wt) else str(qty)
         price_cell = f"{unit_price:,.0f}".replace(",", " ")
         total_cell = f"{line_total:,.0f}".replace(",", " ")
 
@@ -842,7 +867,7 @@ def format_pre_check(
                 {"title": "СУММА", "w": sum_w, "align": "right"},
             ]
             data = [[r[0], r[1], r[3]] for r in rows]
-        else:
+        elif name2 >= 8:
             # Juda tor chek (katta shrift) — soni nom ichiga kiritiladi,
             # shunda nomga ko'proq joy qoladi va so'zlar uzilmaydi.
             cols = [
@@ -856,10 +881,19 @@ def format_pre_check(
                     return name
                 if qty.replace(".", "", 1).isdigit():
                     return f"{name} x{qty}"
-                return f"{name} ({qty})"
+                return f"{name} ({qty.replace(' ', '')})"
 
             data = [[_narrow_name(r[0], r[1]), r[3]] for r in rows]
-        lines.extend(draw_table(cols, data, col_width))
+        else:
+            cols = None
+        if cols:
+            lines.extend(draw_table(cols, data, col_width))
+        else:
+            for nm, q, pr, tot in rows:
+                lines.extend(_wrap_words(nm, col_width))
+                lines.extend(_wrap_words(f"Миқдор: {q}", col_width))
+                lines.append(_amount_line("Сумма:", tot, col_width))
+                lines.append(sep)
     elif rows:
         # Eng katta shriftda ramka sig'maydi — oddiy ikki qatorli ko'rinish.
         lines.append("Таомлар:")
@@ -871,22 +905,14 @@ def format_pre_check(
     # Katta shriftda qator tor (24 yoki 16 belgi) — uzun ruscha-o'zbekcha
     # izohlar sig'masligi uchun qisqa yozuvlardan foydalanamiz.
     narrow = col_width < 32
-    sub_str = f"{subtotal:,.0f}".replace(",", " ")
-    lines.append(_amount_line("Жами:" if narrow else "Жами (Итого):", sub_str, col_width))
-
-    if service_fee_percent > 0:
-        # MIJOZ CHEKIDA xizmat haqining SUMMASI yozilmaydi — faqat
-        # foizi ko'rinadi ("Хизмат ҳақи: 12%"). Summa baribir umumiy
-        # to'lovga qo'shilgan. Ichki hisobotlarda (smena hisoboti) esa
-        # summa to'liq chiqadi.
-        if col_width < 20:
-            fee_title = "Хизмат:"
-        elif narrow:
-            fee_title = "Хизмат ҳақи:"
+    if service_fee_percent > 0 or service_fee_amount > 0:
+        if order_type == "delivery":
+            fee_title = "Доставка:"
         else:
-            fee_title = "Хизмат ҳақи (Обслуж.):"
-        lines.append(_amount_line(
-            fee_title, f"{fmt_percent(service_fee_percent)}%", col_width))
+            fee_title = "Хизмат:" if narrow else "Хизмат ҳақи (Обслуж.):"
+        value = (f"{fmt_percent(service_fee_percent)}%" if service_fee_percent
+                 else f"{service_fee_amount:,.0f}".replace(",", " "))
+        lines.append(_amount_line(fee_title, value, col_width))
 
     if discount > 0:
         disc_str = f"-{discount:,.0f}".replace(",", " ")
@@ -896,6 +922,9 @@ def format_pre_check(
     lines.append(double_sep)
     total_str = f"{total:,.0f}".replace(",", " ")
     lines.append(_amount_line("ЖАМИ:" if narrow else "ЖАМИ ТЎЛОВ:", total_str, col_width))
+    if advance_amount:
+        lines.append(_amount_line('АВАНС:', f'{advance_amount:,.0f}'.replace(',', ' '), col_width))
+        lines.append(_amount_line('ҚОЛГАН ТЎЛОВ:', f'{max(0, total-advance_amount):,.0f}'.replace(',', ' '), col_width))
     lines.append(double_sep)
 
     if receipt_note:
@@ -906,7 +935,11 @@ def format_pre_check(
     foot = footer_text or "Ташрифингиз учун раҳмат! Дунё Чойхонаси (+998884593400)"
     lines.append(_center_line(latin_to_cyrillic(foot), col_width))
 
-    return "\n".join(lines) + "\n\n\n"
+    text = "\n".join(lines) + "\n\n\n"
+    if layout:
+        from app.core.receipt_styles import styled_receipt
+        return styled_receipt(text, 'customer', layout, paper_width, {**locals(), 'date': dt_str})
+    return text
 
 
 format_customer_receipt = format_pre_check
@@ -931,6 +964,7 @@ def format_shift_report(
     paper_width: int = 80,
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
+    total_delivery_fee: float = 0.0,
 ) -> str:
     """
     X-Report (oraliq hisobot) yoki Z-Report (kassani yopish) — To'liq Kirill alifbosida
@@ -956,9 +990,10 @@ def format_shift_report(
         lines.extend(_wrap_words(smena_s, col_width, indent="  "))
         lines.extend(_wrap_words(kassir_s, col_width, indent="  "))
     if opened_at:
+        opened_at = to_uz(opened_at)
         lines.extend(_wrap_words(f"Очилган: {opened_at.strftime('%d.%m.%Y %H:%M')}",
                                  col_width, indent="  "))
-    dt_close = closed_at or datetime.now()
+    dt_close = to_uz(closed_at) if closed_at else uz_now()
     lines.extend(_wrap_words(f"Ҳисобот: {dt_close.strftime('%d.%m.%Y %H:%M')}",
                              col_width, indent="  "))
     lines.append(sep)
@@ -979,6 +1014,8 @@ def format_shift_report(
 
     lines.append(_amount_line("Хизмат ҳақи:" if narrow else "Жами хизмат ҳақи:",
                               f"{total_service_fee:,.0f}".replace(",", " "), col_width))
+    if total_delivery_fee:
+        lines.append(_amount_line("Доставка:", f"{total_delivery_fee:,.0f}".replace(",", " "), col_width))
     lines.append(_amount_line("Улушлар:" if narrow else "Официантлар улуши:",
                               f"{total_waiter_earnings:,.0f}".replace(",", " "), col_width))
     lines.append(double_sep)
@@ -1035,13 +1072,307 @@ def get_installed_printers() -> List[str]:
 import socket
 import re
 
-def is_ip_address(text: str) -> bool:
-    """Tekshirish: kiritilgan matn IP manzilmi (masalan: 192.168.1.100 yoki 192.168.1.100:9100)"""
+def is_ip_address(text: Optional[str]) -> bool:
+    """Tekshirish: kiritilgan matn IPv4 manzilmi (masalan: 192.168.1.100 yoki 192.168.1.100:9100)"""
     if not text:
         return False
-    clean = text.strip().split(":")[0]
-    pattern = r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$"
-    return bool(re.match(pattern, clean))
+    clean = str(text).strip()
+    if ":" in clean:
+        clean = clean.split(":", 1)[0]
+    parts = clean.split(".")
+    if len(parts) != 4:
+        return False
+    for p in parts:
+        if not p.isdigit():
+            return False
+        val = int(p)
+        if val < 0 or val > 255:
+            return False
+    return True
+
+
+def detect_transport(value: Optional[str]) -> str:
+    """
+    Printer ulanish turini bitta funksiyada aniqlash:
+    - 'lan': qiymat IPv4 yoki IP:port ko'rinishida bo'lsa
+    - 'usb': aks holda (Windows printer nomi)
+    """
+    return "lan" if is_ip_address(value) else "usb"
+
+
+def check_lan_printer_status(host_or_ip: str, default_port: int = 9100, timeout: float = 1.0) -> Dict[str, Any]:
+    """
+    LAN (IP:9100) printer holatini ESC/POS real-time status (DLE EOT n, n=1, 2, 4) orqali tekshirish.
+    Har biri uchun 1 soniya timeout bilan 1 bayt o'qiladi.
+    Bitlar:
+      n=1: bit3 — offline
+      n=2: bit2 — qopqoq ochiq, bit5 — qog'oz tugab to'xtagan, bit6 — xato
+      n=4: bit2-3 — qog'oz tugayapti, bit5-6 — qog'oz tugagan
+    Javob kelmasa 'unknown'.
+    """
+    raw_target = (host_or_ip or "").strip()
+    host, port = raw_target, default_port
+    if ":" in host:
+        parts = host.split(":", 1)
+        host = parts[0]
+        try:
+            port = int(parts[1])
+        except Exception:
+            port = default_port
+
+    target_disp = f"{host}:{port}"
+
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        s.connect((host, port))
+    except (socket.timeout, TimeoutError):
+        return {
+            "transport": "lan",
+            "state": "offline",
+            "detail": f"Printerga ulanib bo'lmadi ({target_disp})",
+            "error": f"Printerga ulanib bo'lmadi ({target_disp})",
+        }
+    except Exception as e:
+        return {
+            "transport": "lan",
+            "state": "offline",
+            "detail": f"Printerga ulanib bo'lmadi ({target_disp}): {e}",
+            "error": f"Printerga ulanib bo'lmadi ({target_disp})",
+        }
+
+    responses: Dict[int, int] = {}
+    try:
+        for n in (1, 2, 4):
+            try:
+                s.settimeout(timeout)
+                s.sendall(bytes([0x10, 0x04, n]))
+                b = s.recv(1)
+                if b:
+                    responses[n] = b[0]
+            except (socket.timeout, TimeoutError):
+                pass
+            except Exception:
+                break
+        s.close()
+    except Exception:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+    if not responses:
+        return {
+            "transport": "lan",
+            "state": "unknown",
+            "detail": "Holat aniqlanmadi (printer javob bermadi)",
+        }
+
+    b1 = responses.get(1)
+    b2 = responses.get(2)
+    b4 = responses.get(4)
+
+    # 1. Qog'oz tugaganmi?
+    if (b2 is not None and (b2 & (1 << 5))) or (b4 is not None and (b4 & 0x60)):
+        return {
+            "transport": "lan",
+            "state": "paper_out",
+            "detail": "Qog'oz tugagan",
+            "error": "Qog'oz tugagan",
+        }
+
+    # 2. Qopqoq ochiqmi?
+    if b2 is not None and (b2 & (1 << 2)):
+        return {
+            "transport": "lan",
+            "state": "cover_open",
+            "detail": "Qopqoq ochiq",
+            "error": "Qopqoq ochiq",
+        }
+
+    # 3. Offline holatdami?
+    if b1 is not None and (b1 & (1 << 3)):
+        return {
+            "transport": "lan",
+            "state": "offline",
+            "detail": "Printer offline",
+            "error": "Printer offline",
+        }
+
+    # 4. Printer xatolik holatidami?
+    if b2 is not None and (b2 & (1 << 6)):
+        return {
+            "transport": "lan",
+            "state": "error",
+            "detail": "Printer xatosi",
+            "error": "Printer xatosi",
+        }
+
+    # 5. Qog'oz tugayaptimi (ogohlantirish)?
+    if b4 is not None and (b4 & 0x0C):
+        return {
+            "transport": "lan",
+            "state": "ok",
+            "detail": "Tayyor (Qog'oz tugayapti)",
+        }
+
+    return {
+        "transport": "lan",
+        "state": "ok",
+        "detail": "Tayyor",
+    }
+
+
+def check_usb_printer_status(printer_name: str) -> Dict[str, Any]:
+    """
+    Windows Spooler orqali USB printer holatini (GetPrinter va EnumJobs) tekshirish.
+    win32print konstantalari NOMI bilan ishlatiladi.
+    """
+    target = (printer_name or "").strip()
+    if not target:
+        return {
+            "transport": "usb",
+            "state": "error",
+            "detail": "Printer sozlanmagan",
+            "error": "Printer sozlanmagan",
+            "jobs_in_queue": 0,
+        }
+
+    if platform.system() != "Windows":
+        return {
+            "transport": "usb",
+            "state": "unknown",
+            "detail": "Windows bo'lmagan tizim (holat noma'lum)",
+            "jobs_in_queue": 0,
+        }
+
+    try:
+        import win32print
+    except ImportError:
+        return {
+            "transport": "usb",
+            "state": "unknown",
+            "detail": "win32print moduli mavjud emas",
+            "jobs_in_queue": 0,
+        }
+
+    try:
+        hPrinter = win32print.OpenPrinter(target)
+    except Exception as e:
+        return {
+            "transport": "usb",
+            "state": "error",
+            "detail": f"Printer ochilmadi: {e}",
+            "error": f"Printer ochilmadi ({target})",
+            "jobs_in_queue": 0,
+        }
+
+    try:
+        pinfo = win32print.GetPrinter(hPrinter, 2)
+        status_val = int(pinfo.get("Status", 0) or 0)
+        attr_val = int(pinfo.get("Attributes", 0) or 0)
+
+        try:
+            jobs = win32print.EnumJobs(hPrinter, 0, -1, 1)
+            spooler_jobs = len(jobs)
+        except Exception:
+            spooler_jobs = 0
+    finally:
+        win32print.ClosePrinter(hPrinter)
+
+    if status_val & win32print.PRINTER_STATUS_PAPER_OUT:
+        return {
+            "transport": "usb",
+            "state": "paper_out",
+            "detail": "Qog'oz tugagan",
+            "error": "Qog'oz tugagan",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    if status_val & win32print.PRINTER_STATUS_PAPER_JAM:
+        return {
+            "transport": "usb",
+            "state": "error",
+            "detail": "Qog'oz tiqilib qolgan (Paper Jam)",
+            "error": "Qog'oz tiqilib qolgan",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    if status_val & win32print.PRINTER_STATUS_DOOR_OPEN:
+        return {
+            "transport": "usb",
+            "state": "cover_open",
+            "detail": "Qopqoq ochiq",
+            "error": "Qopqoq ochiq",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    if status_val & win32print.PRINTER_STATUS_OFFLINE:
+        return {
+            "transport": "usb",
+            "state": "offline",
+            "detail": "Printer offline",
+            "error": "Printer offline",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    if status_val & win32print.PRINTER_STATUS_NOT_AVAILABLE:
+        return {
+            "transport": "usb",
+            "state": "offline",
+            "detail": "Printer mavjud emas",
+            "error": "Printer offline",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    if attr_val & win32print.PRINTER_ATTRIBUTE_WORK_OFFLINE:
+        return {
+            "transport": "usb",
+            "state": "offline",
+            "detail": "Printer offline (Work Offline)",
+            "error": "Printer offline",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    if status_val & win32print.PRINTER_STATUS_ERROR:
+        return {
+            "transport": "usb",
+            "state": "error",
+            "detail": "Printer xatolik holatida",
+            "error": "Printer xatosi",
+            "jobs_in_queue": spooler_jobs,
+        }
+
+    detail = "Tayyor"
+    if spooler_jobs > 0:
+        detail = f"Tayyor (navbatda: {spooler_jobs})"
+
+    return {
+        "transport": "usb",
+        "state": "ok",
+        "detail": detail,
+        "jobs_in_queue": spooler_jobs,
+    }
+
+
+def get_printer_health(printer: Optional[str]) -> Dict[str, Any]:
+    """
+    Printer holatini aniqlash (LAN yoki USB).
+    Qaytaradi: {transport: 'lan'|'usb', state: 'ok'|'offline'|'paper_out'|'cover_open'|'error'|'unknown', detail: str}
+    """
+    target = (printer or "").strip()
+    if not target:
+        return {
+            "transport": "usb",
+            "state": "unknown",
+            "detail": "Printer sozlanmagan",
+        }
+
+    transport = detect_transport(target)
+    if transport == "lan":
+        return check_lan_printer_status(target)
+    else:
+        return check_usb_printer_status(target)
 
 
 def print_to_network_printer(
@@ -1053,11 +1384,12 @@ def print_to_network_printer(
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
     line_spacing: Optional[str] = None,
+    print_document: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """
     Wi-Fi yoki Ethernet (LAN kabel) orqali ulangan Xprinterga
     to'g'ridan-to'g'ri TCP Port 9100 orqali chek chop etish.
-    (Oshxonadagi uzoq masofali printerlar uchun eng qulay usul!)
+    Chop etishdan oldin ESC/POS real-time status tekshiriladi.
     """
     host = ip_or_host.strip()
     if ":" in host:
@@ -1068,28 +1400,41 @@ def print_to_network_printer(
         except Exception:
             pass
 
+    # 1. LAN real-time status tekshiruvi
+    status = check_lan_printer_status(host, port)
+    if status["state"] in ("offline", "paper_out", "cover_open", "error"):
+        err_msg = status.get("error") or status.get("detail")
+        logger.warning(f"Tarmoq printeri ({host}:{port}) holat xatosi: {err_msg}")
+        return {
+            "success": False,
+            "error": err_msg,
+        }
+
+    # 2. Chop etish
+    delivery_started = False
     try:
-        # Matnni ESC/POS baytlariga aylantirish (kod sahifasi bilan)
         payload = build_escpos_payload(raw_text, cut_paper=cut_paper,
                                        codepage=codepage, font_size=font_size,
-                                       char_spacing=char_spacing, line_spacing=line_spacing)
+                                       char_spacing=char_spacing, line_spacing=line_spacing, print_document=print_document)
 
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(3.5)
+        s.settimeout(2.5)
         s.connect((host, port))
+        delivery_started = True
         s.sendall(payload)
         s.close()
 
         return {
             "success": True,
             "printer": f"LAN {host}:{port}",
-            "message": f"Chek oshxona printeriga ({host}:{port}) tarmoq orqali muvaffaqiyatli yuborildi"
+            "message": f"Chek oshxona printeriga ({host}:{port}) tarmoq orqali muvaffaqiyatli yuborildi",
         }
     except Exception as e:
         logger.error(f"Tarmoq printeriga ({host}:{port}) ulanishda xatolik: {e}")
         return {
             "success": False,
-            "error": f"Oshxona printeriga ({host}:{port}) ulanib bo'lmadi. Printer yoqilgani va Wi-Fi/kabelga ulangani tekshirilsin. Xato: {str(e)}"
+            "error": f"Printerga ulanib bo'lmadi ({host}:{port})",
+            "delivery_unknown": delivery_started,
         }
 
 
@@ -1101,56 +1446,47 @@ def print_to_windows_printer(
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
     line_spacing: Optional[str] = None,
+    print_document: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """
     USB, Windows Spooler yoki Tarmoq (LAN/Wi-Fi IP) orqali chop etish
     """
     target = (printer_name or "").strip()
+    if not target:
+        return {"success": False, "error": "Printer sozlanmagan"}
 
-    # Agar kiritilgan qiymat IP manzil bo'lsa -> Tarmoq orqali yuborish!
-    if is_ip_address(target):
+    if detect_transport(target) == "lan":
         return print_to_network_printer(target, raw_text=raw_text, cut_paper=cut_paper,
                                         codepage=codepage, font_size=font_size,
-                                        char_spacing=char_spacing, line_spacing=line_spacing)
+                                        char_spacing=char_spacing, line_spacing=line_spacing, print_document=print_document)
 
     if platform.system() != "Windows":
         return {"success": False, "error": "USB to'g'ridan-to'g'ri chop etish faqat Windows tizimida ishlaydi. Tarmoq printeri uchun IP manzil kiriting (masalan: 192.168.1.100)."}
 
+    # USB holatini tekshirish
+    status = check_usb_printer_status(target)
+    if status["state"] in ("offline", "paper_out", "cover_open", "error"):
+        err_msg = status.get("error") or status.get("detail")
+        logger.warning(f"USB printer '{target}' holat xatosi: {err_msg}")
+        return {"success": False, "error": f"{err_msg}"}
+
+    delivery_started = False
     try:
         import win32print
 
-        target = printer_name
-        installed = get_installed_printers()
-
-        if not target:
-            # Xprinter yoki thermal printerni avtomatik qidirish
-            for p in installed:
-                p_lower = p.lower()
-                if any(k in p_lower for k in ["xprinter", "xp-", "pos", "thermal", "58", "80", "receipt", "printer"]):
-                    target = p
-                    break
-
-        if not target and installed:
-            # Standart printerni olish
-            try:
-                target = win32print.GetDefaultPrinter()
-            except Exception:
-                target = installed[0]
-
-        if not target:
-            return {"success": False, "error": "Hech qanday printer topilmadi. Xprinter drayverini o'rnating."}
-
-        # Matnni ESC/POS baytlariga aylantirish (kod sahifasi bilan)
         payload = build_escpos_payload(raw_text, cut_paper=cut_paper,
                                        codepage=codepage, font_size=font_size,
-                                       char_spacing=char_spacing, line_spacing=line_spacing)
+                                       char_spacing=char_spacing, line_spacing=line_spacing, print_document=print_document)
 
         hPrinter = win32print.OpenPrinter(target)
         try:
             hJob = win32print.StartDocPrinter(hPrinter, 1, ("RestAron_Receipt", None, "RAW"))
             try:
                 win32print.StartPagePrinter(hPrinter)
-                win32print.WritePrinter(hPrinter, payload)
+                delivery_started = True
+                written = win32print.WritePrinter(hPrinter, payload)
+                if written != len(payload):
+                    raise OSError(f'Incomplete spooler write: accepted {written!r} of {len(payload)} bytes')
                 win32print.EndPagePrinter(hPrinter)
             finally:
                 win32print.EndDocPrinter(hPrinter)
@@ -1160,7 +1496,7 @@ def print_to_windows_printer(
         return {"success": True, "printer": target, "message": f"Chek '{target}' printeriga muvaffaqiyatli yuborildi"}
     except Exception as e:
         logger.error(f"Xprinter USB chop etishda xatolik: {e}")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "delivery_unknown": delivery_started}
 
 
 async def async_print_to_windows_printer(
@@ -1171,6 +1507,7 @@ async def async_print_to_windows_printer(
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
     line_spacing: Optional[str] = None,
+    print_document: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """
     Sinxron printer chop etishni alohida thread'da (asyncio.to_thread) asinxron bajaradi.
@@ -1185,6 +1522,7 @@ async def async_print_to_windows_printer(
         font_size=font_size,
         char_spacing=char_spacing,
         line_spacing=line_spacing,
+        print_document=print_document,
     )
 
 
@@ -1241,8 +1579,12 @@ def _send_raw_bytes(payload: bytes, target: str) -> Dict[str, Any]:
     Tayyor ESC/POS baytlarni printerga yuboradi (USB nomi yoki LAN IP).
     Kod sahifasi sinovi kabi maxsus holatlar uchun.
     """
-    if is_ip_address(target):
-        host, port = target.strip(), 9100
+    target = (target or "").strip()
+    if not target:
+        return {"success": False, "error": "Printer sozlanmagan"}
+
+    if detect_transport(target) == "lan":
+        host, port = target, 9100
         if ":" in host:
             host, _, prt = host.partition(":")
             try:
@@ -1268,7 +1610,9 @@ def _send_raw_bytes(payload: bytes, target: str) -> Dict[str, Any]:
             job = win32print.StartDocPrinter(h, 1, ("RestAron_CodepageTest", None, "RAW"))
             try:
                 win32print.StartPagePrinter(h)
-                win32print.WritePrinter(h, payload)
+                written = win32print.WritePrinter(h, payload)
+                if written != len(payload):
+                    raise OSError(f'Incomplete spooler write: accepted {written!r} of {len(payload)} bytes')
                 win32print.EndPagePrinter(h)
             finally:
                 win32print.EndDocPrinter(h)

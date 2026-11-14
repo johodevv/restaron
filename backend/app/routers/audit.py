@@ -3,7 +3,7 @@ Audit Log API — Xodimlar va tizim harakatlari jurnali (Admin / Developer)
 """
 from datetime import datetime
 from typing import List, Optional, Any, Dict
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -29,8 +29,20 @@ class AuditLogResponse(BaseModel):
     ip_address: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+
+@router.get('/kitchen-cancellations', response_model=List[AuditLogResponse])
+async def kitchen_cancellations(restaurant_id: int,
+    limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db, scope="function"), current_user: User = Depends(require_role('admin', 'developer'))):
+    if current_user.role != 'developer' and current_user.restaurant_id != restaurant_id:
+        raise HTTPException(404, 'Restoran topilmadi')
+    rows = await db.scalars(select(AuditLog).where(
+        AuditLog.restaurant_id == restaurant_id, AuditLog.user_role == 'waiter',
+        AuditLog.action.in_(['delete_kitchen_item', 'cancel_kitchen_item_qty']))
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(offset).limit(limit))
+    return rows.all()
 
 
 @router.get("/", response_model=List[AuditLogResponse], summary="Audit loglar ro'yxati (filtrlash va pagination bilan)")
@@ -40,7 +52,7 @@ async def list_audit_logs(
     entity_type: Optional[str] = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """

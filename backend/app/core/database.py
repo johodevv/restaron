@@ -1,15 +1,37 @@
-from sqlalchemy import event
+import logging
+import json
+import asyncio
+import weakref
+from time import perf_counter
+from contextlib import asynccontextmanager
+from fastapi import Request
+from sqlalchemy import event, text, inspect
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from app.core.config import settings
+from app.core.telemetry import TimedConnectionPool, instrument_engine, add_timing
+
+logger = logging.getLogger("database")
 
 is_sqlite = "sqlite" in settings.DATABASE_URL
 engine_kwargs = {
     "echo": settings.DEBUG,
 }
 if is_sqlite:
+    from pathlib import Path
+    from sqlalchemy.engine import make_url
+    database_file = make_url(settings.DATABASE_URL).database
+    if database_file and database_file != ':memory:':
+        Path(database_file).parent.mkdir(parents=True, exist_ok=True)
     # SQLite uchun bloklanishlarni oldini oluvchi 30 soniyalik kutish va multi-threading sozlamalari
     engine_kwargs.update({
+        # SQLAlchemy 2.0.30 defaults to NullPool for file-based aiosqlite.
+        # Reuse a bounded set of connections/worker threads instead of creating
+        # and tearing down one for every request and printer status update.
+        "poolclass": TimedConnectionPool,
+        "pool_size": settings.SQLITE_POOL_SIZE,
+        "max_overflow": settings.SQLITE_MAX_OVERFLOW,
+        "pool_timeout": 30,
         "connect_args": {
             "timeout": 30.0,
             "check_same_thread": False,
@@ -18,6 +40,7 @@ if is_sqlite:
 else:
     # PostgreSQL (asyncpg) uchun Connection Pooling — High Concurrency (10,000+ buyurtma va rush hour)
     engine_kwargs.update({
+        "poolclass": TimedConnectionPool,
         "pool_pre_ping": True,                      # Uzilgan ulanishlarni avtomatik aniqlash va tiklash
         "pool_size": getattr(settings, "DB_POOL_SIZE", 10),        # Asosiy doimiy faol ulanishlar soni
         "max_overflow": getattr(settings, "DB_MAX_OVERFLOW", 20),  # Rushtaymda qo'shimcha ochiladigan ulanishlar (jami 30 ta)
@@ -27,6 +50,7 @@ else:
 
 # Async engine
 engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs)
+instrument_engine(engine)
 
 if is_sqlite:
     @event.listens_for(engine.sync_engine, "connect")
@@ -34,9 +58,12 @@ if is_sqlite:
         """SQLite WAL (Write-Ahead Logging) rejimi: bir vaqtda bir nechta o'qish va yozish imkoni"""
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA synchronous=FULL")
+        cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=30000")
         cursor.close()
+        dbapi_connection.create_function('unicode_casefold', 1,
+            lambda value: str(value).casefold() if value is not None else '', deterministic=True)
 
 # Session factory
 AsyncSessionLocal = async_sessionmaker(
@@ -54,24 +81,95 @@ class Base(DeclarativeBase):
     pass
 
 
-async def get_db() -> AsyncSession:
+_sqlite_write_gates = weakref.WeakKeyDictionary()
+
+
+async def get_db(request: Request = None) -> AsyncSession:
     """FastAPI Dependency — DB session olish"""
-    async with AsyncSessionLocal() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-        finally:
-            await session.close()
+    # Queue SQLite writers before opening a connection or reading auth data.
+    # BEGIN IMMEDIATE also serializes writers in other processes. Reads use WAL.
+    writes = request is not None and (
+        request.method not in ('GET', 'HEAD', 'OPTIONS')
+        or '/tables/scan/' in request.url.path
+        or request.url.path.rstrip('/').endswith('/tables/zones')
+    ) and not request.url.path.rstrip('/').endswith('/auth/login')
+    gate = None
+    gate_owned = False
+    acquired_at = None
+    if is_sqlite and writes:
+        loop = asyncio.get_running_loop()
+        gate = _sqlite_write_gates.setdefault(loop, asyncio.Lock())
+        waiting = perf_counter()
+        await gate.acquire()
+        gate_owned = True
+        acquired_at = perf_counter()
+        add_timing('gate_ms', perf_counter() - waiting)
+    transaction_start = perf_counter()
+    try:
+        async with AsyncSessionLocal() as session:
+            session.info['write_request'] = writes
+            def release_gate():
+                nonlocal gate_owned
+                if gate_owned:
+                    gate_owned = False
+                    add_timing('gate_hold_ms', perf_counter() - acquired_at)
+                    gate.release()
+            session.info['_release_writer_gate'] = release_gate
+            try:
+                if is_sqlite and writes:
+                    await session.execute(text('BEGIN IMMEDIATE'))
+                    session.info['sqlite_writer_transaction'] = session.sync_session.get_transaction()
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+            finally:
+                session.info.pop('sqlite_writer_transaction', None)
+                session.info.pop('_release_writer_gate', None)
+                await session.close()
+    finally:
+        add_timing('session_ms', perf_counter() - transaction_start)
+        if gate_owned:
+            gate_owned = False
+            add_timing('gate_hold_ms', perf_counter() - acquired_at)
+            gate.release()
 
 
-def _sync_sqlite_migrations(sync_conn):
+def release_committed_writer(db):
+    """Finalized handlers can notify clients without blocking the next writer."""
+    if serialized_sqlite_writer(db):
+        raise RuntimeError('Cannot release an uncommitted SQLite writer')
+    release = db.info.pop('_release_writer_gate', None)
+    if release:
+        release()
+
+
+def serialized_sqlite_writer(db):
+    """True only while our original BEGIN IMMEDIATE transaction is still held."""
+    transaction = db.sync_session.get_transaction()
+    return (db.bind.dialect.name == 'sqlite' and transaction is not None
+            and db.info.get('sqlite_writer_transaction') is transaction)
+
+
+def write_session():
+    """Background writers use the same SQLite queue as authenticated requests."""
+    request = Request({'type': 'http', 'method': 'POST', 'path': '/background',
+                       'scheme': 'http', 'server': ('localhost', 80), 'headers': [], 'query_string': b''})
+    return asynccontextmanager(get_db)(request)
+
+
+def _sync_schema_migrations(sync_conn):
     """SQLite jadvallariga yangi ustunlarni avtomatik qo'shish"""
     from sqlalchemy import text
+    from app.core.usernames import migrate_username_keys
+    migrate_username_keys(sync_conn)
     migrations = {
+        "idempotency_keys": [("request_hash", "VARCHAR(64)")],
+        "shift_reports": [("total_delivery_fee", "FLOAT NOT NULL DEFAULT 0")],
         "restaurant_settings": [
+            ("delivery_fee_mode", "VARCHAR(12) NOT NULL DEFAULT 'none'"),
+            ("delivery_fee_value", "FLOAT NOT NULL DEFAULT 0"),
             ("service_fee_percent", "FLOAT DEFAULT 12.0"),
             # Sukut bo'yicha BO'SH — shunda chek tepasida restoran nomi
             # chiqadi. Ilgari bu yerda 'RestAron' turib, haqiqiy nomni
@@ -83,6 +181,10 @@ def _sync_sqlite_migrations(sync_conn):
             ("receipt_wifi_pass", "VARCHAR(100)"),
             ("printer_paper_width", "INTEGER DEFAULT 80"),
             ("printer_font_size", "VARCHAR(20) DEFAULT 'katta'"),
+            ("customer_receipt_style", "VARCHAR(20) NOT NULL DEFAULT 'dunyo'"),
+            ("kitchen_receipt_style", "VARCHAR(20) NOT NULL DEFAULT 'dunyo'"),
+            ("customer_receipt_options", "JSON DEFAULT NULL"),
+            ("kitchen_receipt_options", "JSON DEFAULT NULL"),
             ("printer_char_spacing", "INTEGER DEFAULT 1"),
             ("printer_line_spacing", "VARCHAR(20) DEFAULT 'oddiy'"),
             ("printer_bar_name", "VARCHAR(100) DEFAULT ''"),
@@ -97,9 +199,9 @@ def _sync_sqlite_migrations(sync_conn):
             ("enable_sms_reminders", "BOOLEAN DEFAULT 0"),
             ("sms_provider_api_key", "VARCHAR(255)"),
             ("sms_template", "TEXT"),
-            ("printer_customer_name", "VARCHAR(100) DEFAULT 'XP-Q80A'"),
-            ("printer_kitchen1_name", "VARCHAR(100) DEFAULT 'XP-Q80A'"),
-            ("printer_kitchen2_name", "VARCHAR(100) DEFAULT 'XP-Q80A'"),
+            ("printer_customer_name", "VARCHAR(100) DEFAULT NULL"),
+            ("printer_kitchen1_name", "VARCHAR(100) DEFAULT NULL"),
+            ("printer_kitchen2_name", "VARCHAR(100) DEFAULT NULL"),
             ("kitchen1_title", "VARCHAR(100) DEFAULT '1-Oshxona (Qozon taomlari)'"),
             ("kitchen2_title", "VARCHAR(100) DEFAULT '2-Oshxona (Baliq / Somsa)'"),
             ("auto_print_kitchen", "BOOLEAN DEFAULT 1"),
@@ -112,12 +214,18 @@ def _sync_sqlite_migrations(sync_conn):
             ("show_on_landing", "BOOLEAN DEFAULT 1"),
         ],
         "orders": [
+            ("delivery_fee_mode", "VARCHAR(12)"),
+            ("service_fee_fixed", "FLOAT NOT NULL DEFAULT 0"),
+            ("merged_into_order_id", "INTEGER"),
+            ("version", "INTEGER NOT NULL DEFAULT 1"),
+            ("advance_amount", "FLOAT NOT NULL DEFAULT 0"),
             ("order_type", "VARCHAR(50) DEFAULT 'table'"),
             ("hall_name", "VARCHAR(100)"),
             ("kitchen_note", "TEXT"),
             ("receipt_note", "TEXT"),
             ("service_fee_percent", "FLOAT DEFAULT 12.0"),
             ("service_fee_amount", "FLOAT DEFAULT 0.0"),
+            ("discount", "FLOAT DEFAULT 0.0"),
             ("payment_method", "VARCHAR(50) DEFAULT 'cash'"),
             ("cash_amount", "FLOAT DEFAULT 0.0"),
             ("card_amount", "FLOAT DEFAULT 0.0"),
@@ -127,7 +235,21 @@ def _sync_sqlite_migrations(sync_conn):
             ("waiter_share_amount", "FLOAT DEFAULT 0.0"),
             ("closed_at", "TIMESTAMP"),
         ],
+        "tables": [
+            ("assigned_waiter_id", "INTEGER REFERENCES users(id)"),
+            ("assigned_order_id", "INTEGER"),
+            ("assignment_expires_at", "TIMESTAMP"),
+            ("reserved_by_name", "VARCHAR(100)"),
+            ("reserved_by_phone", "VARCHAR(50)"),
+            ("reserved_time", "VARCHAR(50)"),
+            ("reserved_guests", "INTEGER"),
+            ("deposit_amount", "FLOAT DEFAULT 0.0"),
+            ("reservation_note", "TEXT"),
+        ],
         "order_items": [
+            ("name_snapshot", "VARCHAR(200)"),
+            ("kitchen_dispatches", "JSON DEFAULT NULL"),
+            ("prepared_quantity", "INTEGER NOT NULL DEFAULT 0"),
             ("item_time", "VARCHAR(20)"),
             ("portion_size", "VARCHAR(50)"),
             ("weight", "FLOAT"),
@@ -137,6 +259,7 @@ def _sync_sqlite_migrations(sync_conn):
             ("manual_price", "FLOAT"),
         ],
         "menu_items": [
+            ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
             ("is_stop_list", "BOOLEAN DEFAULT 0"),
             ("name_cyrillic", "VARCHAR(200)"),
             ("description_cyrillic", "TEXT"),
@@ -145,24 +268,63 @@ def _sync_sqlite_migrations(sync_conn):
             ("unit", "VARCHAR(10) DEFAULT 'dona'"),
         ],
         "users": [
+            ("is_dismissed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("released_username", "VARCHAR(50)"),
+            ("pos_favorites", "JSON"),
+            ("pos_menu_quantities", "BOOLEAN NOT NULL DEFAULT TRUE"),
+            ("tokens_valid_after", "FLOAT NOT NULL DEFAULT 0"),
             ("commission_percent", "FLOAT DEFAULT 0.0"),
+            ("is_approved", "BOOLEAN DEFAULT 0"),
         ],
+        "receipt_archives": [("advance_amount", "FLOAT NOT NULL DEFAULT 0"), ("print_document", "JSON DEFAULT NULL"),
+                             ("kitchen_dispatch", "JSON DEFAULT NULL")],
     }
 
     added = set()
 
     for table_name, cols in migrations.items():
         try:
-            res = sync_conn.execute(text(f"PRAGMA table_info({table_name})"))
-            existing_cols = {row[1] for row in res.fetchall()}
+            inspector = inspect(sync_conn)
+            existing_cols = {c['name'] for c in inspector.get_columns(table_name)} if inspector.has_table(table_name) else set()
             if not existing_cols:
                 continue
             for col_name, col_def in cols:
                 if col_name not in existing_cols:
+                    if sync_conn.dialect.name == 'postgresql':
+                        col_def = col_def.replace('BOOLEAN DEFAULT 1', 'BOOLEAN DEFAULT TRUE').replace('BOOLEAN DEFAULT 0', 'BOOLEAN DEFAULT FALSE').replace('BOOLEAN NOT NULL DEFAULT 0', 'BOOLEAN NOT NULL DEFAULT FALSE')
                     sync_conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
                     added.add((table_name, col_name))
-        except Exception as e:
-            pass
+        except Exception as exc:
+            raise RuntimeError(f'Schema migration failed for {table_name}') from exc
+
+    if ('users', 'is_dismissed') in added and inspect(sync_conn).has_table('audit_logs'):
+        _backfill_dismissed_users(sync_conn)
+
+    if ('receipt_archives', 'kitchen_dispatch') in added and inspect(sync_conn).has_table('print_jobs'):
+        _hold_preupgrade_print_jobs(sync_conn)
+
+    if ('orders', 'service_fee_fixed') in added:
+        sync_conn.execute(text("""
+            UPDATE orders
+               SET service_fee_percent = 0, service_fee_amount = 0,
+                   total = COALESCE(subtotal, 0) - COALESCE(discount, 0),
+                   version = COALESCE(version, 0) + 1
+             WHERE order_type = 'takeaway' AND is_paid = FALSE
+               AND UPPER(CAST(status AS VARCHAR)) NOT IN ('PAID', 'CANCELLED')
+               AND (COALESCE(service_fee_percent, 0) <> 0 OR COALESCE(service_fee_amount, 0) <> 0)
+        """))
+
+    if ('order_items', 'name_snapshot') in added:
+        sync_conn.execute(text('UPDATE order_items SET name_snapshot = (SELECT name FROM menu_items WHERE menu_items.id = order_items.menu_item_id) WHERE name_snapshot IS NULL'))
+
+    if ('order_items', 'prepared_quantity') in added:
+        sync_conn.execute(text('UPDATE order_items SET prepared_quantity = COALESCE(sent_quantity, 0) WHERE is_prepared = TRUE'))
+
+    # Mavjud xodimlar is_approved holati bo'sh bo'lsa tasdiqlangan (1) deb belgilaymiz
+    try:
+        sync_conn.execute(text("UPDATE users SET is_approved = TRUE WHERE is_approved IS NULL"))
+    except Exception:
+        pass
 
     # Chek sarlavhasida dasturning eski sukut nomi ("RestAron") qolib
     # ketgan bo'lsa tozalaymiz — u restoran nomini bosib, chek tepasida
@@ -185,7 +347,7 @@ def _sync_sqlite_migrations(sync_conn):
         try:
             sync_conn.execute(text(
                 "UPDATE order_items SET sent_quantity = quantity "
-                "WHERE sent_to_kitchen = 1"
+                "WHERE sent_to_kitchen = TRUE"
             ))
             sync_conn.execute(text(
                 "UPDATE order_items SET sent_quantity = 0 "
@@ -195,11 +357,133 @@ def _sync_sqlite_migrations(sync_conn):
             pass
 
 
+def _hold_preupgrade_print_jobs(conn):
+    """Old pending tickets need an operator to distinguish work already prepared by hand."""
+    from app.models.audit_log import AuditLog
+    from app.models.print_job import PrintJob
+    from sqlalchemy import select, update
+    jobs = conn.execute(select(PrintJob.id, PrintJob.restaurant_id, PrintJob.order_id,
+                               PrintJob.printer_name, PrintJob.last_error, PrintJob.attempts)
+                        .where(PrintJob.status == 'pending')).mappings().all()
+    reason = 'Yangilashdan oldingi chek. Oshxona bilan tekshirib, qayta yuboring yoki qo‘lda bajarilganini belgilang.'
+    if jobs:
+        conn.execute(AuditLog.__table__.insert(), [
+            {'restaurant_id': job.restaurant_id, 'action': 'print_upgrade_hold', 'entity_type': 'print_job',
+             'entity_id': str(job.id), 'details': {'previous_error': job.last_error, 'previous_status': 'pending',
+                 'attempts': job.attempts, 'order_id': job.order_id, 'printer': job.printer_name, 'reason': reason}}
+            for job in jobs])
+        conn.execute(update(PrintJob).where(PrintJob.status == 'pending').values(
+            status='paused', alerted=True, last_error=reason))
+
+
+def _backfill_dismissed_users(conn):
+    # Old DELETE recorded user_deactivated. A later PATCH of is_active supersedes it.
+    rows = conn.execute(text("""
+        SELECT u.id, a.action, a.details FROM users u JOIN audit_logs a
+          ON a.entity_type = 'user' AND a.entity_id = CAST(u.id AS VARCHAR)
+          AND a.restaurant_id = COALESCE(u.restaurant_id, 1)
+        WHERE u.is_active = FALSE AND a.action IN ('user_updated', 'user_deactivated')
+        ORDER BY a.id DESC
+    """))
+    resolved = set()
+    dismissed = []
+    for user_id, action, details in rows:
+        if user_id in resolved:
+            continue
+        if action == 'user_updated':
+            if isinstance(details, str):
+                try:
+                    details = json.loads(details)
+                except ValueError:
+                    continue
+            if not isinstance(details, dict) or 'is_active' not in (details.get('updated_fields') or []):
+                continue
+        else:
+            dismissed.append({'id': user_id})
+        resolved.add(user_id)
+    if dismissed:
+        conn.execute(text('UPDATE users SET is_dismissed = TRUE WHERE id = :id'), dismissed)
+
+
+def _sync_database_indexes(sync_conn):
+    """SQLite jadvallari uchun zarur indekslar va unikal qisman indeksni yaratish"""
+    indexes = [
+        ('ix_receipts_restaurant_created_id', 'receipt_archives', ['restaurant_id', 'created_at', 'id'],
+         'CREATE INDEX IF NOT EXISTS ix_receipts_restaurant_created_id ON receipt_archives(restaurant_id, created_at, id)'),
+        ("ix_orders_table_id", "orders", ["table_id"], "CREATE INDEX IF NOT EXISTS ix_orders_table_id ON orders(table_id)"),
+        ("ix_orders_status", "orders", ["status"], "CREATE INDEX IF NOT EXISTS ix_orders_status ON orders(status)"),
+        ("ix_orders_is_paid", "orders", ["is_paid"], "CREATE INDEX IF NOT EXISTS ix_orders_is_paid ON orders(is_paid)"),
+        ("ix_orders_created_at", "orders", ["created_at"], "CREATE INDEX IF NOT EXISTS ix_orders_created_at ON orders(created_at)"),
+        ("ix_orders_closed_at", "orders", ["closed_at"], "CREATE INDEX IF NOT EXISTS ix_orders_closed_at ON orders(closed_at)"),
+        ("ix_orders_waiter_id", "orders", ["waiter_id"], "CREATE INDEX IF NOT EXISTS ix_orders_waiter_id ON orders(waiter_id)"),
+        ("ix_orders_restaurant_id_created_at", "orders", ["restaurant_id", "created_at"], "CREATE INDEX IF NOT EXISTS ix_orders_restaurant_id_created_at ON orders(restaurant_id, created_at)"),
+        ("ix_order_items_order_id", "order_items", ["order_id"], "CREATE INDEX IF NOT EXISTS ix_order_items_order_id ON order_items(order_id)"),
+        ("ix_order_items_menu_item_id", "order_items", ["menu_item_id"], "CREATE INDEX IF NOT EXISTS ix_order_items_menu_item_id ON order_items(menu_item_id)"),
+        ("ix_tables_restaurant_id", "tables", ["restaurant_id"], "CREATE INDEX IF NOT EXISTS ix_tables_restaurant_id ON tables(restaurant_id)"),
+        ("ix_receipt_archives_order_id", "receipt_archives", ["order_id"], "CREATE INDEX IF NOT EXISTS ix_receipt_archives_order_id ON receipt_archives(order_id)"),
+        ("ix_debts_order_id", "debts", ["order_id"], "CREATE INDEX IF NOT EXISTS ix_debts_order_id ON debts(order_id)"),
+        ("ix_notifications_restaurant_id", "notifications", ["restaurant_id"], "CREATE INDEX IF NOT EXISTS ix_notifications_restaurant_id ON notifications(restaurant_id)"),
+    ]
+
+    for idx_name, table_name, cols, create_sql in indexes:
+        try:
+            inspector = inspect(sync_conn)
+            existing_cols = {c['name'] for c in inspector.get_columns(table_name)} if inspector.has_table(table_name) else set()
+            if not existing_cols:
+                logger.warning("Indeks yaratilmadi: '%s' jadvali mavjud emas", table_name)
+                continue
+            missing = [c for c in cols if c not in existing_cols]
+            if missing:
+                logger.warning("Indeks '%s' yaratilmadi: '%s' jadvalida ustunlar mavjud emas: %s", idx_name, table_name, missing)
+                continue
+            sync_conn.execute(text(create_sql))
+        except Exception as exc:
+            logger.warning("Indeks '%s' yaratishda xatolik yuz berdi: %s", idx_name, exc)
+
+    # Unikal qisman indeks: bitta stolda faqat bitta ochiq buyurtma bo'lishi mumkin
+    try:
+        orders_cols = {c['name'] for c in inspect(sync_conn).get_columns('orders')}
+        if all(col in orders_cols for col in ("table_id", "is_paid", "status")):
+            dup_res = sync_conn.execute(text(
+                "SELECT table_id, COUNT(*) as cnt FROM orders "
+                "WHERE table_id IS NOT NULL AND is_paid = FALSE AND status NOT IN ('CANCELLED', 'PAID') "
+                "GROUP BY table_id HAVING COUNT(*) > 1"
+            ))
+            dup_tables = [row[0] for row in dup_res.fetchall()]
+            if dup_tables:
+                logger.warning(
+                    "Unikal qisman indeks (ux_orders_one_open_per_table) yaratilmadi: "
+                    "quyidagi stollarda bir nechta ochiq buyurtmalar mavjud (table_id): %s",
+                    dup_tables,
+                )
+            else:
+                sync_conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_orders_one_open_per_table "
+                    "ON orders(table_id) WHERE table_id IS NOT NULL AND is_paid = FALSE "
+                    "AND status NOT IN ('CANCELLED','PAID')"
+                ))
+        else:
+            logger.warning("ux_orders_one_open_per_table indeksi yaratilmadi: orders jadvalida zarur ustunlar yo'q")
+    except Exception as exc:
+        logger.warning("Unikal qisman indeks yaratishda kutilmagan xatolik: %s", exc)
+
+
 async def create_tables():
     """Barcha jadvallarni yaratish va mavjud jadvallarni yangilash"""
     import app.models  # noqa: F401
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        if is_sqlite:
-            await conn.run_sync(_sync_sqlite_migrations)
+        await conn.run_sync(_sync_schema_migrations)
+        await conn.run_sync(_sync_database_indexes)
+        # Har safar server ishga tushganda bo'sh bo'lgan tasdiqlarni tiklash
+        try:
+            await conn.execute(text("UPDATE users SET is_approved = TRUE WHERE is_approved IS NULL"))
+        except Exception:
+            pass
+        # 24 soatdan eski idempotency yozuvlarini startda tozalash
+        try:
+            from app.core.idempotency import cleanup_expired_idempotency_keys_sync
+            await conn.run_sync(cleanup_expired_idempotency_keys_sync)
+        except Exception:
+            pass
 

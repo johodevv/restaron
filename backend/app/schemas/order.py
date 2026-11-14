@@ -1,8 +1,8 @@
 """
 Buyurtma sxemalari (Pydantic)
 """
-from pydantic import BaseModel, Field
-from typing import Optional, List
+from pydantic import BaseModel, Field, field_validator
+from typing import Optional, List, Literal, Any
 from datetime import datetime
 from app.models.order import OrderStatus, CallStatus, OrderType
 
@@ -39,20 +39,25 @@ class OrderItemResponse(BaseModel):
     # quantity > sent_quantity bo'lsa — farqi hali yuborilmagan.
     sent_quantity: int = 0
     is_prepared: bool = False
+    prepared_quantity: int = 0
+    kitchen_pending_quantity: int = 0
     prepared_at: Optional[datetime] = None
 
     # Nested menu item info
     menu_item_name: Optional[str] = None
     menu_item_image: Optional[str] = None
+    kitchen_station: str = 'hot_kitchen'
+    kitchen_stations: List[str] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
 
 # ─── Order ────────────────────────────────────────────────
 class OrderCreate(BaseModel):
+    qr_token: Optional[str] = Field(default=None, max_length=200)
     restaurant_id: Optional[int] = None     # Stolsiz buyurtmalarda (takeaway / delivery) talab qilinadi
     table_id: Optional[int] = None
-    order_type: str = "dine_in"             # "dine_in", "takeaway", "delivery"
+    order_type: Optional[Literal['dine_in', 'takeaway', 'delivery', 'table']] = None
     customer_name: Optional[str] = Field(default=None, max_length=100)
     customer_phone: Optional[str] = Field(default=None, max_length=30)
     delivery_address: Optional[str] = Field(default=None, max_length=500)
@@ -64,25 +69,46 @@ class WaiterOrderCreate(BaseModel):
     """Ofitsiant yoki kassir yangi zakaz yaratishi (dine_in, takeaway, delivery)"""
     restaurant_id: int
     table_id: Optional[int] = None
-    order_type: str = "dine_in"             # "dine_in", "takeaway", "delivery", "table"
+    order_type: Literal['dine_in', 'takeaway', 'delivery', 'table'] = "dine_in"
     hall_name: Optional[str] = Field(default=None, max_length=100)         # "Балкон", "Хона", "Тераса"
     customer_name: Optional[str] = Field(default=None, max_length=100)
     customer_phone: Optional[str] = Field(default=None, max_length=30)      # Delivery / Takeaway uchun
     delivery_address: Optional[str] = Field(default=None, max_length=500)   # Delivery manzili
     kitchen_note: Optional[str] = Field(default=None, max_length=500)      # Комент. к кухне
     receipt_note: Optional[str] = Field(default=None, max_length=500)      # Комент. к чеку
-    items: List[OrderItemCreate] = []
+    items: List[OrderItemCreate] = Field(default_factory=list, max_length=100)
+    draft: bool = False
+    send_to_kitchen_immediately: bool = False
 
 
 class WaiterAddItemsRequest(BaseModel):
     """Ochiq stolga qo'shimcha taomlar qo'shish (Dozakaz)"""
-    items: List[OrderItemCreate] = Field(..., min_length=1)
+    items: List[OrderItemCreate] = Field(..., min_length=1, max_length=100)
     send_to_kitchen_immediately: bool = False
 
 
+class PrepareItemRequest(BaseModel):
+    expected_sent_quantity: Optional[int] = Field(default=None, ge=0)
+
+
 class UpdateItemQtyRequest(BaseModel):
-    """Taom sonini o'zgartirish [- 1 +]"""
-    quantity: int = Field(..., gt=0)
+    """Absolute replacement must name the snapshot it replaces; +/- uses delta."""
+    model_config = {'extra': 'forbid'}
+    quantity: int = Field(..., gt=0, le=500)
+    expected_version: int = Field(..., ge=1)
+
+
+class UpdateItemDeltaRequest(BaseModel):
+    """Taom miqdorini nisbiy o'zgartirish (delta)"""
+    delta: int = Field(..., ge=-50, le=50)
+    unsent_only: bool = False
+
+    @field_validator("delta")
+    @classmethod
+    def delta_must_not_be_zero(cls, v: int) -> int:
+        if v == 0:
+            raise ValueError("delta 0 bo'lishi mumkin emas")
+        return v
 
 
 class UpdateItemWeightRequest(BaseModel):
@@ -112,13 +138,14 @@ class OrderNoteUpdate(BaseModel):
 
 class OrderCheckoutRequest(BaseModel):
     """Kassada to'lovni qabul qilish va hisobni yopish"""
-    payment_method: str = "cash"            # cash, card, click, debt, mixed
-    cash_amount: float = 0.0
-    card_amount: float = 0.0
-    click_amount: float = 0.0
-    debt_amount: float = 0.0
-    discount: float = 0.0
-    service_fee_percent: Optional[float] = None
+    payment_method: Literal["cash", "card", "click", "debt", "mixed"] = "cash"
+    expected_version: Optional[int] = Field(None, ge=1)
+    cash_amount: float = Field(default=0.0, ge=0, le=10_000_000_000)
+    card_amount: float = Field(default=0.0, ge=0, le=10_000_000_000)
+    click_amount: float = Field(default=0.0, ge=0, le=10_000_000_000)
+    debt_amount: float = Field(default=0.0, ge=0, le=10_000_000_000)
+    discount: float = Field(default=0.0, ge=0, le=10_000_000_000, allow_inf_nan=False)
+    service_fee_percent: Optional[float] = Field(default=None, ge=0, le=100)
     # Qarz (Nasiya) uchun ma'lumotlar
     debt_customer_name: Optional[str] = Field(default=None, max_length=100)
     debt_customer_phone: Optional[str] = Field(default=None, max_length=30)
@@ -129,6 +156,7 @@ class OrderCheckoutRequest(BaseModel):
 
 class CallWaiterRequest(BaseModel):
     table_id: int = Field(..., gt=0)
+    qr_token: Optional[str] = Field(default=None, max_length=100)
     note: Optional[str] = Field(default=None, max_length=255)
 
 
@@ -143,7 +171,10 @@ class OrderDeliverRequest(BaseModel):
 
 
 class OrderResponse(BaseModel):
+    merged_into_order_id: Optional[int] = None
+    integrity_warning: Optional[str] = None
     id: int
+    version: int = 1
     order_number: str
     restaurant_id: int
     table_id: Optional[int] = None
@@ -162,6 +193,7 @@ class OrderResponse(BaseModel):
     status: OrderStatus
     subtotal: float
     service_fee_percent: float = 12.0
+    service_fee_fixed: float = 0.0
     service_fee_amount: float = 0.0
     discount: float = 0.0
     total: float
@@ -171,6 +203,8 @@ class OrderResponse(BaseModel):
     card_amount: float = 0.0
     click_amount: float = 0.0
     debt_amount: float = 0.0
+    advance_amount: float = 0.0
+    amount_due: float = 0.0
     waiter_share_amount: float = 0.0
     call_waiter: bool = False
     call_status: Optional[CallStatus] = None
@@ -186,9 +220,32 @@ class OrderResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OrderCheckoutResponse(BaseModel):
+    """The existing checkout/replay payload, serialized by Pydantic directly."""
+    success: bool
+    payment_status: str
+    print_status: str
+    print_job_id: Optional[int]
+    print_error: Optional[str]
+    order_id: int
+    order_number: str
+    total: float
+    payment_method: str
+    cash_received: float
+    change_amount: float
+    advance_amount: float
+    amount_due: float
+    raw_text: str
+    print_document: Optional[dict[str, Any]]
+    debt_created: bool
+    kitchen: Optional[dict[str, Any]]
+    order: OrderResponse
+
+
 class OrderSummary(BaseModel):
     """Ro'yxat uchun qisqartirilgan buyurtma (Zal, Olib ketish va Dostavka moslashgan)"""
     id: int
+    version: int = 1
     order_number: str
     order_type: str = "dine_in"
     customer_name: Optional[str] = None
@@ -201,6 +258,12 @@ class OrderSummary(BaseModel):
     waiter_name: Optional[str] = None
     status: OrderStatus
     total: float
+    subtotal: float = 0
+    service_fee_percent: float = 0
+    service_fee_amount: float = 0
+    service_fee_fixed: float = 0
+    discount: float = 0
+    advance_amount: float = 0
     items_count: int
     items: Optional[List[OrderItemResponse]] = None
     is_paid: Optional[bool] = False
@@ -252,15 +315,18 @@ class TableBillResponse(BaseModel):
     subtotal: float
     service_fee_percent: float = 10.0
     service_fee_amount: float
+    mixed_service_fees: bool = False
     discount: float = 0.0
     grand_total: float
+    advance_amount: float = 0
+    amount_due: float = 0
     has_active_orders: bool
     is_paid: bool
     created_at: Optional[datetime] = None
 
 
 class WaiterCallResponse(BaseModel):
-    id: int  # Notification ID or synthetic ID
+    id: int  # Positive: Notification.id; negative: legacy Order.id.
     type: str = "call_waiter"
     table_id: int
     table_number: int
@@ -269,5 +335,15 @@ class WaiterCallResponse(BaseModel):
     order_id: Optional[int] = None
     created_at: datetime
     is_resolved: bool = False
+
+
+class StaleOrderResponse(BaseModel):
+    id: int
+    order_number: str
+    stol: Optional[str] = None
+    ofitsiant: Optional[str] = None
+    summa: float
+    yoshi: str
+
 
 

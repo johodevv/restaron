@@ -1,10 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import { createRefreshScheduler } from '../../utils/refreshScheduler';
+import { createPortal } from 'react-dom';
+import { useLanguage } from '../../context/LanguageContext';
+import { previewOrderTotals } from '../../utils/posTotals';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { usePanelHistory } from '../../hooks/usePanelHistory';
+import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
+import { posLabel } from '../../utils/posLabels';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
-import { preloadImages, collectImageUrls } from '../../utils/preloadImages';
+import { latestOrder } from '../../utils/orderSync';
+import { menuQuantity, unsentQuantity } from '../../utils/menuQuantities';
+import { createPosMutationQueue } from '../../utils/posMutationQueue';
+import { canDeleteOrderItem, canDecreaseOrderItem, kitchenSentQuantity } from '../../utils/kitchenPermissions';
+import { convertWeightedInput, weightedUpdatePayload } from '../../utils/weightedItem';
 import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { ThermalReceiptModal } from '../../components/ThermalReceiptModal';
 import CheckoutModal from '../../components/CheckoutModal';
+import PrinterStatusBanner from '../../components/PrinterStatusBanner';
+import WaiterTablePicker from '../../components/WaiterTablePicker';
+import MenuCategories from '../../components/MenuCategories';
+import CounterOrderPicker from '../../components/CounterOrderPicker';
+import { openCounterOrders } from '../../utils/counterOrders';
+import { tableAccessWarning, assignmentDisplacesWaiter } from '../../utils/tableDirectory';
 import confetti from 'canvas-confetti';
 import {
   UtensilsCrossed,
@@ -17,6 +35,7 @@ import {
   BellRing,
   Clock,
   CheckCircle2,
+  AlertCircle,
   Printer,
   Receipt,
   Search,
@@ -31,19 +50,46 @@ import {
   Flame,
   Check,
   ShoppingBag,
-  Bike
+  Bike,
+  ArrowRightLeft,
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  ShoppingCart
 } from 'lucide-react';
 
-export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout } = {}) => {
+export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false, returnToTablesToken = 0 } = {}) => {
+  const { lang, getLocalizedName } = useLanguage();
+  const label = text => posLabel(text, lang);
   const { user, isAdmin, isCashier, canCheckout: authCanCheckout } = useAuth();
-  const { addEventListener, playChime, connected } = useWebSocket();
-  const restaurantId = user?.restaurant_id || 1;
+  const { addEventListener, playChime, connected, connectionError, connectionPhase, reconnect, addNotification } = useWebSocket() || {};
+  const [showConnectionNotice, setShowConnectionNotice] = useState(false);
+  useEffect(() => {
+    setShowConnectionNotice(false);
+    if (connected !== false) return;
+    const timer = setTimeout(() => setShowConnectionNotice(true), 2000);
+    return () => clearTimeout(timer);
+  }, [connected]);
+  const restaurantId = propRestaurantId || user?.restaurant_id || 1;
+
+  // 7. Toast xabarlari (alert o'rniga)
+  const showToast = useCallback((message, type = 'info', title = null) => {
+    if (typeof addNotification === 'function') {
+      addNotification({
+        type,
+        title: title || (type === 'urgent' ? 'Xatolik' : type === 'warning' ? 'Ogohlantirish' : type === 'success' ? 'Muvaffaqiyatli' : 'Xabar'),
+        message: String(message || ''),
+      });
+    }
+  }, [addNotification]);
+  const waiterMenuTools = user?.role === 'waiter';
 
   // Vakolatlarni qat'iy ajratish:
   // Ofitsiant (waiter) roli hech qachon rejim almashtira olmaydi va to'lov (checkout) qila olmaydi!
   const isPrivileged = user?.role === 'admin' || user?.role === 'cashier' || user?.role === 'developer';
   const canCheckout = propCanCheckout !== undefined ? propCanCheckout : isPrivileged;
   const showModeSwitch = propShowModeSwitch !== undefined ? propShowModeSwitch : isPrivileged;
+  const useAdminOrderModes = adminOrderNavigation && isPrivileged && showModeSwitch && canCheckout;
 
   // Ekran: 'pos' (stollar zakazi) | 'calls' (Chaqiruvlar) | 'ready' (Oshxonadan tayyor)
   const [activeTab, setActiveTab] = useState('pos');
@@ -53,30 +99,68 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+  // Mobil ekranda Savat va Menyu orasida qulay o'tish holati ('menu' | 'cart')
+  const [mobileTab, setMobileTab] = useState('menu');
 
   // Data states
   const [tables, setTables] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
+  const [menuCategoriesOpen, setMenuCategoriesOpen] = useState(false);
+  useNavigationOverlay('pos-menu-categories', isPrivileged && menuCategoriesOpen, setMenuCategoriesOpen);
   const [searchItemQuery, setSearchItemQuery] = useState('');
   const [calls, setCalls] = useState([]);
   const [readyOrders, setReadyOrders] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [, setTick] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
 
   // Active Table & Active Order (Left POS Panel)
   const [selectedTable, setSelectedTable] = useState(null);
   // Stol zonasi (Zal / Terrassa / Ko'cha / VIP). '' — hammasi.
   const [selectedZone, setSelectedZone] = useState('');
+  const [tableScope, setTableScope] = useState('zone');
+  const [openingTableId, setOpeningTableId] = useState(null);
+  const openingTableLock = useRef(false);
+  const [showOccupiedTables, setShowOccupiedTables] = useState(adminOrderNavigation);
+  const [transferZone, setTransferZone] = useState('');
+  const [showTableBrowser, setShowTableBrowser] = useState(false);
+  const [browsingTables, setBrowsingTables] = useState(true);
+  const browsingTablesRef = useRef(browsingTables);
+  browsingTablesRef.current = browsingTables;
+  const openedTableSnapshotRef = useRef(null);
+  const assignmentNoticeRef = useRef(null);
+  const [browsingCounterOrders, setBrowsingCounterOrders] = useState(false);
+  const [openingCounterOrderId, setOpeningCounterOrderId] = useState(null);
+  const [customerDetailsOpen, setCustomerDetailsOpen] = useState(false);
+  const [showOrderPicker, setShowOrderPicker] = useState(false);
+  const [orderSearch, setOrderSearch] = useState('');
+  const customerDialogRef = useDialogFocus(customerDetailsOpen, () => setCustomerDetailsOpen(false));
+  const orderPickerRef = useDialogFocus(showOrderPicker, () => setShowOrderPicker(false));
+  const tablePickerRef = useDialogFocus(showTableBrowser, () => setShowTableBrowser(false));
   const [activeOrder, setActiveOrder] = useState(null);
   const [orderLoading, setOrderLoading] = useState(false);
+  const [orderReadError, setOrderReadError] = useState(null);
+  const [feeEditor, setFeeEditor] = useState(null);
+  const [feeValue, setFeeValue] = useState('');
+  const [feeError, setFeeError] = useState('');
+  const [savingFee, setSavingFee] = useState(false);
+  const feeSaveLock = useRef(false);
+  useEffect(() => { setFeeEditor(null); setFeeError(''); }, [activeOrder?.id]);
+  const initialLoadRef = useRef({ menu: true, visible: true });
+  const initialRefreshRef = useRef(null);
 
   // Tortiladigan taom (baliq, go'sht) og'irligini kiritish oynasi
   const [weightModalItem, setWeightModalItem] = useState(null);
   const [weightValue, setWeightValue] = useState('');
   // Tortiladigan taomning SUMMASI — ofitsiant kg emas, pulini yozadi
   const [priceValue, setPriceValue] = useState('');
+  const [weightEditedField, setWeightEditedField] = useState('price');
+  const weightSaveLock = useRef(false);
   const [printingBill, setPrintingBill] = useState(false);
   const [savingWeight, setSavingWeight] = useState(false);
+  const weightDialogRef = useDialogFocus(!!weightModalItem, () => { if (!weightSaveLock.current) setWeightModalItem(null); });
 
   // O'lchanadigan taom hajmi (1.5 L kola, 1.4 kg baliq) uchun oyna
   const [sizeModalItem, setSizeModalItem] = useState(null);
@@ -89,6 +173,174 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [kitchenSendSuccess, setKitchenSendSuccess] = useState(false);
   const [sendingToKitchen, setSendingToKitchen] = useState(false);
 
+  // Table transfer modal (Stolni ko'chirish — Aliposter 1.0.0.0 andozasi)
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferLoading, setTransferLoading] = useState(false);
+  const [mergePreview, setMergePreview] = useState(null);
+  const transferDialogRef = useDialogFocus(transferModalOpen, () => { if (!transferLoading) setTransferModalOpen(false); });
+
+  // Bitta buyurtma uchun ketma-ket so'rovlar navbati va oxirgi so'rov id si
+  const orderQueueRef = useRef(Promise.resolve());
+  const latestRequestIdRef = useRef(0);
+  // activeOrder yo'q holatida yangi buyurtma yaratilayotganda qulf (promise)
+  const [mutationStatus, setMutationStatus] = useState({ pending: 0, error: null });
+  const mutationQueueRef = useRef(null);
+  const mountedRef = useRef(true);
+  const selectionKey = orderType === 'table' ? `table:${selectedTable?.id || ''}` : orderType;
+  const printPollTimers = useRef(new Set());
+  useEffect(() => () => {
+    for (const timer of printPollTimers.current) clearInterval(timer);
+    printPollTimers.current.clear();
+  }, []);
+  const selectionKeyRef = useRef(selectionKey);
+  selectionKeyRef.current = selectionKey;
+  const orderTypeRef = useRef(orderType);
+  orderTypeRef.current = orderType;
+  const activeOrderRef = useRef(activeOrder);
+  activeOrderRef.current = activeOrder;
+  const fetchVersionRef = useRef(0);
+  if (!mutationQueueRef.current) mutationQueueRef.current = createPosMutationQueue({
+    execute: async (intent, base, key) => {
+      if (intent.barrier) await intent.barrier.catch(() => {});
+      if (!mountedRef.current) throw new Error('Panel yopilgan. Hisobni qayta ochib tekshiring.');
+      const options = { idempotent: true, headers: { 'Idempotency-Key': key } };
+      if (intent.kind === 'add') {
+        if (!base || base.status === 'cancelled' || base.is_paid) {
+          return api.post('/orders/waiter-create', {
+            ...intent.context, items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity }],
+          }, options);
+        }
+        return api.post(`/orders/${base.id}/add-items`, {
+          items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity }], send_to_kitchen_immediately: false,
+        }, options);
+      }
+      const item = base?.items?.find(line => line.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && line.menu_item_id === intent.menuId && !line.is_weighted));
+      if (!item) throw new Error('Taom o‘zgargan. Bajarilmagan amallarni bekor qilib, hisobni yangilang.');
+      return api.patch(`/orders/${base.id}/items/${item.id}/delta`, { delta: intent.delta, unsent_only: !!intent.unsentOnly }, options);
+    },
+    onChange: (scope, order, pending, error) => {
+      if (!mountedRef.current) return;
+      setMutationStatus({ pending, error });
+      if (selectionKeyRef.current !== scope) return;
+      const next = order?.status === 'cancelled' ? null : order;
+      activeOrderRef.current = next;
+      setActiveOrder(next);
+    },
+    onConfirmed: (scope, order, intent) => {
+      if (!mountedRef.current) return;
+      if (order?.table_id) {
+        const busy = order.status !== 'cancelled' && !order.is_paid;
+        setTables(previous => previous.map(table => table.id === order.table_id ? { ...table, status: busy ? 'occupied' : 'available', is_occupied: busy } : table));
+      }
+      if (selectionKeyRef.current !== scope) return;
+      if (intent.kind === 'add' && intent.menu.is_weighted) openWeightModalIfNeeded(order, intent.menu.id);
+    },
+  });
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  useEffect(() => { onOrderViewChange?.(activeTab === 'pos' && !browsingTables); }, [activeTab, browsingTables, onOrderViewChange]);
+  useEffect(() => () => onOrderViewChange?.(false), [onOrderViewChange]);
+  const queueIntent = intent => {
+    const queue = mutationQueueRef.current;
+    if (queue.error) return;
+    const barrier = queue.pending ? null : orderQueueRef.current;
+    latestRequestIdRef.current += 1;
+    orderQueueRef.current = queue.enqueue(selectionKeyRef.current, activeOrderRef.current, { ...intent, barrier },
+      crypto.randomUUID?.() || `pos_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+  };
+
+  useEffect(() => {
+    latestRequestIdRef.current += 1;
+    fetchVersionRef.current += 1;
+    setOrderReadError(null);
+    setWeightModalItem(null);
+    setSizeModalItem(null);
+    setFeeEditor(null); setFeeError('');
+  }, [selectionKey]);
+
+  const saveAccountFee = async event => {
+    event.preventDefault();
+    if (!feeEditor || feeSaveLock.current || mutationQueueRef.current.pending) return;
+    const text = feeValue.trim().replace(',', '.');
+    const percent = Number(text);
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(text) || percent > 100) { setFeeError('0–100 oralig‘ida foiz kiriting.'); return; }
+    feeSaveLock.current = true; setSavingFee(true); setFeeError('');
+    const scope = selectionKeyRef.current;
+    try {
+      const fresh = await api.patch(`/orders/${feeEditor.id}/service-fee`, { percent, expected_version: feeEditor.version });
+      if (selectionKeyRef.current === scope) {
+        const next = latestOrder(activeOrderRef.current, fresh);
+        activeOrderRef.current = next; setActiveOrder(next); setFeeEditor(null);
+      }
+    } catch (error) {
+      setFeeError(error.message);
+      if (error.status === 409) {
+        try {
+          const fresh = await api.get(`/orders/${feeEditor.id}`);
+          if (selectionKeyRef.current === scope) {
+            activeOrderRef.current = fresh; setActiveOrder(fresh);
+            setFeeEditor({ id: fresh.id, version: fresh.version });
+          }
+        } catch (_) { /* Keep the error and editor visible for a deliberate retry. */ }
+      }
+    } finally { feeSaveLock.current = false; setSavingFee(false); }
+  };
+
+
+  const handleTransferTable = async (targetTableId) => {
+    if (!selectedTable || !targetTableId || mutationQueueRef.current.pending || transferLoading || feeSaveLock.current) return;
+    setTransferLoading(true);
+    try {
+      const target = tables.find(table => table.id === targetTableId);
+      // Never decide from a stale table tile: the destination may have an account.
+      const destinationOrders = await api.get(`/orders/table/${targetTableId}/active`);
+      if (destinationOrders?.length) {
+        setTables(previous => previous.map(table => table.id === targetTableId ? { ...table, status: 'occupied', is_occupied: true } : table));
+        const preview = await api.get(`/tables/${selectedTable.id}/merge-preview/${targetTableId}`);
+        setMergePreview({ ...preview, source_label: [selectedTable.room, selectedTable.name || `${label('Stol #')}${selectedTable.number}`].filter(Boolean).join(' · '), target_label: [target.room, target.name || `${label('Stol #')}${target.number}`].filter(Boolean).join(' · '), key: crypto.randomUUID?.() || `merge_${Date.now()}` });
+        return;
+      }
+      const res = await api.post(`/tables/${selectedTable.id}/transfer/${targetTableId}`);
+      showToast(res.message || "Buyurtma muvaffaqiyatli ko'chirildi! ✅", 'success');
+      setTransferModalOpen(false);
+      const dest = tables.find((t) => t.id === targetTableId);
+      latestRequestIdRef.current += 1;
+      fetchVersionRef.current += 1;
+      selectionKeyRef.current = `table:${targetTableId}`;
+      activeOrderRef.current = null;
+      setActiveOrder(null);
+      if (dest) setSelectedTable({ ...dest, status: 'occupied', is_occupied: true });
+      await fetchTableActiveOrder(targetTableId);
+      loadInitialData();
+    } catch (err) {
+      showToast(err.message || "Ko'chirishda xatolik yuz berdi", 'urgent');
+      if (err.status === 409) loadInitialData();
+    } finally {
+      setTransferLoading(false);
+    }
+  };
+
+  const handleMergeAccounts = async () => {
+    if (!mergePreview || transferLoading || mutationQueueRef.current.pending) return;
+    setTransferLoading(true);
+    try {
+      const payload = Object.fromEntries(['source_order_id', 'target_order_id', 'source_version', 'target_version'].map(key => [key, mergePreview[key]]));
+      const result = await api.post(`/tables/${mergePreview.source_table_id}/merge/${mergePreview.target_table_id}`, payload,
+        { idempotent: true, headers: { 'Idempotency-Key': mergePreview.key } });
+      const target = tables.find(table => table.id === mergePreview.target_table_id);
+      latestRequestIdRef.current += 1;
+      selectionKeyRef.current = `table:${mergePreview.target_table_id}`;
+      if (target) setSelectedTable(target);
+      activeOrderRef.current = result.order;
+      setActiveOrder(result.order);
+      setTransferModalOpen(false); setMergePreview(null);
+      showToast(label('Hisoblar birlashtirildi'), 'success');
+      loadInitialData();
+    } catch (error) {
+      showToast(error.message, 'urgent');
+      if (error.status === 409) { setMergePreview(null); loadInitialData(); }
+    } finally { setTransferLoading(false); }
+  };
+
   // Checkout modal
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
 
@@ -96,10 +348,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setCheckoutModalOpen(false);
     if (res?.raw_text) {
       setThermalReceiptText(res.raw_text);
+      setThermalPrintDocument(res.print_document || null);
       setReceiptModalTitle(`Kassa Cheki #${res?.order_id || activeOrder?.id || ''}`);
       setReceiptModalOpen(true);
     }
-    if (selectedTable) {
+    if (selectedTable && (!useAdminOrderModes || (orderType === 'table' && activeOrder?.table_id === selectedTable.id))) {
       setTables((prev) =>
         prev.map((t) =>
           t.id === selectedTable.id
@@ -112,6 +365,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       );
     }
     setActiveOrder(null);
+    if (useAdminOrderModes && orderType !== 'table') {
+      setOrders(previous => previous.filter(order => order.id !== activeOrder?.id));
+      setBrowsingCounterOrders(true);
+    }
     confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 } });
     loadInitialData();
   };
@@ -119,78 +376,231 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // Xprinter Thermal Receipt Modal
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
   const [thermalReceiptText, setThermalReceiptText] = useState('');
+  const [thermalPrintDocument, setThermalPrintDocument] = useState(null);
   const [receiptModalTitle, setReceiptModalTitle] = useState('Chek (Xprinter)');
 
   // Sound toggle
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  // Waiter KPI today
-  const [waiterKpi, setWaiterKpi] = useState({ sales: 0, orders: 0, share: 0 });
-
-  // ─── Stol zonalari (Zal / Terrassa / Ko'cha / VIP) ───────────
-  // Ilgari hamma stollar bitta ro'yxatda aralashib yotardi.
-  // Endi zonani bossangiz faqat o'sha zonaning stollari chiqadi.
-  const zoneNames = React.useMemo(() => {
-    const seen = [];
-    (tables || []).forEach((t) => {
-      const z = (t.room || '').trim();
-      if (z && !seen.includes(z)) seen.push(z);
-    });
-    return seen.sort((a, b) => a.localeCompare(b, 'uz'));
-  }, [tables]);
-
-  const zoneTables = React.useMemo(() => {
-    if (!selectedZone) return tables || [];
-    return (tables || []).filter((t) => (t.room || '').trim() === selectedZone);
-  }, [tables, selectedZone]);
-
-  const zoneCount = (z) =>
-    z ? (tables || []).filter((t) => (t.room || '').trim() === z).length : (tables || []).length;
-
-  // Load initial data
-  const loadInitialData = async () => {
-    try {
-      const [tablesData, menuData, callsData, ordersData] = await Promise.all([
-        api.get(`/tables/?restaurant_id=${restaurantId}`).catch(() => []),
-        api.get(`/menu/full/${restaurantId}`).catch(() => []),
-        api.get(`/orders/calls?restaurant_id=${restaurantId}`).catch(() => []),
-        api.get(`/orders/?restaurant_id=${restaurantId}`).catch(() => []),
-      ]);
-
-      setTables(tablesData || []);
-      setCategories(menuData || []);
-      // Menyu rasmlarini fonda oldindan yuklaymiz — ofitsiant
-      // kategoriyani almashtirganda rasm kutib turmasin.
-      preloadImages(collectImageUrls(menuData || []));
-      if (menuData && menuData.length > 0 && !selectedCatId) {
-        setSelectedCatId(menuData[0].id);
-      }
-      setCalls(callsData || []);
-
-      const ready = (ordersData || []).filter((o) => o.status === 'ready');
-      setReadyOrders(ready);
-
-      // Select first table if none selected
-      if (!selectedTable && tablesData && tablesData.length > 0) {
-        setSelectedTable(tablesData[0]);
-      }
-    } catch (err) {
-      console.error('Waiter load error:', err);
-    } finally {
-      setLoading(false);
-    }
+  const modeSwitchBusy = mutationStatus.pending > 0 || sendingToKitchen || savingWeight || savingSize || transferLoading || printingBill || savingFee;
+  const insideAdminOrder = useAdminOrderModes && activeTab === 'pos' &&
+    (orderType === 'table' ? !browsingTables : !browsingCounterOrders);
+  const orderListBackLabel = label(orderType === 'table' ? 'Stollarga qaytish' : 'Buyurtmalar ro‘yxati');
+  const selectAdminOrderMode = next => {
+    if (!useAdminOrderModes || mutationQueueRef.current.pending || modeSwitchBusy) return;
+    setActiveTab('pos');
+    setBrowsingTables(next === 'table');
+    setBrowsingCounterOrders(next !== 'table');
+    setOpeningCounterOrderId(null);
+    latestRequestIdRef.current += 1;
+    loadInitialData();
+    // Clicking the current mode must not clear its order or customer details.
+    if (next === orderType) return;
+    fetchVersionRef.current += 1;
+    selectionKeyRef.current = next === 'table' ? `table:${selectedTable?.id || ''}` : next;
+    orderTypeRef.current = next;
+    activeOrderRef.current = null;
+    setActiveOrder(null);
+    setOrderLoading(false);
+    setOrderReadError(null);
+    setCustomerName(''); setCustomerPhone(''); setDeliveryAddress('');
+    setOrderSearch(''); setKitchenNote(''); setKitchenSendSuccess(false);
+    setMobileTab('menu');
+    setShowTableBrowser(false); setShowOrderPicker(false); setCustomerDetailsOpen(false);
+    setOrderType(next);
   };
 
   useEffect(() => {
-    loadInitialData();
-  }, [restaurantId]);
+    if (returnToTablesToken > 0) selectAdminOrderMode('table');
+  }, [returnToTablesToken]);
 
-  // Load active order for selected table
-  const fetchTableActiveOrder = async (tbl) => {
-    if (!tbl) return;
-    setOrderLoading(true);
+  const createCounterOrder = () => {
+    if (!useAdminOrderModes || modeSwitchBusy || mutationQueueRef.current.pending) return;
+    latestRequestIdRef.current += 1;
+    activeOrderRef.current = null;
+    setActiveOrder(null); setOrderLoading(false); setOrderReadError(null);
+    setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setKitchenNote('');
+    setKitchenSendSuccess(false); setMobileTab('menu');
+    setBrowsingCounterOrders(false); setCustomerDetailsOpen(true);
+  };
+
+  const openCounterOrder = async order => {
+    if (!useAdminOrderModes || modeSwitchBusy || mutationQueueRef.current.pending) return;
+    const scope = selectionKeyRef.current;
+    const request = ++latestRequestIdRef.current;
+    setOpeningCounterOrderId(order.id);
     try {
-      const activeOrders = await api.get(`/orders/table/${tbl.id}/active`).catch(() => []);
+      const fresh = await api.get(`/orders/${order.id}`);
+      if (request !== latestRequestIdRef.current || selectionKeyRef.current !== scope) return;
+      if (!openCounterOrders([fresh], orderType).length) {
+        showToast(label('Hisob allaqachon yopilgan. Ro‘yxat yangilandi.'), 'warning');
+        loadInitialData(); return;
+      }
+      activeOrderRef.current = fresh;
+      setActiveOrder(fresh); setOrderLoading(false); setOrderReadError(null);
+      setCustomerName(fresh.customer_name || ''); setCustomerPhone(fresh.customer_phone || '');
+      setDeliveryAddress(fresh.delivery_address || ''); setKitchenNote(fresh.kitchen_note || '');
+      setKitchenSendSuccess(false); setMobileTab('menu'); setBrowsingCounterOrders(false);
+    } catch (error) {
+      if (request === latestRequestIdRef.current) showToast(error.message, 'urgent');
+    } finally {
+      if (request === latestRequestIdRef.current) setOpeningCounterOrderId(null);
+    }
+  };
+
+  // Back/Forward navigates the panel; it must never send, delete or pay for an order.
+  const navigationDialog = menuCategoriesOpen ? 'menu-categories' : receiptModalOpen ? 'receipt' : checkoutModalOpen ? 'checkout'
+    : weightModalItem ? 'weight' : sizeModalItem ? 'size' : transferModalOpen ? 'transfer'
+    : kitchenNoteModalOpen ? 'note' : showTableBrowser ? 'tables'
+    : showOrderPicker ? 'orders' : customerDetailsOpen ? 'customer' : null;
+  usePanelHistory(!isPrivileged, {
+    tab: activeTab, browsing: browsingTables,
+    mobile: browsingTables ? 'menu' : mobileTab,
+    table: browsingTables ? null : selectedTable?.id || null,
+    dialog: navigationDialog,
+    item: navigationDialog === 'weight' ? weightModalItem?.id : navigationDialog === 'size' ? sizeModalItem?.id : null,
+  }, state => {
+    if (state.table && selectedTable?.id !== state.table) {
+      const table = tables.find(table => table.id === state.table);
+      if (!table) { setBrowsingTables(true); return; }
+      setSelectedTable(table);
+    }
+    setActiveTab(state.tab);
+    setBrowsingTables(state.browsing);
+    setMobileTab(state.mobile);
+    setReceiptModalOpen(state.dialog === 'receipt');
+    setCheckoutModalOpen(state.dialog === 'checkout');
+    setTransferModalOpen(state.dialog === 'transfer');
+    setKitchenNoteModalOpen(state.dialog === 'note');
+    setShowTableBrowser(state.dialog === 'tables');
+    setShowOrderPicker(state.dialog === 'orders');
+    setCustomerDetailsOpen(state.dialog === 'customer');
+    setMenuCategoriesOpen(state.dialog === 'menu-categories');
+    setWeightModalItem(state.dialog === 'weight' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
+    setSizeModalItem(state.dialog === 'size' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
+  }, () => !weightSaveLock.current && !savingSize && !transferLoading && !sendingToKitchen && !mutationQueueRef.current.pending);
+
+  // Waiter KPI today
+  const [waiterKpi, setWaiterKpi] = useState({ sales: 0, orders: 0, share: 0 });
+
+  // Har 30 soniyada stol bandlik vaqtini qayta hisoblash (jonli daqiqa oshishi)
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // 2. Stol qancha vaqtdan beri bandligi (masalan 45 daq) va
+  // oshxonaga yuborilmagan taomlar soni (sent_quantity < quantity yig'indisi)
+  const getTableOccupiedInfo = useCallback(
+    (tbl) => {
+      if (!tbl) return { isOccupied: false, durationStr: null, unsentCount: 0 };
+      const isBusy = tbl.status === 'occupied' || tbl.is_occupied;
+      if (!isBusy) return { isOccupied: false, durationStr: null, unsentCount: 0 };
+
+      let ord = null;
+      if (selectedTable?.id === tbl.id && activeOrder) {
+        ord = activeOrder;
+      } else {
+        ord = (orders || []).find(
+          (o) =>
+            (o.table_id === tbl.id || o.table?.id === tbl.id) &&
+            !o.is_paid &&
+            o.status !== 'cancelled' &&
+            o.status !== 'completed'
+        );
+      }
+
+      let durationStr = null;
+      let unsentCount = 0;
+
+      if (ord) {
+        if (ord.created_at) {
+          const start = new Date(ord.created_at).getTime();
+          const diffMins = Math.max(0, Math.floor((Date.now() - start) / 60000));
+          if (diffMins < 60) {
+            durationStr = `${diffMins} daq`;
+          } else {
+            const hrs = Math.floor(diffMins / 60);
+            const mins = diffMins % 60;
+            durationStr = `${hrs}s ${mins}daq`;
+          }
+        }
+
+        const items = ord.items || [];
+        unsentCount = items.reduce((sum, it) => {
+          const qty = Number(it.quantity) || 0;
+          const sent = Number(it.sent_quantity) || 0;
+          return sum + Math.max(0, qty - sent);
+        }, 0);
+      }
+
+      return { isOccupied: true, durationStr, unsentCount, order: ord };
+    },
+    [selectedTable, activeOrder, orders]
+  );
+
+  // Coalesce startup, resume, explicit reloads and polling into one in-flight read.
+  const loadInitialData = ({ includeMenu = true, showLoading = true } = {}) => {
+    if (includeMenu) initialLoadRef.current.menu = true;
+    if (showLoading) initialLoadRef.current.visible = true;
+    initialRefreshRef.current?.schedule();
+  };
+
+  useEffect(() => {
+    initialLoadRef.current = { menu: true, visible: true };
+    const refresh = createRefreshScheduler(async () => {
+      const pending = initialLoadRef.current;
+      initialLoadRef.current = { menu: false, visible: false };
+      if (pending.visible) { setLoading(true); setLoadError(null); }
+      try {
+        const [snapshot, menuData] = await Promise.all([
+          api.get(`/pos/state?restaurant_id=${restaurantId}`),
+          pending.menu ? api.get(`/menu/full/${restaurantId}`) : Promise.resolve(null),
+        ]);
+        if (refresh.disposed) return;
+        setTables(snapshot.tables || []);
+        setOrders(snapshot.orders || []);
+        setReadyOrders(snapshot.ready_orders || []);
+        setCalls(snapshot.calls || []);
+        if (menuData !== null) {
+          setCategories(menuData || []);
+          if (menuData?.length) setSelectedCatId(previous => previous || menuData[0].id);
+        }
+        setLoadError(null);
+      } catch (error) {
+        if (!refresh.disposed && pending.visible) setLoadError(error?.message || "Ma'lumot yuklanmadi");
+      } finally {
+        if (!refresh.disposed && pending.visible) setLoading(false);
+      }
+    }, { delay: 100 });
+    initialRefreshRef.current = refresh;
+    refresh.schedule();
+    return () => {
+      refresh.dispose();
+      if (initialRefreshRef.current === refresh) initialRefreshRef.current = null;
+    };
+  }, [restaurantId, user?.role]);
+
+  // Load active order for selected table (accepts table object or table id)
+  const fetchTableActiveOrder = async (tblOrId) => {
+    if (user?.role === 'waiter' && browsingTablesRef.current) return;
+    const tableIdToFetch = typeof tblOrId === 'object' ? tblOrId?.id : tblOrId;
+    if (!tableIdToFetch) return;
+    if (selectionKeyRef.current !== `table:${tableIdToFetch}`) return;
+    if (mutationQueueRef.current?.has(`table:${tableIdToFetch}`)) return;
+    const version = ++fetchVersionRef.current;
+    const mutationVersion = latestRequestIdRef.current;
+    const hasCachedOrder = activeOrderRef.current?.table_id === tableIdToFetch;
+    if (!hasCachedOrder) setOrderLoading(true);
+    try {
+      const activeOrders = await api.get(`/orders/table/${tableIdToFetch}/active`);
+      if (mutationQueueRef.current?.has(`table:${tableIdToFetch}`) || version !== fetchVersionRef.current || mutationVersion !== latestRequestIdRef.current || selectionKeyRef.current !== `table:${tableIdToFetch}`) return;
+      if (activeOrders?.length > 1) {
+        setActiveOrder(null);
+        setOrderReadError("Stolda bir nechta eski hisob bor. Kassir tekshirishi kerak");
+        return;
+      }
+      setOrderReadError(null);
       if (activeOrders && activeOrders.length > 0) {
         const ord = activeOrders[0];
         setActiveOrder(ord);
@@ -201,17 +611,70 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       }
     } catch (err) {
       console.error('Fetch table order error:', err);
-      setActiveOrder(null);
+      if (version === fetchVersionRef.current && selectionKeyRef.current === `table:${tableIdToFetch}`) setOrderReadError(err.message);
     } finally {
-      setOrderLoading(false);
+      if (version === fetchVersionRef.current) setOrderLoading(false);
     }
   };
 
   useEffect(() => {
-    if (selectedTable) {
+    if (selectedTable && orderType === 'table') {
+      if (openedTableSnapshotRef.current === selectedTable.id) {
+        openedTableSnapshotRef.current = null;
+        return;
+      }
+      if (activeOrderRef.current?.table_id !== selectedTable.id) setActiveOrder(null);
       fetchTableActiveOrder(selectedTable);
     }
-  }, [selectedTable?.id]);
+  }, [selectedTable?.id, orderType]);
+
+  const selectedTableRef = useRef(selectedTable);
+  useEffect(() => {
+    selectedTableRef.current = browsingTables ? null : selectedTable;
+  }, [selectedTable, browsingTables]);
+
+  // 4. Qayta yuklash: 'restaron:ws-open', 'visibilitychange' (ko'rinadigan) va 'online' hodisalarida
+  // Zaxira sifatida sahifa ko'rinib turganda har 30 soniyada tables ro'yxatini yangilash
+  useEffect(() => {
+    const handleReload = () => {
+      loadInitialData();
+      if (selectedTableRef.current) {
+        fetchTableActiveOrder(selectedTableRef.current);
+      }
+    };
+
+    const handleWsOpen = () => {
+      handleReload();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleReload();
+      }
+    };
+
+    const handleOnline = () => {
+      handleReload();
+    };
+
+    window.addEventListener('restaron:ws-open', handleWsOpen);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+
+    const pollInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadInitialData({ includeMenu: false, showLoading: false });
+        if (selectedTableRef.current) fetchTableActiveOrder(selectedTableRef.current);
+      }
+    }, 30000);
+
+    return () => {
+      window.removeEventListener('restaron:ws-open', handleWsOpen);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
+      clearInterval(pollInterval);
+    };
+  }, [restaurantId]);
 
   // Stollar ro'yxati yangilanganda tanlangan stolning holatini ham
   // yangilab turamiz (boshqa qurilmada stol yopilgan bo'lishi mumkin).
@@ -223,28 +686,157 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     }
   }, [tables]);
 
-  // WebSocket real-time updates
   useEffect(() => {
+    if (user?.role !== 'waiter' || browsingTables || orderType !== 'table' || !selectedTable?.id) return;
+    const tableId = selectedTable.id;
+    const renew = () => {
+      if (document.visibilityState !== 'visible' || activeOrderRef.current?.id) return;
+      api.post(`/tables/${tableId}/claim`, {}).catch(error => {
+        if (error.status === 409 && !mutationQueueRef.current.pending) {
+          setBrowsingTables(true); showToast(error.message, 'warning'); loadInitialData();
+        }
+      });
+    };
+    const timer = setInterval(renew, 45000);
+    return () => {
+      clearInterval(timer);
+      // The server retains ownership if a queued order was committed meanwhile.
+      api.post(`/tables/${tableId}/release-claim`, {}).then(fresh => {
+        setTables(previous => previous.map(table => table.id === tableId ? {...table,...fresh} : table));
+      }).catch(() => {});
+    };
+  }, [selectedTable?.id, browsingTables, orderType, user?.id]);
+
+  // WebSocket real-time updates (Granular & Zero-overhead, avoids full-page network refetches)
+  useEffect(() => {
+    if (!addEventListener) return;
     const unsub = addEventListener('*', (event) => {
-      if (event.type === 'call_waiter') {
+      const eventTableId = event.table_id ?? event.order?.table_id;
+      if (['order_updated', 'new_order', 'order_paid', 'order_cancelled', 'table_status_updated'].includes(event.type)
+          && mutationQueueRef.current?.has(selectionKeyRef.current)
+          && (eventTableId === selectedTable?.id || event.order?.id === activeOrderRef.current?.id)) return;
+      if (event.type === 'table_assignment_changed') {
+        if (eventTableId === selectedTable?.id && (event.assigned_waiter_id == null || event.assigned_waiter_id === user?.id)) assignmentNoticeRef.current = null;
+        setTables(previous => previous.map(table => table.id === eventTableId ? {
+          ...table, assigned_waiter_id: event.assigned_waiter_id,
+          assigned_waiter_name: event.assigned_waiter_name, assignment_expires_at: event.assignment_expires_at ?? null,
+        } : table));
+        if (user?.role === 'waiter' && assignmentDisplacesWaiter(event, user.id, selectedTable?.id, browsingTablesRef.current)) {
+          const message = tableAccessWarning(event, user.id);
+          setOrderReadError(message);
+          if (!mutationQueueRef.current.pending) { browsingTablesRef.current = true; setBrowsingTables(true); }
+          const noticeKey = `${eventTableId}:${event.assigned_waiter_id}`;
+          if (assignmentNoticeRef.current !== noticeKey) { assignmentNoticeRef.current = noticeKey; showToast(message, 'warning'); }
+        }
+      } else if (event.type === 'call_waiter') {
+        if (user?.role === 'cashier') return;
         if (soundEnabled && playChime) playChime('urgent');
-        loadInitialData();
+        api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
+      } else if (event.type === 'call_completed') {
+        if (user?.role === 'cashier') return;
+        api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
       } else if (event.type === 'order_ready') {
         if (soundEnabled && playChime) playChime('success');
-        loadInitialData();
-      } else if (
-        event.type === 'order_updated' ||
-        event.type === 'order_paid' ||
-        event.type === 'table_status_updated'
-      ) {
-        loadInitialData();
-        if (selectedTable && event.table_id === selectedTable.id) {
-          fetchTableActiveOrder(selectedTable);
+        api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`)
+          .then((data) => setReadyOrders(data || []))
+          .catch(() => {});
+      } else if (event.type === 'order_delivered') {
+        setReadyOrders((prev) => prev.filter((o) => o.id !== event.order_id));
+      } else if (event.type === 'table_status_updated') {
+        const nextStatus = event.new_status || event.status;
+        setTables((prev) =>
+          prev.map((t) =>
+            t.id === eventTableId
+              ? {
+                  ...t,
+                  status: nextStatus || t.status,
+                  is_occupied: event.is_occupied !== undefined ? event.is_occupied : (nextStatus === 'occupied'),
+                }
+              : t
+          )
+        );
+        if (orderType === 'table' && selectedTable && eventTableId === selectedTable.id) {
+          setSelectedTable((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: nextStatus || prev.status,
+                  is_occupied: event.is_occupied !== undefined ? event.is_occupied : (nextStatus === 'occupied'),
+                }
+              : null
+          );
+          if (nextStatus === 'available') {
+            setActiveOrder(null);
+          }
+        }
+      } else if (event.type === 'order_paid' || event.type === 'order_cancelled') {
+        // 2. Stol faqat order_paid, order_cancelled yoki table_status_updated (status=available) kelganda bo'shasin
+        const closedId = event.order_id ?? event.order?.id;
+        setOrders((prev) => prev.filter((o) => o.id !== closedId));
+        if (orderType === 'table' && selectedTable && eventTableId === selectedTable.id) {
+          fetchTableActiveOrder(eventTableId);
+        } else if (activeOrderRef.current?.id === closedId) {
+          setActiveOrder(null);
+        }
+      } else if (event.type === 'order_updated' || event.type === 'new_order') {
+        // 2. 'bekor qilingan' deb faqat event.order?.status === 'cancelled' bo'lganda hisobla
+        const isCancelled = event.order?.status === 'cancelled';
+        if (event.order) {
+          setOrders((prev) => {
+            if (isCancelled || event.order.is_paid) return prev.filter((o) => o.id !== event.order.id);
+            const existing = prev.find((o) => o.id === event.order.id);
+            const updated = latestOrder(existing, event.order);
+            return existing ? prev.map((o) => o.id === updated.id ? updated : o) : [...prev, updated];
+          });
+        }
+        if (eventTableId) {
+          setTables((prev) =>
+            prev.map((t) => {
+              if (t.id !== eventTableId) return t;
+              return {
+                ...t,
+                status: isCancelled ? 'available' : 'occupied',
+                is_occupied: !isCancelled,
+              };
+            })
+          );
+        }
+        if (orderType === 'table' && selectedTable && eventTableId === selectedTable.id) {
+          if (event.order) {
+            if (isCancelled) {
+              setActiveOrder(null);
+            } else {
+              if (activeOrderRef.current && activeOrderRef.current.id !== event.order.id) {
+                fetchTableActiveOrder(eventTableId);
+              } else {
+                setActiveOrder((prev) => latestOrder(prev, event.order));
+              }
+            }
+          } else {
+            // event.order yo'q bo'lsa stolni BO'SH qilma: band qoldir va tanlangan stol uchun fetchTableActiveOrder(eventTableId) bilan yangila
+            fetchTableActiveOrder(eventTableId);
+          }
+        } else if (event.order && activeOrderRef.current?.id === event.order.id) {
+          setActiveOrder((prev) => isCancelled ? null : latestOrder(prev, event.order));
+        }
+      } else if (event.type === 'stop_list_updated') {
+        // 5. stop_list_updated hodisasini tingla va menyudagi taom mavjudligini yangila (CustomerMenu.jsx shaklida)
+        if (event.item_id) {
+          setCategories((prevCats) =>
+            prevCats.map((cat) => ({
+              ...cat,
+              items: (cat.items || []).map((item) =>
+                item.id === event.item_id
+                  ? { ...item, is_stop_list: event.is_stop_list, is_available: event.is_available }
+                  : item
+              ),
+            }))
+          );
         }
       }
     });
     return () => unsub();
-  }, [addEventListener, selectedTable, soundEnabled, playChime]);
+  }, [addEventListener, selectedTable, orderType, soundEnabled, playChime, restaurantId]);
 
   // Tortiladigan taom qo'shilsa — og'irlik oynasini darhol ochamiz.
   // Ofitsiant baliqni tarozida tortib, aniq og'irligini kiritadi.
@@ -260,6 +852,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       .pop();
     if (line) {
       setWeightModalItem(line);
+      setWeightEditedField('price');
       setWeightValue('');
       setPriceValue('');
     }
@@ -270,133 +863,119 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const isPriced = (it) =>
     (it.manual_price !== null && it.manual_price !== undefined) || it.weight > 0;
 
-  // Add Item to Table (Click on food card)
-  const handleAddItem = async (menuItem) => {
+  // One recoverable queue owns create/add/delta, including rapid first taps.
+  const handleAddItem = menuItem => {
+    if (orderLoading || orderReadError || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
     if (menuItem.is_stop_list || menuItem.is_available === false) {
-      alert(`"${menuItem.name}" hozirda stop-listda (tugagan)`);
-      return;
+      showToast(`"${menuItem.name}" hozirda stop-listda (tugagan)`, 'warning'); return;
     }
-
-    if (!selectedTable && orderType === 'table') {
-      alert('Iltimos, avval stolni tanlang');
-      return;
+    if (!selectedTable && orderType === 'table') { showToast('Iltimos, avval stolni tanlang', 'warning'); return; }
+    const existing = activeOrderRef.current?.items?.find(item => item.menu_item_id === menuItem.id && !item.is_weighted);
+    if (existing?.quantity >= 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
+    const context = { restaurant_id: restaurantId, order_type: orderType === 'table' ? 'dine_in' : orderType };
+    if (orderType === 'table') { context.table_id = selectedTable.id; context.hall_name = selectedTable.room || 'Zal'; }
+    else {
+      context.customer_name = customerName.trim() || (orderType === 'takeaway' ? 'Olib ketish mijoz' : 'Dastavka mijoz');
+      context.customer_phone = customerPhone.trim() || null;
+      if (orderType === 'delivery') context.delivery_address = deliveryAddress.trim() || 'Manzil';
     }
-
-    try {
-      if (!activeOrder) {
-        // Yangi buyurtma ochish
-        const payload = {
-          restaurant_id: restaurantId,
-          order_type: orderType === 'table' ? 'dine_in' : orderType,
-          items: [{ menu_item_id: menuItem.id, quantity: 1 }],
-        };
-        if (orderType === 'table') {
-          payload.table_id = selectedTable?.id;
-          payload.hall_name = selectedTable?.room || 'Zal';
-        } else {
-          payload.customer_name = customerName.trim() || (orderType === 'takeaway' ? 'Olib ketish mijoz' : 'Dastavka mijoz');
-          payload.customer_phone = customerPhone.trim() || null;
-          if (orderType === 'delivery') {
-            payload.delivery_address = deliveryAddress.trim() || "Manzil";
-          }
-        }
-        const newOrd = await api.post('/orders/waiter-create', payload);
-        setActiveOrder(newOrd);
-        openWeightModalIfNeeded(newOrd, menuItem.id);
-        if (orderType === 'table') {
-          setTables((prev) =>
-            prev.map((t) => (t.id === selectedTable?.id ? { ...t, status: 'occupied' } : t))
-          );
-          setSelectedTable((prev) => (prev ? { ...prev, status: 'occupied' } : prev));
-        }
-      } else {
-        // Mavjud buyurtmaga qo'shish
-        // Agar taom savatda allaqachon bo'lsa -> sonini +1 qilamiz.
-        // LEKIN hajmi belgilangan qator (masalan "Kola 1.5 L") birlashtirilmaydi —
-        // aks holda 1 L kola 1.5 L qatoriga qo'shilib ketadi va oshxona
-        // qaysi hajm kerakligini bilmay qoladi. Shunday holda yangi qator ochiladi.
-        // Tortiladigan taom (har baliq o'z og'irligiga ega) ham,
-        // hajmi belgilangan qator ham birlashtirilmaydi.
-        const existingItem = (activeOrder.items || []).find(
-          (i) => i.menu_item_id === menuItem.id && !i.portion_size && !i.is_weighted
-        );
-        if (existingItem) {
-          const updated = await api.patch(
-            `/orders/${activeOrder.id}/items/${existingItem.id}/quantity`,
-            { quantity: existingItem.quantity + 1 }
-          );
-          setActiveOrder(updated);
-        } else {
-          const updated = await api.post(`/orders/${activeOrder.id}/add-items`, {
-            items: [{ menu_item_id: menuItem.id, quantity: 1 }],
-            send_to_kitchen_immediately: false,
-          });
-          setActiveOrder(updated);
-          openWeightModalIfNeeded(updated, menuItem.id);
-        }
-      }
-    } catch (err) {
-      alert(err.message || "Taom qo'shishda xatolik");
-    }
+    queueIntent({ kind: 'add', menu: menuItem, quantity: 1, context });
   };
 
-  // Change quantity [- 1 +]
-  const handleQtyChange = async (item, delta) => {
-    const newQty = item.quantity + delta;
-    if (newQty <= 0) {
-      // O'chirish
-      handleDeleteItem(item.id);
-      return;
+  const handleQtyChange = (item, delta, unsentOnly = false) => {
+    const current = activeOrderRef.current?.items?.find(line => line.id === item.id);
+    if (!current || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
+    if (delta < 0 && !canDecreaseOrderItem(user, current)) {
+      showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin kamaytiradi.', 'warning'); return;
     }
-    try {
-      const updated = await api.patch(`/orders/${activeOrder.id}/items/${item.id}/quantity`, {
-        quantity: newQty,
-      });
-      setActiveOrder(updated);
-    } catch (err) {
-      alert(err.message || 'Xatolik');
-    }
+    if (current.quantity + delta > 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
+    if (unsentOnly && current.quantity + delta < kitchenSentQuantity(current)) return;
+    queueIntent({ kind: 'delta', itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly });
   };
 
-  // Delete item from order
+  // Delete item from order — Darhol ekrandan olib tashlaydi
   const handleDeleteItem = async (itemId) => {
+    if (!activeOrder || mutationQueueRef.current.pending || feeSaveLock.current) return;
+    const item = activeOrder.items?.find(line => line.id === itemId);
+    if (!item || !canDeleteOrderItem(user, item)) {
+      showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin o‘chiradi.', 'warning'); return;
+    }
+    const orderId = activeOrder.id;
+
+    // 1. Darhol ekrandan o'chiramiz (0ms javob)
+    setActiveOrder((prev) => {
+      if (!prev) return null;
+      const filtered = (prev.items || []).filter((i) => i.id !== itemId);
+      if (filtered.length === 0) {
+        return null; // Savatda taom qolmasa butunlay yopamiz
+      }
+      const sub = filtered.reduce((acc, it) => acc + (it.total_price || 0), 0);
+      return {
+        ...prev,
+        items: filtered,
+        ...previewOrderTotals(prev, sub),
+      };
+    });
+
     try {
-      const updated = await api.delete(`/orders/${activeOrder.id}/items/${itemId}`);
-      setActiveOrder(updated);
+      const reqId = ++latestRequestIdRef.current;
+      orderQueueRef.current = orderQueueRef.current
+        .catch(() => {})
+        .then(async () => {
+          const updated = await api.delete(`/orders/${orderId}/items/${itemId}`);
+          if (reqId === latestRequestIdRef.current && updated) {
+            if (updated.status === 'cancelled' || !updated.items || updated.items.length === 0) {
+              setActiveOrder(null);
+            } else {
+              const cleanItems = (updated.items || []).filter((i) => i.id !== itemId);
+              if (cleanItems.length === 0) {
+                setActiveOrder(null);
+              } else {
+                setActiveOrder({
+                  ...updated,
+                  items: cleanItems,
+                });
+              }
+            }
+          }
+          return updated;
+        });
+      await orderQueueRef.current;
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      const errMsg = err?.response?.data?.detail || err?.message || "Taomni o'chirishda xatolik yuz berdi";
+      if (typeof errMsg === 'string' && errMsg.toLowerCase().includes('topilmadi')) {
+        return;
+      }
+      console.warn("Taomni o'chirishda xatolik:", err);
+      showToast(errMsg, 'urgent');
+      if (selectedTable) fetchTableActiveOrder(selectedTable);
     }
   };
 
   // Tortiladigan taom narxini saqlash.
-  // ASOSIY yo'l — ofitsiant SUMMANI yozadi (baliqning kg i emas, puli).
-  // Og'irlik ixtiyoriy: yozilsa chekda va oshxona begunogida ko'rinadi.
+  // Only the last edited field is sent; the backend derives its counterpart.
   const handleSaveWeight = async () => {
-    if (!activeOrder || !weightModalItem) return;
-    const w = parseFloat(String(weightValue).replace(',', '.'));
-    const pr = parseFloat(String(priceValue).replace(/[^0-9.,]/g, '').replace(',', '.'));
-    const hasPrice = !isNaN(pr) && pr >= 0 && String(priceValue).trim() !== '';
-    const hasWeight = !isNaN(w) && w > 0;
-    if (!hasPrice && !hasWeight) {
-      alert('Summani kiriting (masalan: 204000)');
-      return;
-    }
+    if (!activeOrder || !weightModalItem || weightSaveLock.current) return;
+    let body;
+    try { body = weightedUpdatePayload(weightModalItem, weightEditedField, priceValue, weightValue); }
+    catch (error) { showToast(error.message, 'warning'); return; }
+    weightSaveLock.current = true;
     setSavingWeight(true);
+    const scope = selectionKey;
     try {
-      const body = {};
-      if (hasPrice) body.price = Math.round(pr);
-      if (hasWeight) body.weight = w;
+      await orderQueueRef.current;
       const updated = await api.patch(
         `/orders/${activeOrder.id}/items/${weightModalItem.id}/weight`,
         body
       );
-      setActiveOrder(updated);
+      if (selectionKeyRef.current === scope) setActiveOrder(updated);
       setWeightModalItem(null);
       setWeightValue('');
       setPriceValue('');
     } catch (err) {
-      alert(err.message || 'Narxni saqlashda xatolik');
+      showToast(err.message || 'Narxni saqlashda xatolik', 'urgent');
     } finally {
+      weightSaveLock.current = false;
       setSavingWeight(false);
     }
   };
@@ -405,16 +984,18 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const handleSaveSize = async (value) => {
     if (!activeOrder || !sizeModalItem) return;
     setSavingSize(true);
+    const scope = selectionKey;
     try {
+      await orderQueueRef.current;
       const updated = await api.patch(
         `/orders/${activeOrder.id}/items/${sizeModalItem.id}/size`,
         { portion_size: (value ?? sizeValue).trim() || null }
       );
-      setActiveOrder(updated);
+      if (selectionKeyRef.current === scope) setActiveOrder(updated);
       setSizeModalItem(null);
       setSizeValue('');
     } catch (err) {
-      alert(err.message || 'Hajmni saqlashda xatolik');
+      showToast(err.message || 'Hajmni saqlashda xatolik', 'urgent');
     } finally {
       setSavingSize(false);
     }
@@ -423,14 +1004,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // Save notes
   const handleSaveNotes = async () => {
     if (!activeOrder) return;
+    const scope = selectionKey;
     try {
+      await orderQueueRef.current;
       const updated = await api.patch(`/orders/${activeOrder.id}/notes`, {
         kitchen_note: kitchenNote,
       });
-      setActiveOrder(updated);
+      if (selectionKeyRef.current === scope) setActiveOrder(updated);
       setKitchenNoteModalOpen(false);
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      showToast(err.message || 'Xatolik', 'urgent');
     }
   };
 
@@ -441,15 +1024,20 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // chiqadi — "2 somsa" emas. Tugma bo'sh bosilsa hech narsa chiqmaydi;
   // begunok printerdan chiqmagan bo'lsa "qayta chiqarish" so'raladi.
   const handleSendToKitchen = async (reprint = false) => {
+    if (feeSaveLock.current) return;
     if (!activeOrder || !activeOrder.items || activeOrder.items.length === 0) {
-      alert("Buyurtmada taomlar yo'q! Avval o'ng tomondan taom qo'shing.");
+      showToast("Buyurtmada taomlar yo'q! Avval o'ng tomondan taom qo'shing.", "warning");
       return;
     }
     setSendingToKitchen(true);
+    const scope = selectionKey;
     try {
+      await orderQueueRef.current;
+      if (selectionKeyRef.current !== scope) return;
       const res = await api.post(
         `/orders/${activeOrder.id}/send-to-kitchen${reprint ? '?reprint=true' : ''}`,
-        {}
+        {},
+        { idempotent: true }
       );
 
       // Yangi taom yo'q: oshxonaga qayta-qayta bir xil begunok chiqib
@@ -465,34 +1053,64 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         return;
       }
 
-      // Printerga chiqmagan begunoklar bormi?
       const tickets = res.tickets || [];
-      const failed = tickets.filter((t) => !t.printed);
+      const jobIds = tickets.map(t => t.job_id).filter(Boolean);
+      const title = activeOrder.order_number || `Buyurtma #${activeOrder.id}`;
+      const displayOnly = tickets.filter(t => !t.job_id && t.status === 'display');
+      const displayNames = displayOnly.map(t => t.station_title || t.station).join(', ');
+      const queued = jobIds.length ? 'Chek printer navbatiga qo‘shildi.' : '';
+      const displayed = displayOnly.length ? `Oshxona ekraniga yuborildi: ${displayNames}.` : '';
+      showToast([queued, displayed].filter(Boolean).join(' ') || 'Buyurtma saqlandi. Chek holatini tekshiring.', 'info', title);
 
-      if (res.raw_text) {
-        setThermalReceiptText(res.raw_text);
-        setReceiptModalTitle(
-          `Oshxona Begunogi (${selectedTable?.room || 'Zal'} N#${selectedTable?.number || ''})`
-        );
-        // Printerdan chiqmagan bo'lsa -- chekni EKRANDA ko'rsatamiz, aks holda
-        // ofitsiant begunok chiqmaganini bilmay qoladi.
-        if (failed.length > 0) {
-          setReceiptModalOpen(true);
-          const sabab = failed[0].print_error || 'printer topilmadi';
-          alert(
-            `Begunok printerdan chiqmadi (${failed.map((t) => t.printer_name).join(', ')}).\n` +
-            `Sabab: ${sabab}\n\n` +
-            `Chek ekranda ochildi - "Chop etish" tugmasi orqali chiqarishingiz mumkin.`
-          );
-        }
-      }
       setKitchenSendSuccess(true);
       setTimeout(() => setKitchenSendSuccess(false), 4000);
-      confetti({ particleCount: 75, spread: 70, origin: { y: 0.7 } });
       if (soundEnabled && playChime) playChime('success');
-      await fetchTableActiveOrder(selectedTable);
+      if (orderType === 'table') await fetchTableActiveOrder(selectedTable);
+      else {
+        const fresh = await api.get(`/orders/${activeOrder.id}`);
+        if (selectionKeyRef.current === scope) setActiveOrder(fresh);
+      }
+      api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`).then((d) => setOrders(d || [])).catch(() => {});
+
+      if (jobIds.length) {
+        const until = Date.now() + 15000;
+        let warned = false;
+        let polling = false;
+        const stop = () => {
+          clearInterval(timer);
+          printPollTimers.current.delete(timer);
+        };
+        const timer = setInterval(async () => {
+          if (polling) return;
+          polling = true;
+          try {
+            const jobs = await api.get(`/receipts/print-jobs?ids=${jobIds.join(',')}`);
+            if (!printPollTimers.current.has(timer) || !Array.isArray(jobs)) return;
+            const blocked = jobs.filter(j => ['paused', 'uncertain', 'cancelled'].includes(j.status));
+            if (blocked.length) {
+              stop();
+              const details = blocked.map(j => `#${j.id} (${j.printer_name})`).join(', ');
+              showToast(`Chek holatini admin bilan tekshiring: ${details}`, 'warning', title);
+            } else if (jobs.length === jobIds.length && jobs.every(j => j.status === 'done')) {
+              stop();
+              showToast('Chek printerga uzatildi', 'success', title);
+            } else if (!warned && until - Date.now() <= 7000) {
+              warned = true;
+              showToast('Chek printer navbatida. Tafsilotlar printer navbatida ko‘rinadi.', 'warning', title);
+            }
+          } catch (err) {
+            if (Date.now() >= until && printPollTimers.current.has(timer)) {
+              showToast('Printer javobini olib bo‘lmadi. Admin navbatni tekshirsin.', 'warning', title);
+            }
+          } finally {
+            polling = false;
+            if (Date.now() >= until) stop();
+          }
+        }, 1000);
+        printPollTimers.current.add(timer);
+      }
     } catch (err) {
-      alert(err.message || 'Oshxonaga yuborishda xatolik yuz berdi');
+      showToast(err.message || 'Oshxonaga yuborishda xatolik yuz berdi', 'urgent');
     } finally {
       setSendingToKitchen(false);
     }
@@ -502,35 +1120,38 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // Admin zakas olgandan keyin darhol mijoz chekini chiqarish.
   // Ofitsiantda bu tugma yo'q — chekni kassa (admin) chiqaradi.
   const handlePrintBill = async () => {
-    if (!selectedTable) {
-      alert('Avval stolni tanlang');
+    if (feeSaveLock.current) return;
+    if (!selectedTable && orderType === 'table') {
+      showToast('Avval stolni tanlang', 'warning');
       return;
     }
     if (!activeOrder || !(activeOrder.items || []).length) {
-      alert("Bu stolda hali zakas yo'q");
+      showToast("Bu stolda hali zakas yo'q", 'warning');
       return;
     }
     setPrintingBill(true);
     try {
-      const res = await api.post(`/tables/${selectedTable.id}/print-bill`, {});
+      await orderQueueRef.current;
+      const res = await api.post(`/orders/${activeOrder.id}/print-bill`, {});
       if (res.raw_text) {
         setThermalReceiptText(res.raw_text);
+        setThermalPrintDocument(res.print_document || null);
         setReceiptModalTitle(
-          `Mijoz cheki (${selectedTable.room || 'Zal'} N#${selectedTable.number})`
+          `Mijoz cheki (${selectedTable?.room || orderType} N#${selectedTable?.number || activeOrder.id})`
         );
       }
       // Server `success` maydonida printerdan chiqdi-chiqmaganini aytadi.
       if (res.success === false) {
         setReceiptModalOpen(true);
-        alert(
-          `${res.message || 'Chek printerdan chiqmadi'}\n\n` +
-          `Chek ekranda ochildi — "Chop etish" tugmasi orqali chiqarishingiz mumkin.`
+        showToast(
+          `${res.message || 'Chek printerdan chiqmadi'}. Chek ekranda ochildi — "Chop etish" tugmasi orqali chiqarishingiz mumkin.`,
+          'warning'
         );
       } else {
-        alert(`✅ Chek ${res.printer_name || 'kassa printeri'} ga yuborildi`);
+        showToast(`Chek ${res.printer_name || 'kassa printeri'} ga yuborildi`, 'success');
       }
     } catch (err) {
-      alert(err.message || 'Chek chiqarishda xatolik');
+      showToast(err.message || 'Chek chiqarishda xatolik', 'urgent');
     } finally {
       setPrintingBill(false);
     }
@@ -540,9 +1161,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const handleResolveCall = async (callId) => {
     try {
       await api.post(`/orders/calls/${callId}/resolve`, {});
-      setCalls((prev) => prev.filter((c) => c.id !== callId));
+      // Reconcile with persisted state, including duplicate historical calls.
+      setCalls(await api.get(`/orders/calls?restaurant_id=${restaurantId}`));
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      showToast(err.message || 'Xatolik', 'urgent');
     }
   };
 
@@ -553,77 +1175,146 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       setReadyOrders((prev) => prev.filter((o) => o.id !== orderId));
       confetti({ particleCount: 50, spread: 50 });
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      showToast(err.message || 'Xatolik', 'urgent');
     }
   };
 
   // Filter items in right panel with reliable fallback
-  const activeCategory = categories.find((c) => c.id === selectedCatId) || categories[0];
   const allItems = categories.flatMap((c) => c.items || []);
+  const activeCategory = categories.find(category => category.id === selectedCatId) || categories[0];
+  const freshCount = unsentQuantity(activeOrder?.items);
   const displayedItems = searchItemQuery.trim()
     ? allItems.filter(
       (i) =>
         (i.name && i.name.toLowerCase().includes(searchItemQuery.toLowerCase())) ||
         (i.name_cyrillic && i.name_cyrillic.toLowerCase().includes(searchItemQuery.toLowerCase()))
     )
-    : activeCategory?.items && activeCategory.items.length > 0
+    : activeCategory?.items
       ? activeCategory.items
       : allItems;
 
+  const openTable = async table => {
+    if (mutationQueueRef.current.pending || openingTableLock.current) return;
+    const warning = user?.role === 'waiter' && tableAccessWarning(table, user.id);
+    if (warning) { showToast(warning, 'warning'); return; }
+    openingTableLock.current = true; setOpeningTableId(table.id);
+    try {
+      const snapshot = user?.role === 'waiter' ? await api.post(`/tables/${table.id}/open`, {}) : null;
+      const fresh = snapshot?.table || table;
+      setTables(previous => previous.map(value => value.id === table.id ? {...value,...fresh} : value));
+      latestRequestIdRef.current += 1;
+      selectionKeyRef.current = `table:${table.id}`;
+      if (snapshot) {
+        fetchVersionRef.current += 1;
+        const order = snapshot.orders?.[0] || null;
+        activeOrderRef.current = order;
+        setActiveOrder(order); setKitchenNote(order?.kitchen_note || '');
+        setOrderReadError(null); setOrderLoading(false);
+        openedTableSnapshotRef.current = selectedTable?.id !== table.id ? table.id : null;
+      } else setActiveOrder(null);
+      setSelectedTable(fresh); setBrowsingTables(false);
+      setMobileTab('menu'); setSearchItemQuery('');
+      if (!snapshot && selectedTable?.id === table.id) fetchTableActiveOrder(fresh);
+    } catch (error) {
+      showToast(error.message || 'Stolni ochib bo‘lmadi', 'warning'); loadInitialData();
+    } finally { openingTableLock.current = false; setOpeningTableId(null); }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none">
+    <div className="dunyo-pos relative h-full min-h-0 overflow-hidden bg-slate-950 text-slate-100 flex flex-col font-sans select-none" data-menu-layout={compactMenu ? 'compact' : undefined} data-mobile-view={mobileTab} data-testid="pos-workspace">
+      {/* 6. Ulanish yo'q bo'lsa tepada sariq banner: Aloqa yo'q, qayta ulanmoqda */}
+      {connected === false && (showConnectionNotice || connectionError) && (
+        <div className="bg-amber-500/95 text-slate-950 font-bold px-4 py-2 text-center text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shrink-0 z-50">
+          <RefreshCw className="w-4 h-4 animate-spin text-slate-950 shrink-0" />
+          <span>{connectionError || label(connectionPhase === 'connecting' ? 'Jonli aloqa o‘rnatilmoqda...' : "Aloqa yo'q, qayta ulanmoqda...")}</span>
+          {!connectionError && <button type="button" onClick={reconnect} className="min-h-[36px] px-2 rounded-lg border border-black/30 shrink-0">{label('Qayta urinish')}</button>}
+        </div>
+      )}
+
+      {/* 3. Ma'lumot yuklanmadi qizil blok + Qayta urinish tugmasi */}
+      {loadError && (
+        <div className="bg-red-950/95 border-b border-red-700 text-red-200 px-4 py-2.5 flex items-center justify-between gap-4 shadow-lg shrink-0 z-40">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <span>{label("Ma'lumot yuklanmadi:")}{loadError}</span>
+          </div>
+          <button
+            onClick={() => loadInitialData()}
+            className="flex items-center gap-1.5 px-3 py-1 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold transition-all shrink-0 active:scale-95 shadow"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{label("Qayta urinish")}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
+      <PrinterStatusBanner />
+
       {/* ─── Yuqori panel ──────────────────────────────────────────── */}
-      <header className="h-14 bg-emerald-950/80 border-b border-emerald-800/60 px-4 flex items-center justify-between shadow-lg backdrop-blur-md">
-        <div className="flex items-center gap-3">
+      {!insideAdminOrder && (isPrivileged || activeTab !== 'pos') && <header className={`min-h-[52px] py-1 bg-emerald-950/80 border-b border-emerald-800/60 px-2 sm:px-4 flex items-center justify-between shadow-lg backdrop-blur-md shrink-0 ${useAdminOrderModes ? 'flex-wrap gap-2' : ''}`}>
+        <div className={`flex items-center gap-1.5 min-w-0 ${useAdminOrderModes ? 'flex-wrap' : ''}`}>
+          {useAdminOrderModes ? <nav aria-label={label('Buyurtma turi')} className="flex flex-wrap items-center gap-1.5">
+            {[
+              { type: 'table', text: 'Stollar', Icon: UtensilsCrossed },
+              { type: 'takeaway', text: 'Olib ketish', Icon: ShoppingBag },
+              { type: 'delivery', text: 'Yetkazib berish', Icon: Bike },
+            ].map(({ type, text, Icon }) => <button key={type} type="button" data-testid={`pos-mode-${type}`} aria-pressed={activeTab === 'pos' && orderType === type} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(type)} className={`min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black border transition-colors disabled:opacity-50 ${activeTab === 'pos' && orderType === type ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500'}`}>
+              <Icon className="w-4 h-4" /><span>{label(text)}</span>
+            </button>)}
+          </nav> : <>
           {/* "Stollar" — chaqiruvlar yoki tayyor taomlardan POS ekraniga
-              qaytish tugmasi. Olib tashlangan: begona nom va bu
-              restoranda ishlatilmaydigan "С собой" / "Доставка". */}
+              qaytish tugmasi. */}
           <button
             onClick={() => {
               setActiveTab('pos');
               setOrderType('table');
+              setBrowsingTables(true);
             }}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black transition-all active:scale-95 ${activeTab === 'pos'
+            className={`min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black transition-all active:scale-95 ${activeTab === 'pos'
                 ? 'bg-emerald-600 text-white shadow-md'
                 : 'bg-black/40 border border-emerald-800/40 text-slate-300 hover:text-white'
               }`}
           >
-            <UtensilsCrossed className="w-4 h-4" />
-            <span>Stollar</span>
+            {activeTab === 'pos' && !browsingTables ? <ArrowLeft className="w-4 h-4" /> : <UtensilsCrossed className="w-4 h-4" />}
+            <span>{label("Stollar")}</span>
           </button>
+          </>}
         </div>
 
         {/* Right Info: Chaqiruvlar badgi, Waiter Name, Sound toggle */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1 sm:gap-2">
           {/* Chaqiruvlar Tab Button */}
-          <button
+          {user?.role !== 'cashier' && <button
             onClick={() => setActiveTab('calls')}
-            className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'calls'
+            aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`}
+            className={`relative min-w-[44px] min-h-[44px] flex items-center justify-center gap-1 px-2 lg:px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${activeTab === 'calls'
                 ? 'bg-amber-500 text-slate-950'
-                : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-850'
+                : calls.length ? 'bg-amber-500/20 border border-amber-500 text-amber-200' : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-850'
               }`}
           >
-            <BellRing className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Chaqiruvlar</span>
+            <BellRing className="w-4 h-4" />
+            <span className="hidden lg:inline">{label("Chaqiruvlar")}</span>
             {calls.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
+              <span className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-black flex items-center justify-center animate-pulse">
                 {calls.length}
               </span>
             )}
-          </button>
+          </button>}
 
           {/* Tayyor taomlar Tab Button */}
           <button
             onClick={() => setActiveTab('ready')}
-            className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'ready'
+            aria-label={`${label('Tayyor')}${readyOrders.length ? ` (${readyOrders.length})` : ''}`}
+            className={`relative min-w-[44px] min-h-[44px] flex items-center justify-center gap-1 px-2 lg:px-3.5 py-2 rounded-xl text-sm font-bold transition-all ${activeTab === 'ready'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-850'
               }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Tayyor</span>
+            <CheckCircle2 className="w-4 h-4" />
+            <span className="hidden lg:inline">{label("Tayyor")}</span>
             {readyOrders.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-black flex items-center justify-center">
                 {readyOrders.length}
               </span>
             )}
@@ -632,52 +1323,62 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           {/* Sound toggle */}
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
-            className="p-2 rounded-xl bg-black/30 border border-slate-800 text-slate-400 hover:text-white"
-            title="Ovozli signallar"
+            className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-black/30 border border-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+            title={label("Ovozli signallar")}
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4" />}
+            {soundEnabled ? <Volume2 className="w-5 h-5 text-emerald-400" /> : <VolumeX className="w-5 h-5" />}
           </button>
 
           {/* Waiter Info */}
-          <div className="flex items-center gap-2 pl-2 border-l border-emerald-800/60">
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-bold">
+          <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-emerald-800/60">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm font-bold">
               <User className="w-4 h-4" />
             </div>
             <div className="hidden md:block text-left">
-              <p className="text-xs font-bold text-white leading-tight">
+              <p className="text-sm font-bold text-white leading-tight">
                 {user?.full_name || user?.username || 'Ofitsiant'}
               </p>
-              {/* Haqiqiy holat: WebSocket ulanishi bor bo'lsa "Faol" */}
-              <p className={`text-[10px] font-semibold ${connected ? 'text-emerald-400/90' : 'text-red-400/90'}`}>
+              <p className={`text-xs font-semibold ${connected ? 'text-emerald-400/90' : 'text-red-400/90'}`}>
                 {connected ? '● Faol' : '○ Nofaol (aloqa yo\'q)'}
               </p>
             </div>
           </div>
         </div>
-      </header>
+      </header>}
+
+      {mutationStatus.pending > 0 && <div role={mutationStatus.error ? 'alert' : 'status'} className={`px-3 py-2 text-xs flex flex-wrap items-center gap-2 ${mutationStatus.error ? 'shrink-0 bg-red-950 text-red-200' : 'absolute bottom-16 left-3 z-30 pointer-events-none rounded-lg shadow-lg bg-slate-800 text-slate-200'}`}>
+        <span className="flex-1">{label(mutationStatus.error ? 'Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.' : 'Saqlanmoqda...')}{mutationStatus.error?.status ? ` ${mutationStatus.error.message}` : ''}</span>
+        {mutationStatus.error && <><button type="button" className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold" onClick={() => mutationQueueRef.current.retry()}>{label('Qayta urinish')}</button>
+          <button type="button" className="min-h-[44px] px-3 underline" onClick={() => {
+            mutationQueueRef.current.discard();
+            if (selectedTableRef.current) fetchTableActiveOrder(selectedTableRef.current);
+          }}>{label('Navbatni bekor qilish')}</button></>}
+      </div>}
+      {orderReadError && !browsingTables && <div role="alert" className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 bg-red-950 text-red-200 text-xs">
+        <span>{label('Hisob yuklanmadi. Taom qo‘shishdan oldin qayta urining.')}</span>
+        <button type="button" className="min-h-[44px] px-3 font-bold underline" onClick={() => fetchTableActiveOrder(selectedTableRef.current)}>{label('Qayta urinish')}</button>
+      </div>}
 
       {/* ─── Main Content Tabs ───────────────────────────────────────── */}
       {activeTab === 'calls' ? (
         /* ── Chaqiruvlar Royxati ── */
-        <div className="max-w-4xl mx-auto p-6 flex-1 w-full">
+        <div className="max-w-4xl mx-auto p-6 flex-1 min-h-0 overflow-y-auto w-full">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <BellRing className="w-5 h-5 text-amber-400" />
-              <span>Mijozlardan faol chaqiruvlar ({calls.length})</span>
+              <span>{label("Mijozlardan faol chaqiruvlar (")}{calls.length})</span>
             </h2>
             <button
               onClick={() => setActiveTab('pos')}
               className="text-xs text-slate-400 hover:text-white underline"
-            >
-              ← POS Ekraniga qaytish
-            </button>
+            >{label("← POS Ekraniga qaytish")}</button>
           </div>
 
           {calls.length === 0 ? (
             <div className="p-12 text-center bg-slate-900/60 rounded-3xl border border-slate-800 text-slate-400">
               <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
-              <p className="font-bold text-white text-base">Hozircha yangi chaqiruvlar yo'q</p>
-              <p className="text-xs mt-1">Barcha stollarga xizmat ko'rsatilgan</p>
+              <p className="font-bold text-white text-base">{label("Hozircha yangi chaqiruvlar yo'q")}</p>
+              <p className="text-xs mt-1">{label("Barcha stollarga xizmat ko'rsatilgan")}</p>
             </div>
           ) : (
             <div className="grid gap-3">
@@ -691,8 +1392,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                       #{c.table_number}
                     </div>
                     <div>
-                      <h4 className="font-bold text-white text-sm">
-                        Stol #{c.table_number} {c.room ? `(${c.room})` : ''}
+                      <h4 className="font-bold text-white text-sm">{label("Stol #")}{c.table_number} {c.room ? `(${c.room})` : ''}
                       </h4>
                       <p className="text-xs text-amber-300/90 mt-0.5 font-medium">
                         💬 {c.note || 'Ofitsiant yordami so\'ralmoqda'}
@@ -702,10 +1402,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
                   <button
                     onClick={() => handleResolveCall(c.id)}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-all active:scale-95"
-                  >
-                    Bordim (Yakunlash)
-                  </button>
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-md transition-all active:scale-95"
+                  >{label("Qabul qildim")}</button>
                 </div>
               ))}
             </div>
@@ -713,23 +1411,21 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         </div>
       ) : activeTab === 'ready' ? (
         /* ── Oshxonadan tayyor taomlar ── */
-        <div className="max-w-4xl mx-auto p-6 flex-1 w-full">
+        <div className="max-w-4xl mx-auto p-6 flex-1 min-h-0 overflow-y-auto w-full">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-              <span>Oshxonadan tayyor bo'lgan buyurtmalar ({readyOrders.length})</span>
+              <span>{label("Oshxonadan tayyor bo'lgan buyurtmalar (")}{readyOrders.length})</span>
             </h2>
             <button
               onClick={() => setActiveTab('pos')}
-              className="text-xs text-slate-400 hover:text-white underline"
-            >
-              ← POS Ekraniga qaytish
-            </button>
+              className="min-h-[44px] px-3 py-2 text-sm text-slate-400 hover:text-white underline flex items-center"
+            >{label("← POS Ekraniga qaytish")}</button>
           </div>
 
           {readyOrders.length === 0 ? (
             <div className="p-12 text-center bg-slate-900/60 rounded-3xl border border-slate-800 text-slate-400">
-              <p className="font-bold text-white text-base">Hozirda oshxonada tayyor buyurtma yo'q</p>
+              <p className="font-bold text-white text-base">{label("Hozirda oshxonada tayyor buyurtma yo'q")}</p>
             </div>
           ) : (
             <div className="grid gap-3">
@@ -740,17 +1436,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 font-mono text-xs font-black">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 font-mono text-sm font-black">
                         {ord.order_number}
                       </span>
-                      <span className="text-sm font-extrabold text-white">
-                        Stol #{ord.table_number || ord.table_id} {ord.room ? `(${ord.room})` : ''}
+                      <span className="text-base font-extrabold text-white">{label("Stol #")}{ord.table_number || ord.table_id} {ord.room ? `(${ord.room})` : ''}
                       </span>
                     </div>
-                    <div className="mt-2 text-xs text-slate-300">
+                    <div className="mt-2 text-sm text-slate-300">
                       {(ord.items || []).map((it) => (
                         <span key={it.id} className="mr-3 font-medium">
-                          {it.menu_item_name || 'Taom'} x{it.quantity}
+                          {it.menu_item_name || 'Taom'}{label("x")}{it.quantity}
                         </span>
                       ))}
                     </div>
@@ -758,367 +1453,214 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
                   <button
                     onClick={() => handleDeliverOrder(ord.id)}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/30 transition-all active:scale-95 flex items-center gap-2"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/30 transition-all active:scale-95 flex items-center gap-2"
                   >
                     <Check className="w-4 h-4 stroke-[3]" />
-                    <span>Yetkazib berdim</span>
+                    <span>{label("Yetkazib berdim")}</span>
                   </button>
                 </div>
               ))}
             </div>
           )}
         </div>
+      ) : useAdminOrderModes && browsingCounterOrders && orderType !== 'table' ? (
+        <CounterOrderPicker orders={orders} type={orderType} label={label} loading={loading} openingOrderId={openingCounterOrderId} disabled={modeSwitchBusy} onCreate={createCounterOrder} onSelect={openCounterOrder} />
+      ) : browsingTables && orderType === 'table' ? (
+        <WaiterTablePicker showOccupiedDuration={isPrivileged} occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
+          userId={user?.role === 'waiter' ? user.id : undefined} scope={tableScope}
+          onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
+          headingActions={!isPrivileged && <div className="flex gap-2">
+            <button type="button" aria-label={`${label('Tayyor')} (${readyOrders.length})`} onClick={() => setActiveTab('ready')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-200"><CheckCircle2 size={20} />{readyOrders.length > 0 && <span className="absolute -top-1 -right-1 bg-emerald-500 text-slate-950 rounded-full px-1.5 text-xs font-bold">{readyOrders.length}</span>}</button>
+            {user?.role !== 'cashier' && <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>}
+          </div>} tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={openTable} />
       ) : (
         /* ── POS EKRANI (stol zakazi) ──────────────────────────────── */
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-          {/* ── Chap Panel: Tanlangan Stol va Zakaz (Katta va qulay shriftlar) ─────────── */}
-          <div className="w-full lg:w-[480px] xl:w-[500px] bg-slate-900/95 border-r border-slate-800 flex flex-col justify-between shrink-0 shadow-2xl">
-            {/* 
-              Rejim almashtirgich (Faqat Admin / Kassir uchun):
-              🟢 "Stolda" | 🛍️ "Olib ketish" | 🛵 "Dastavka"
-              Ofitsiantda (role === 'waiter') bu rejimlar BUTUNLAY YASHIRILADI.
-            */}
-            {showModeSwitch && canCheckout && (
-              <div className="p-2.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderType('table');
-                    if (selectedTable) fetchTableActiveOrder(selectedTable);
-                  }}
-                  className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${orderType === 'table'
-                      ? 'bg-emerald-600 text-white shadow-md'
-                      : 'text-slate-400 hover:text-white'
-                    }`}
-                >
-                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  <span>🟢 Stolda</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderType('takeaway');
-                    setActiveOrder(null);
-                  }}
-                  className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${orderType === 'takeaway'
-                      ? 'bg-amber-600 text-white shadow-md'
-                      : 'text-slate-400 hover:text-white'
-                    }`}
-                >
-                  <ShoppingBag className="w-3.5 h-3.5 text-amber-300" />
-                  <span>🛍️ Olib ketish</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderType('delivery');
-                    setActiveOrder(null);
-                  }}
-                  className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${orderType === 'delivery'
-                      ? 'bg-cyan-600 text-white shadow-md'
-                      : 'text-slate-400 hover:text-white'
-                    }`}
-                >
-                  <Bike className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>🛵 Dastavka</span>
-                </button>
-              </div>
-            )}
-
-            {/* Olib ketish / Dastavka mijoz maydonlari */}
-            {showModeSwitch && canCheckout && orderType !== 'table' && (
-              <div className="p-3 bg-slate-950/90 border-b border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black text-white flex items-center gap-1.5">
-                    {orderType === 'takeaway' ? (
-                      <>
-                        <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Olib ketish mijoz rekvizitlari:</span>
-                      </>
-                    ) : (
-                      <>
-                        <Bike className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Yetkazib berish (Dastavka) rekvizitlari:</span>
-                      </>
-                    )}
-                  </span>
-                  {activeOrder && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveOrder(null);
-                        setCustomerName('');
-                        setCustomerPhone('');
-                        setDeliveryAddress('');
-                      }}
-                      className="text-[10px] text-amber-400 underline font-bold"
-                    >
-                      + Yangi zakaz
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    placeholder="Mijoz ismi"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
-                  />
-                  <input
-                    type="text"
-                    placeholder="+998 90 123 45 67"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-
-                {orderType === 'delivery' && (
-                  <input
-                    type="text"
-                    placeholder="Yetkazib berish manzili (ko'cha, uy...)"
-                    value={deliveryAddress}
-                    onChange={(e) => setDeliveryAddress(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400"
-                  />
-                )}
-              </div>
-            )}
-
-            {/* Table Header Bar */}
-            <div className="p-4 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 uppercase tracking-wider font-bold block">
-                  Joriy stol:
-                </span>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                    {selectedTable?.room ? `${selectedTable.room} - ` : ''}
-                    {selectedTable?.name || `Stol #${selectedTable?.number || 1}`}
-                  </h2>
-                  <span
-                    className={`text-xs px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider ${selectedTable?.status === 'occupied'
-                        ? 'bg-red-500/20 text-red-400 border border-red-500/40'
-                        : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                      }`}
-                  >
-                    {selectedTable?.status === 'occupied' ? 'Band' : "Bo'sh"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Tanlangan zonadagi stollarni tez almashtirish */}
-              <select
-                value={selectedTable?.id || ''}
-                onChange={(e) => {
-                  const t = tables.find((x) => x.id === parseInt(e.target.value));
-                  if (t) setSelectedTable(t);
-                }}
-                className="bg-slate-800 border-2 border-slate-700 hover:border-emerald-500 text-sm font-bold text-white rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500 shadow-sm"
-              >
-                {zoneTables.map((tbl) => (
-                  <option key={tbl.id} value={tbl.id}>
-                    {tbl.room ? `${tbl.room} ` : ''}#{tbl.number} (
-                    {tbl.status === 'occupied' ? 'Band' : 'Bo\'sh'})
-                  </option>
-                ))}
-              </select>
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <nav aria-label={label('Buyurtma ko‘rinishi')} className="pos-mobile-navigation lg:hidden shrink-0 flex items-center gap-2 px-2 py-1.5 border-b border-slate-700 bg-slate-950">
+            {insideAdminOrder && <button type="button" aria-label={orderListBackLabel} title={orderListBackLabel} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(orderType)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 flex items-center justify-center disabled:opacity-50"><ArrowLeft size={20} /></button>}
+            {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={() => setBrowsingTables(true)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 flex items-center justify-center disabled:opacity-40"><ArrowLeft size={20} /></button>}
+            {!isPrivileged && readyOrders.length > 0 && <button type="button" aria-label={`${label('Tayyor')} (${readyOrders.length})`} onClick={() => setActiveTab('ready')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-200"><CheckCircle2 size={20} /><span className="absolute -top-1 -right-1 bg-emerald-500 text-slate-950 rounded-full px-1.5 text-xs font-bold">{readyOrders.length}</span></button>}
+            <span className="flex-1 min-w-0 text-xs font-bold truncate">
+              {orderType === 'table' ? [selectedTable?.room, selectedTable?.name || `${label('Stol #')}${selectedTable?.number || ''}`].filter(Boolean).join(' · ') : activeOrder?.order_number || label('+ Yangi zakaz')}
+            </span>
+            <button type="button" aria-pressed={mobileTab === 'menu'} onClick={() => setMobileTab('menu')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'menu' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Taomlar')}</button>
+            <button type="button" aria-pressed={mobileTab === 'cart'} onClick={() => setMobileTab('cart')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'cart' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Buyurtma')} ({waiterMenuTools ? freshCount : (activeOrder?.items || []).reduce((sum, item) => sum + item.quantity, 0)})</button>
+          </nav>
+          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
+            {/* ── Chap Panel: Tanlangan Stol va Zakaz (Katta va qulay shriftlar) ─────────── */}
+            <div
+              data-testid="pos-order-pane"
+              className="pos-order-pane w-full lg:w-[35%] lg:min-w-[360px] lg:max-w-[560px] bg-slate-900/95 border-r border-slate-800 flex flex-col shrink-0 h-full pos-order-container overflow-hidden min-h-0"
+            >
+            <div data-testid="pos-order-toolbar" className="flex items-center gap-1 px-2 py-1.5 shrink-0 border-b border-slate-700 bg-slate-950">
+              {insideAdminOrder && <button type="button" aria-label={orderListBackLabel} title={orderListBackLabel} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(orderType)} className="hidden lg:flex min-w-[44px] min-h-[44px] rounded-lg bg-slate-800 items-center justify-center disabled:opacity-50"><ArrowLeft size={20} /></button>}
+              {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={() => setBrowsingTables(true)} className="hidden lg:flex min-w-[44px] min-h-[44px] items-center justify-center rounded-lg bg-slate-800 disabled:opacity-40"><ArrowLeft size={20} /></button>}
+              {!useAdminOrderModes && showModeSwitch && canCheckout && <select aria-label={label('Buyurtma turi')} value={orderType} onChange={event => {
+                const next = event.target.value;
+                if (next === orderType) return;
+                setOrderType(next); setActiveOrder(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setOrderSearch('');
+                if (next === 'table' && selectedTable) fetchTableActiveOrder(selectedTable);
+              }} className="w-[100px] min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 px-1 text-xs font-bold shrink-0">
+                <option value="table">{label('Stolda')}</option><option value="takeaway">{label('Olib ketish')}</option><option value="delivery">{label('Dastavka')}</option>
+              </select>}
+              <button data-testid="pos-select-order" aria-label={label(orderType === 'table' ? 'Stol tanlash' : 'Buyurtma tanlash')} aria-haspopup={orderType === 'table' || !useAdminOrderModes ? 'dialog' : undefined} onClick={() => orderType === 'table' ? setShowTableBrowser(true) : useAdminOrderModes ? selectAdminOrderMode(orderType) : setShowOrderPicker(true)} className="flex-1 min-w-0 min-h-[44px] px-2 text-left rounded-lg hover:bg-slate-800">
+                <strong className="block truncate text-base">{orderType === 'table' ? (selectedTable?.name || `${label('Stol #')}${selectedTable?.number || 1}`) : (activeOrder?.order_number || label('+ Yangi zakaz'))} <span className="text-slate-400">⌄</span></strong>
+                <span className="block text-[11px] text-slate-400 truncate">{orderType === 'table' ? [selectedTable?.room, selectedTable?.is_occupied || selectedTable?.status === 'occupied' ? label('Band') : label("Bo'sh")].filter(Boolean).join(' · ') : customerName || label('Buyurtmalar ro‘yxati')}</span>
+              </button>
+              {orderType !== 'table' && <button aria-label={label('Mijoz ma’lumotlari')} title={label('Mijoz ma’lumotlari')} onClick={() => setCustomerDetailsOpen(true)} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-cyan-300 hover:bg-slate-800"><User size={19} /></button>}
+              {orderType === 'table' && activeOrder && selectedTable && <button disabled={mutationStatus.pending > 0} aria-label={label('Ko‘chirish / hisoblarni qo‘shish')} title={label('Ko‘chirish / hisoblarni qo‘shish')} onClick={() => { setMergePreview(null); setTransferModalOpen(true); }} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center text-amber-300 hover:bg-slate-800 rounded-lg disabled:opacity-30"><ArrowRightLeft size={19} /></button>}
+              <button aria-label={label('💬 Izoh')} title={label('💬 Izoh')} onClick={() => setKitchenNoteModalOpen(true)} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"><MessageSquare size={19} />{kitchenNote && <span className="text-emerald-400">•</span>}</button>
+              {canCheckout && <button aria-label={label('🧾 Chek')} title={label('🧾 Chek')} disabled={!activeOrder || printingBill} onClick={handlePrintBill} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30"><Receipt size={19} /></button>}
             </div>
 
-            {/* ─── Zonalar va stollar ─────────────────────────────
-                Ilgari hamma stollar bitta ro'yxatda aralashib yotardi.
-                Endi "Terrassa" ni bossangiz faqat terrassadagi stollar
-                chiqadi. */}
-            {zoneNames.length > 0 && (
-              <div className="px-3 pt-2.5 pb-1 bg-slate-950/60 border-b border-slate-800">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5">
-                  <button
-                    onClick={() => setSelectedZone('')}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition-all active:scale-95 ${selectedZone === ''
-                        ? 'bg-emerald-500 text-slate-950 shadow-md'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                  >
-                    Hammasi {zoneCount('')}
-                  </button>
-                  {zoneNames.map((z) => (
-                    <button
-                      key={z}
-                      onClick={() => setSelectedZone(z)}
-                      className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition-all active:scale-95 ${selectedZone === z
-                          ? 'bg-emerald-500 text-slate-950 shadow-md'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                        }`}
-                    >
-                      {z} {zoneCount(z)}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-2 pt-0.5">
-                  {zoneTables.length === 0 ? (
-                    <span className="text-[11px] font-bold text-slate-500 py-1.5">
-                      Bu zonada stol yo'q
-                    </span>
-                  ) : (
-                    zoneTables.map((tbl) => {
-                      const active = selectedTable?.id === tbl.id;
-                      const busy = tbl.status === 'occupied';
-                      return (
-                        <button
-                          key={tbl.id}
-                          onClick={() => setSelectedTable(tbl)}
-                          title={`${tbl.room || ''} #${tbl.number}`}
-                          className={`shrink-0 min-w-[56px] px-2.5 py-1.5 rounded-xl text-sm font-black border-2 transition-all active:scale-95 ${active
-                              ? 'bg-white text-slate-950 border-white shadow-lg'
-                              : busy
-                                ? 'bg-red-500/20 text-red-300 border-red-500/50 hover:border-red-400'
-                                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:border-emerald-400'
-                            }`}
-                        >
-                          #{tbl.number}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
+            {/* Active Items Table: flex-1 to'liq balandlik, hech qanday tor max-h cheklovisiz */}
+            {activeOrder?.integrity_warning && (
+              <p role="alert" className="border-y border-red-500/40 bg-red-950/70 px-4 py-3 text-sm font-bold text-red-200">
+                {activeOrder.integrity_warning}
+              </p>
             )}
-
-            {/* Active Items Table: max-h-48 custom-scrollbar mobilda */}
-            <div className="max-h-48 sm:max-h-60 lg:flex-1 overflow-y-auto custom-scrollbar overflow-x-hidden">
-              <div className="grid grid-cols-12 text-xs sm:text-sm font-black text-slate-300 bg-slate-950/70 px-4 py-2.5 border-b border-slate-800 uppercase tracking-wider">
-                <span className="col-span-5">Taom nomi</span>
-                <span className="col-span-3 text-right">Narxi</span>
-                <span className="col-span-2 text-center">Soni</span>
-                <span className="col-span-2 text-right">Jami</span>
+            <div role="region" aria-label={label('Buyurtma taomlari')} data-testid="pos-order-items" className="flex-1 overflow-y-auto custom-scrollbar overflow-x-hidden min-h-0 overscroll-contain">
+              <div className="pos-line-grid pos-line-header sticky top-0 z-[1] text-xs sm:text-sm font-bold text-slate-300 bg-slate-950 px-3 sm:px-4 py-2 border-b border-slate-800 uppercase tracking-wider">
+                <span>{label("Taom nomi")}</span>
+                <span className="text-center">{label("Soni")}</span>
+                <span className="text-right">{label("Jami")}</span>
+                <span></span>
               </div>
 
               {orderLoading ? (
-                <div className="p-12 text-center text-sm font-bold text-slate-400">Yuklanmoqda...</div>
+                <div className="p-12 text-center text-sm font-bold text-slate-400">{label("Yuklanmoqda...")}</div>
               ) : !activeOrder || !activeOrder.items || activeOrder.items.length === 0 ? (
                 <div className="p-12 text-center text-slate-400 space-y-1">
-                  <p className="font-extrabold text-white text-base">Ushbu stolda hali zakaz yo'q</p>
-                  <p className="text-xs text-slate-400">O'ng tomondagi menyudan taomlarni bosing</p>
+                  <p className="font-extrabold text-white text-base">{label("Ushbu stolda hali zakaz yo'q")}</p>
+                  <p className="text-xs text-slate-400">{label("Menyudan taom tanlang")}</p>
                 </div>
               ) : (
                 <div className="divide-y divide-slate-800/60">
                   {activeOrder.items.map((it) => (
                     <div
                       key={it.id}
-                      className="grid grid-cols-12 items-center px-4 py-3 hover:bg-slate-800/50 transition-colors"
+                      className="pos-line-grid items-center px-3 py-2 hover:bg-slate-800/50 transition-colors"
                     >
                       {/* Name & time */}
-                      <div className="col-span-5 pr-1">
-                        <p className="font-extrabold text-white text-sm sm:text-base leading-snug">
+                      <div className="pos-line-name min-w-0">
+                        <p className="font-extrabold text-white text-sm sm:text-base leading-tight line-clamp-2">
                           {it.menu_item_name || 'Taom'}
                         </p>
+                      </div>
+                      <div className="pos-line-details min-w-0">
+                        <p className="text-xs font-mono text-slate-400 mt-1">{label('Narxi')}: {it.unit_price.toLocaleString('uz-UZ')}</p>
 
-                        {/* Tortiladigan taom (baliq, go'sht): SUMMASI.
-                            Kiritilmaguncha chek chiqmaydi. */}
-                        {it.is_weighted && (
-                          <button
-                            onClick={() => {
-                              setWeightModalItem(it);
-                              setWeightValue(it.weight ? String(it.weight) : '');
-                              setPriceValue(
-                                it.manual_price !== null && it.manual_price !== undefined
-                                  ? String(Math.round(it.manual_price))
-                                  : it.total_price
-                                    ? String(Math.round(it.total_price))
-                                    : ''
-                              );
-                            }}
-                            title="Summasini kiritish"
-                            className={`mt-1 mb-0.5 px-2 py-1 rounded-lg text-[11px] font-black transition-all active:scale-95 block ${isPriced(it)
-                                ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/50'
-                                : 'bg-red-600 text-white border border-red-400 animate-pulse'
-                              }`}
-                          >
-                            {isPriced(it)
-                              ? `💰 ${Math.round(it.total_price || 0).toLocaleString('uz-UZ')} so'm` +
-                              (it.weight ? ` · ${it.weight} ${it.unit || 'kg'}` : '')
-                              : '💰 NARXI YO\'Q — bosing!'}
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-xs font-semibold text-slate-400 font-mono leading-none">
+                          {/* Tortiladigan taom (baliq, go'sht): SUMMASI */}
+                          {it.is_weighted && (
+                            <button
+                              onClick={() => {
+                                setWeightModalItem(it);
+                                setWeightEditedField(it.manual_price != null || !it.weight ? 'price' : 'weight');
+                                setWeightValue(it.weight ? String(it.weight) : '');
+                                setPriceValue(
+                                  it.manual_price !== null && it.manual_price !== undefined
+                                    ? String(it.manual_price)
+                                    : it.total_price
+                                      ? String(it.total_price)
+                                      : ''
+                                );
+                              }}
+                              title={label("Summasini kiritish")}
+                              className={`px-2 py-0.5 rounded text-xs font-black transition-all active:scale-95 inline-block ${isPriced(it)
+                                  ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/50'
+                                  : 'bg-red-600 text-white border border-red-400 animate-pulse'
+                                }`}
+                            >
+                              {isPriced(it)
+                                ? `💰 ${Number(it.total_price || 0).toLocaleString('uz-UZ', { maximumFractionDigits: 2 })}` +
+                                (it.weight ? `·${it.weight}${it.unit || 'kg'}` : '')
+                                : label("💰 Narx yo'q")}
+                            </button>
+                          )}
 
-                        {/* O'lchanadigan taom hajmi: 1.5 L kola, 1.4 kg baliq.
-                            Oshxona begunogida va mijoz chekida shu ko'rinadi. */}
-                        {!it.is_weighted && (
-                          <button
-                            onClick={() => {
-                              setSizeModalItem(it);
-                              setSizeValue(it.portion_size || '');
-                            }}
-                            title="Hajm / o'lchamni kiritish"
-                            className={`mt-1 mb-0.5 px-2 py-1 rounded-lg text-[11px] font-black transition-all active:scale-95 ${it.portion_size
-                                ? 'bg-amber-500/25 text-amber-300 border border-amber-500/50'
-                                : 'bg-slate-800 text-slate-400 border border-dashed border-slate-600 hover:text-amber-300 hover:border-amber-500/50'
-                              }`}
-                          >
-                            {it.portion_size ? `📏 ${it.portion_size}` : '📏 Hajm'}
-                          </button>
-                        )}
+                          {/* O'lchanadigan taom hajmi */}
+                          {!it.is_weighted && (
+                            <button
+                              disabled={String(it.id).startsWith('pending:')}
+                              onClick={() => {
+                                setSizeModalItem(it);
+                                setSizeValue(it.portion_size || '');
+                              }}
+                              title={label("Hajm / o'lchamni kiritish")}
+                              className={`px-2 py-0.5 rounded text-xs font-black transition-all active:scale-95 inline-block ${it.portion_size
+                                  ? 'bg-amber-500/25 text-amber-300 border border-amber-500/50'
+                                  : 'bg-slate-800 text-slate-400 border border-dashed border-slate-600 hover:text-amber-300'
+                                }`}
+                            >
+                              {it.portion_size ? `📏 ${it.portion_size}` : label('📏 Hajm')}
+                            </button>
+                          )}
 
-                        <p className="text-xs font-semibold text-slate-400 font-mono mt-0.5">
-                          {it.quantity} dona • {it.item_time || '12:00'} •{' '}
-                          {/* Oshxonaga nechtasi yuborilgan va nechtasi hali
-                              yuborilmaganini aniq ko'rsatamiz: 2 somsadan
-                              1 tasi yuborilgan bo'lsa "1 ♨️ · 1 yangi ✦". */}
+                          <span className="pos-item-time">{it.item_time || '12:00'}</span>
+                          <span className="pos-item-time">•</span>
                           {(() => {
                             const sent = Math.min(it.sent_quantity || 0, it.quantity);
                             const fresh = Math.max(it.quantity - sent, 0);
                             if (sent > 0 && fresh > 0) {
                               return (
                                 <>
-                                  <span className="text-amber-400 font-bold">{sent} Oshxonada ♨️</span>
-                                  {' · '}
-                                  <span className="text-emerald-400 font-bold">{fresh} Yangi ✦</span>
+                                  <span className="text-amber-400 font-bold">{sent}♨️</span>
+                                  <span>·</span>
+                                  <span className="text-emerald-400 font-bold">{fresh}✦</span>
                                 </>
                               );
                             }
                             return (
                               <span className={sent > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
-                                {sent > 0 ? 'Oshxonada ♨️' : 'Yangi ✦'}
+                                {label(sent > 0 ? 'Oshxonada♨️' : 'Yangi✦')}
                               </span>
                             );
                           })()}
-                        </p>
+                          {kitchenSentQuantity(it) > 0 && !canDeleteOrderItem(user, it) && <span className="text-[10px] text-slate-400">{label('O‘chirish: ofitsiant yoki admin')}</span>}
+                        </div>
                       </div>
 
-                      {/* Unit Price */}
-                      <div className="col-span-3 text-right font-bold text-slate-200 text-sm sm:text-base font-mono">
-                        {it.unit_price.toLocaleString('uz-UZ')}
-                      </div>
-
-                      {/* Quantity Controls [- 1 +] — Katta va qulay sensor tugmalar */}
-                      <div className="col-span-2 flex items-center justify-center gap-1.5">
+                      {/* Quantity Controls [- 1 +] */}
+                      <div className="pos-line-qty flex items-center justify-center gap-1">
                         <button
+                          type="button"
                           onClick={() => handleQtyChange(it, -1)}
-                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-lg transition-transform active:scale-90 shadow-md"
-                          title="Kamaytirish"
+                          disabled={!canDecreaseOrderItem(user, it)}
+                          className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm disabled:opacity-30 disabled:cursor-not-allowed"
+                          title={canDecreaseOrderItem(user, it) ? label('Kamaytirish') : label('Oshxonaga yuborilgan: ofitsiant yoki admin kamaytiradi')}
                         >
                           -
                         </button>
-                        <span className="text-sm sm:text-base font-black text-white w-5 text-center font-mono">
+                        <span className="text-sm sm:text-base font-black text-white min-w-6 text-center font-mono">
                           {it.quantity}
                         </span>
                         <button
+                          type="button"
                           onClick={() => handleQtyChange(it, 1)}
-                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-lg transition-transform active:scale-90 shadow-md"
-                          title="Ko'paytirish"
+                          className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm"
+                          title={label("Ko'paytirish")}
                         >
                           +
                         </button>
                       </div>
 
                       {/* Line Total */}
-                      <div className="col-span-2 text-right font-black text-emerald-400 text-sm sm:text-base font-mono">
+                      <div className="pos-line-total text-right font-black text-emerald-400 text-sm sm:text-base font-mono">
                         {it.total_price.toLocaleString('uz-UZ')}
+                      </div>
+
+                      {/* Delete (Trash) button */}
+                      <div className="pos-line-delete flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteItem(it.id)}
+                          disabled={mutationStatus.pending > 0 || !canDeleteOrderItem(user, it)}
+                          className="min-w-[40px] min-h-[44px] rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 active:scale-90 transition-all flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed"
+                          title={canDeleteOrderItem(user, it) ? label("Taomni o'chirish") : label('Oshxonaga yuborilgan: ofitsiant yoki admin o‘chiradi')}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1126,217 +1668,237 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               )}
             </div>
 
-            {/* Bottom Total and Actions */}
-            <div className="p-4 bg-slate-950 border-t border-slate-800 shadow-2xl">
-              {/* Bildirishnoma: Oshxonaga avtomatik chop etildi */}
-              {kitchenSendSuccess && (
-                <div className="p-3 mb-3 rounded-2xl bg-emerald-500/20 border-2 border-emerald-500/50 text-emerald-300 font-black text-xs sm:text-sm text-center flex items-center justify-center gap-2 animate-bounce-subtle shadow-lg">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                  <span>✅ Buyurtma tasdiqlandi va oshxona printerlariga avtomatik chop etildi!</span>
+            <div data-testid="pos-order-footer" className={`${canCheckout ? 'pos-payment-footer ' : ''}px-3 py-2 bg-slate-950 border-t border-slate-700 shrink-0 space-y-2`}>
+              {kitchenSendSuccess && <p role="status" className="text-xs text-emerald-300 truncate">{label('✅ Buyurtma oshxona navbatiga qabul qilindi')}</p>}
+              {(activeOrder?.items || []).some(i => i.is_weighted && !isPriced(i)) && <p className="text-xs text-red-300">{label('Narxi kiritilmagan taom bor:')} {(activeOrder?.items || []).filter(i => i.is_weighted && !isPriced(i)).length}</p>}
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] text-slate-400 truncate">{label('Taomlar:')} {(activeOrder?.subtotal || 0).toLocaleString('uz-UZ')}</p>
+                  <p aria-label={label('Jami hisob:')} className="text-lg sm:text-xl leading-6 font-bold font-mono text-emerald-400 whitespace-nowrap">{(activeOrder?.total || 0).toLocaleString('uz-UZ')} <span className="text-[10px] font-normal text-slate-400">{label("so'm")}</span></p>
+                  <p className="text-[10px] text-slate-400 truncate">{label(activeOrder?.order_type === 'delivery' ? 'Dastavka' : 'Xizmat')}{!!activeOrder?.service_fee_percent && ` (${activeOrder.service_fee_percent}%)`}: {(activeOrder?.service_fee_amount || 0).toLocaleString('uz-UZ')}</p>
+                  {useAdminOrderModes && activeOrder && ['dine_in', 'table'].includes(activeOrder.order_type) && <button type="button" disabled={activeOrder.is_paid || modeSwitchBusy || !!activeOrder.integrity_warning} onClick={() => { setFeeEditor({ id: activeOrder.id, version: activeOrder.version }); setFeeValue(String(activeOrder.service_fee_percent ?? 0)); setFeeError(''); }} className="min-h-[32px] text-xs text-emerald-300 underline disabled:opacity-40">{label('Foizni o‘zgartirish')}</button>}
                 </div>
-              )}
-
-              {/* Narxi kiritilmagan taom ogohlantirishi — chek chiqmaydi */}
-              {(activeOrder?.items || []).some((i) => i.is_weighted && !isPriced(i)) && (
-                <div className="p-3 mb-3 rounded-2xl bg-red-950/70 border-2 border-red-600 text-red-200 font-black text-xs sm:text-sm flex items-start gap-2 shadow-lg">
-                  <span className="text-lg shrink-0 leading-none">💰</span>
-                  <span>
-                    Narxi kiritilmagan taom bor:{' '}
-                    {(activeOrder?.items || [])
-                      .filter((i) => i.is_weighted && !isPriced(i))
-                      .map((i) => i.menu_item_name)
-                      .join(', ')}
-                    . Summasi yozilmaguncha chek chiqmaydi.
-                  </span>
-                </div>
-              )}
-
-              {/* Subtotal & Service fee summary */}
-              <div className="space-y-1.5 mb-3.5 bg-slate-900/60 p-3 rounded-2xl border border-slate-800">
-                <div className="flex justify-between text-xs sm:text-sm text-slate-300">
-                  <span className="font-semibold">Taomlar jami:</span>
-                  <span className="font-bold text-white font-mono">
-                    {(activeOrder?.subtotal || 0).toLocaleString('uz-UZ')} so'm
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs sm:text-sm text-slate-300">
-                  <span className="font-semibold">Xizmat haqi ({activeOrder?.service_fee_percent || 12}%):</span>
-                  <span className="font-bold text-amber-300 font-mono">
-                    {(activeOrder?.service_fee_amount || 0).toLocaleString('uz-UZ')} so'm
-                  </span>
-                </div>
-                <div className="flex justify-between text-base sm:text-lg font-black text-white pt-2 border-t border-slate-800">
-                  <span>Jami hisob:</span>
-                  <span className="text-emerald-400 text-xl sm:text-2xl font-mono">
-                    {(activeOrder?.total || 0).toLocaleString('uz-UZ')} so'm
-                  </span>
-                </div>
-              </div>
-
-              {/* Oshxonaga izoh. "Chek izohi" olib tashlandi — chek
-                  kassada (admin panelda) chiqariladi. */}
-              <div className="mb-2.5">
-                <button
-                  onClick={() => setKitchenNoteModalOpen(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/40 text-teal-300 font-bold text-xs sm:text-sm transition-all truncate"
-                >
-                  💬 Oshxona izohi {kitchenNote ? '✓' : ''}
+                <button onClick={() => handleSendToKitchen(false)} disabled={!activeOrder || sendingToKitchen || Boolean(activeOrder.integrity_warning)} className="pos-kitchen-action shrink-0 min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-35 flex items-center justify-center gap-1">
+                  <Send size={18} /><span>{sendingToKitchen ? label('Tasdiqlanmoqda...') : label('Buyurtmani tasdiqlash')}</span>
+                  {activeOrder && (activeOrder.items || []).some(i => i.quantity > (i.sent_quantity || 0)) && <span className="rounded-md bg-black/15 px-1.5 py-0.5 text-xs">{activeOrder.items.reduce((sum,i) => sum + Math.max(0,i.quantity-(i.sent_quantity||0)),0)}</span>}
                 </button>
+                {canCheckout && <button onClick={async () => {
+                  if (feeSaveLock.current) return;
+                  const scope = selectionKey;
+                  await orderQueueRef.current;
+                  if (selectionKeyRef.current !== scope || !activeOrderRef.current) return;
+                  try {
+                    const fresh = await api.get(`/orders/${activeOrderRef.current.id}`);
+                    if (selectionKeyRef.current === scope) { setActiveOrder(fresh); setCheckoutModalOpen(true); }
+                  } catch (err) { showToast(err.message, 'urgent'); }
+                }} disabled={!activeOrder || !activeOrder.items?.length || Boolean(activeOrder.integrity_warning)} className="shrink-0 min-h-[48px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-35 flex items-center justify-center gap-1"><CreditCard size={18} />{label("To'lov")}</button>}
               </div>
-
-              {/* Asosiy POS amallari: Mobil ekranda grid-cols-1 sm:grid-cols-2, min-h-[44px] */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  onClick={() => handleSendToKitchen(false)}
-                  disabled={!activeOrder || sendingToKitchen}
-                  className={`min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-black text-xs sm:text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-1.5 ${!canCheckout && !isAdmin ? 'col-span-1 sm:col-span-2' : ''
-                    }`}
-                >
-                  <Printer className="w-4 h-4 shrink-0" />
-                  <span>{sendingToKitchen ? 'Chop etilmoqda...' : '🔥 Buyurtmani tasdiqlash'}</span>
-                </button>
-
-                {/* 
-                  CRITICAL: "To'landi va stolni bo'shatish" (Checkout) tugmasi
-                  FAKAT Admin yoki Kassir uchun ko'rinadi. 
-                  Ofitsiantda (role === 'waiter') bu tugma BUTUNLAY YASHIRILADI.
-                */}
-                {canCheckout && (
-                  <button
-                    onClick={() => setCheckoutModalOpen(true)}
-                    disabled={!activeOrder || (activeOrder?.items || []).length === 0}
-                    className="min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 text-white font-black text-xs sm:text-sm shadow-md shadow-emerald-600/25 transition-all active:scale-95 flex items-center justify-center gap-1.5"
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>✅ To'landi va stolni bo'shatish</span>
-                  </button>
-                )}
-
-                {/* Admin zakas olgandan keyin chekni darhol chiqaradi.
-                    Ofitsiantda bu tugma yo'q — chek kassada chiqadi. */}
-                {isAdmin && (
-                  <button
-                    onClick={handlePrintBill}
-                    disabled={!activeOrder || printingBill}
-                    className="min-h-[44px] col-span-1 sm:col-span-2 py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 disabled:opacity-40 text-sky-300 font-bold text-xs sm:text-sm shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5"
-                  >
-                    <Receipt className="w-4 h-4 shrink-0" />
-                    <span>{printingBill ? 'Chop etilmoqda...' : '🧾 Chek chiqarish'}</span>
-                  </button>
-                )}
-              </div>
+              {useAdminOrderModes && feeEditor && <form onSubmit={saveAccountFee} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-600 p-2 text-xs">
+                <label>{label('Xizmat haqi (%)')}<input aria-label={label('Xizmat haqi (%)')} inputMode="decimal" value={feeValue} disabled={savingFee} onChange={e => setFeeValue(e.target.value)} className="ml-2 w-20 min-h-[44px] px-2 rounded-lg bg-slate-800 border border-slate-600 text-base" /></label>
+                <button type="submit" disabled={modeSwitchBusy} className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold disabled:opacity-40">{label(savingFee ? 'Saqlanmoqda...' : 'Saqlash')}</button>
+                <button type="button" disabled={savingFee} onClick={() => setFeeEditor(null)} className="min-h-[44px] px-3">{label('Bekor qilish')}</button>
+                {feeError && <p role="alert" className="w-full text-red-300">{feeError}</p>}
+              </form>}
             </div>
           </div>
 
           {/* ── O'ng Panel: Kategoriyalar va Taomlar Gridi (Katta va qulay kartochkalar) ───── */}
-          <div className="flex-1 flex flex-col bg-slate-950 overflow-hidden">
+          <div
+            className={`pos-menu-pane flex-1 flex flex-col bg-slate-950 overflow-hidden h-full min-h-0 ${
+              mobileTab === 'menu' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
             {/* Top Categories Strip */}
-            <div className="p-3.5 bg-slate-900/70 border-b border-slate-800">
-              {/* Search bar */}
-              <div className="mb-3 relative">
-                <Search className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <div className="pos-menu-filters p-3 bg-slate-900/70 border-b border-slate-800 shrink-0">
+              {/* 5. Taom ro'yxatida tezkor qidiruv maydoni (nom bo'yicha filtr) */}
+              {!compactMenu && <div className="mb-3 relative">
+                <Search className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
                   value={searchItemQuery}
                   onChange={(e) => setSearchItemQuery(e.target.value)}
-                  placeholder="Menyudan taom qidirish..."
-                  className="w-full pl-11 pr-4 py-2.5 rounded-2xl bg-slate-900 border-2 border-slate-700/80 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 font-medium"
+                  placeholder={label('Taom qidirish...')}
+                  aria-label={label('Taom qidirish...')}
+                  className="w-full pl-11 pr-10 min-h-[44px] py-2.5 rounded-2xl bg-slate-900 border-2 border-slate-700/80 text-base lg:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 font-medium"
                 />
-              </div>
+                {searchItemQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchItemQuery('')}
+                    className="min-w-[40px] min-h-[40px] absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white flex items-center justify-center transition-colors"
+                    title={label("Qidiruvni tozalash")}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>}
+
+              {!compactMenu && searchItemQuery.trim() && (
+                <div className="mb-2 px-1 flex items-center justify-between text-xs sm:text-sm text-slate-400">
+                  <span>{label("Qidiruv natijasi:")}{' '}
+                    <strong className="text-emerald-400 font-bold">{displayedItems.length}{label("ta")}</strong>{label("taom")}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchItemQuery('')}
+                    className="text-amber-400 hover:underline font-bold"
+                  >{label("Filtrni tozalash")}</button>
+                </div>
+              )}
 
               {/* Category buttons list */}
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-                {categories.map((cat) => {
-                  const active = cat.id === selectedCatId;
-                  return (
-                    <button
-                      key={cat.id}
-                      onClick={() => {
-                        setSelectedCatId(cat.id);
-                        setSearchItemQuery('');
-                      }}
-                      className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shrink-0 transition-all ${active
-                          ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 scale-102'
-                          : 'bg-slate-850 hover:bg-slate-800 text-slate-300 border border-slate-700/60'
-                        }`}
-                    >
-                      {cat.name}
-                    </button>
-                  );
-                })}
-              </div>
+              <MenuCategories categories={categories} selectedId={searchItemQuery.trim() ? null : activeCategory?.id}
+                open={menuCategoriesOpen} onOpenChange={setMenuCategoriesOpen}
+                getName={getLocalizedName} label={label} onSelect={id => {
+                  setSelectedCatId(id);
+                  setSearchItemQuery('');
+                }} />
             </div>
 
-            {/* Dishes Grid — Katta va qulay taom kartalari */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3.5 sm:gap-4">
+            {/* Dishes Grid — Katta rasmli, chiroyli va tushunarli menyu kartalari */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-3.5">
                 {displayedItems.map((item) => {
+                  const quantity = menuQuantity(activeOrder?.items, item.id);
                   const isStop = item.is_stop_list || item.is_available === false;
+                  const unavailable = isStop || orderLoading || Boolean(orderReadError) || Boolean(mutationStatus.error) || sendingToKitchen;
                   return (
                     <div
                       key={item.id}
+                      role="button"
+                      tabIndex={unavailable ? -1 : 0}
+                      aria-label={getLocalizedName(item)}
+                      aria-disabled={unavailable}
                       onClick={() => handleAddItem(item)}
-                      className={`group relative rounded-3xl bg-slate-900 border-2 border-slate-800 p-3 flex flex-col justify-between hover:border-emerald-500 hover:bg-slate-850 transition-all shadow-lg cursor-pointer select-none active:scale-95 ${isStop ? 'opacity-50 grayscale pointer-events-none' : ''
-                        }`}
+                      onKeyDown={event => { if (event.target === event.currentTarget && !unavailable && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleAddItem(item); } }}
+                      className={`group relative rounded-3xl bg-slate-900 border-2 border-slate-800 p-3 flex flex-col justify-between hover:border-emerald-500 hover:bg-slate-850 transition-all shadow-lg cursor-pointer select-none active:scale-95 ${
+                        unavailable ? 'opacity-50' : ''
+                      }`}
                     >
-                      {/* Image / Thumbnail */}
-                      <div className="h-32 sm:h-36 w-full rounded-2xl bg-slate-950 overflow-hidden relative mb-2.5 flex items-center justify-center">
+                      {/* Thumbnail: Kattaroq rasm */}
+                      <div className="pos-product-image h-24 sm:h-32 xl:h-36 w-full rounded-2xl bg-slate-950 overflow-hidden relative mb-2.5 flex items-center justify-center border border-slate-800/80">
                         {item.image_url ? (
                           <img
                             src={item.image_url}
-                            alt={item.name}
+                            alt={getLocalizedName(item)}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             loading="lazy"
+                            decoding="async"
                           />
                         ) : (
                           <div className="text-slate-600 flex flex-col items-center">
                             <ImageIcon className="w-8 h-8 mb-1 text-slate-500" />
-                            <span className="text-xs font-bold">Taom</span>
+                            <span className="text-sm font-bold">{label("Taom")}</span>
                           </div>
                         )}
 
+                        {item.is_weighted && (
+                          <span className="absolute top-2 left-2 px-2.5 py-1 rounded-lg bg-cyan-600/90 text-white font-black text-xs shadow">{label("⚖️ Tarozida")}</span>
+                        )}
+
                         {isStop && (
-                          <span className="absolute inset-x-2 bottom-2 text-center bg-red-600 text-white font-black text-xs py-1 rounded-xl shadow-lg">
-                            Tugagan (Stop-list)
-                          </span>
+                          <span className="absolute inset-x-2 bottom-2 text-center bg-red-600 text-white font-black text-xs py-1 rounded-xl shadow-lg">{label("Tugagan (Stop-list)")}</span>
                         )}
                       </div>
 
-                      {/* Title */}
+                      {/* Title: Tushunarli va aniq sarlavha */}
                       <h4 className="text-sm sm:text-base font-extrabold text-white group-hover:text-emerald-300 transition-colors line-clamp-2 leading-tight">
-                        {item.name}
+                        {getLocalizedName(item)}
                       </h4>
 
-                      {/* Price Badge and Plus button */}
-                      <div className="mt-3 flex items-center justify-between">
-                        <span className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-black text-xs sm:text-sm shadow-md font-mono">
-                          {item.price.toLocaleString('uz-UZ')} so'm
-                        </span>
-                        <span className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-base font-black group-hover:bg-emerald-500 group-hover:text-slate-950 transition-colors shadow-sm">
-                          +
-                        </span>
+                      {/* Price Badge and Plus button: Kattaroq, aniq ko'rinuvchi narx */}
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <span className="px-2 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs sm:text-sm shadow-md font-mono break-words max-w-full">
+                          {Math.round(item.price || 0).toLocaleString('uz-UZ')}{' '}{label("so'm")}</span>
                       </div>
+                      {waiterMenuTools && quantity.fresh > 0 && <span data-testid={`menu-count-${item.id}`}
+                        className="mt-2 self-start rounded-lg bg-emerald-700 px-2.5 py-1 text-sm font-bold text-white" aria-live="polite">
+                        {label('Tanlandi')}: {quantity.fresh}
+                      </span>}
+
                     </div>
                   );
                 })}
               </div>
             </div>
+
+            <button type="button" onClick={() => setMobileTab('cart')} className="lg:hidden shrink-0 min-h-[56px] px-4 py-2 bg-emerald-700 text-white flex items-center justify-between gap-3 font-bold border-t border-emerald-500">
+              <span className="flex items-center gap-2 min-w-0"><ShoppingCart size={20} className="shrink-0" /><span className="min-w-0 text-left"><span className="block">{label(orderLoading ? 'Hisob yuklanmoqda...' : 'Buyurtmani ko‘rish')}</span>
+                {waiterMenuTools && !orderLoading && <span className={`block text-xs font-medium ${freshCount ? 'text-amber-200' : 'text-emerald-100'}`}>{label('Tanlandi')}: {freshCount}</span>}
+              </span></span>
+              {!orderLoading && <span className="text-right font-mono">{(activeOrder?.total || 0).toLocaleString('uz-UZ')} <span className="text-xs">{label("so'm")}</span></span>}
+            </button>
           </div>
         </div>
+      </div>
       )}
+
+      {customerDetailsOpen && createPortal(<div className="fixed inset-0 z-[75] bg-black/75 flex items-center justify-center p-3" onClick={event => { if (event.target === event.currentTarget) setCustomerDetailsOpen(false); }}>
+        <section ref={customerDialogRef} role="dialog" aria-modal="true" aria-labelledby="pos-customer-title" className="w-full max-w-lg max-h-[85dvh] overflow-y-auto bg-slate-950 text-slate-100 border border-slate-700 rounded-2xl p-4 space-y-4">
+          <div className="flex justify-between items-center"><h2 id="pos-customer-title" className="font-bold text-lg">{label('Mijoz ma’lumotlari')}</h2><button aria-label={label('Yopish')} onClick={() => setCustomerDetailsOpen(false)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-slate-800"><X size={22} /></button></div>
+          {activeOrder ? <dl className="space-y-3 text-sm">
+            <div><dt className="text-slate-400">{label('Mijoz ismi')}</dt><dd className="font-semibold break-words">{activeOrder.customer_name || '—'}</dd></div>
+            <div><dt className="text-slate-400">{label('Telefon')}</dt><dd>{activeOrder.customer_phone || '—'}</dd></div>
+            {orderType === 'delivery' && <div><dt className="text-slate-400">{label('Manzil')}</dt><dd className="break-words">{activeOrder.delivery_address || '—'}</dd></div>}
+          </dl> : <div className="space-y-3">
+            <label className="block text-sm text-slate-300">{label('Mijoz ismi')}<input autoComplete="off" value={customerName} onChange={event => setCustomerName(event.target.value)} placeholder={label('Mijoz ismi')} className="block w-full mt-1 px-3 h-12 rounded-xl bg-slate-900 border border-slate-700" /></label>
+            <label className="block text-sm text-slate-300">{label('Telefon')}<input type="tel" autoComplete="off" value={customerPhone} onChange={event => setCustomerPhone(event.target.value)} placeholder="+998 90 123 45 67" className="block w-full mt-1 px-3 h-12 rounded-xl bg-slate-900 border border-slate-700" /></label>
+            {orderType === 'delivery' && <label className="block text-sm text-slate-300">{label('Manzil')}<textarea value={deliveryAddress} onChange={event => setDeliveryAddress(event.target.value)} rows={2} className="block w-full mt-1 p-3 rounded-xl bg-slate-900 border border-slate-700" /></label>}
+          </div>}
+          <button onClick={() => setCustomerDetailsOpen(false)} className="w-full min-h-[48px] rounded-xl font-bold bg-emerald-600">{label(activeOrder ? 'Yopish' : 'Davom etish')}</button>
+        </section>
+      </div>, document.body)}
+
+      {showOrderPicker && createPortal(<div className="fixed inset-0 z-[75] bg-black/75 flex items-center justify-center p-3" onClick={event => { if (event.target === event.currentTarget) setShowOrderPicker(false); }}>
+        <section ref={orderPickerRef} role="dialog" aria-modal="true" aria-labelledby="pos-order-picker-title" className="w-full max-w-xl max-h-[85dvh] flex flex-col bg-slate-950 text-slate-100 border border-slate-700 rounded-2xl overflow-hidden">
+          <div className="p-4 border-b border-slate-800 shrink-0">
+            <div className="flex justify-between items-center mb-3"><h2 id="pos-order-picker-title" className="font-bold text-lg">{label('Buyurtma tanlash')}</h2><button aria-label={label('Yopish')} onClick={() => setShowOrderPicker(false)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-slate-800"><X size={22} /></button></div>
+            <input aria-label={label('Buyurtma qidirish')} placeholder={label('Raqam, ism yoki telefon...')} value={orderSearch} onChange={event => setOrderSearch(event.target.value)} className="w-full h-12 rounded-xl px-3 bg-slate-900 border border-slate-700" />
+            <button onClick={async () => { const scope = selectionKey; await orderQueueRef.current.catch(() => {}); if (selectionKeyRef.current !== scope) return; latestRequestIdRef.current += 1; setActiveOrder(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setShowOrderPicker(false); setCustomerDetailsOpen(true); }} className="mt-3 w-full min-h-[48px] rounded-xl bg-emerald-600 font-bold">{label('+ Yangi zakaz')}</button>
+          </div>
+          <div className="p-3 space-y-2 overflow-y-auto min-h-0" data-testid="pos-open-orders">
+            {orders.filter(order => order.order_type === orderType && !order.is_paid && !['cancelled', 'completed'].includes(order.status) && `${order.order_number} ${order.customer_name || ''} ${order.customer_phone || ''}`.toLowerCase().includes(orderSearch.trim().toLowerCase())).map(order => <button key={order.id} onClick={async () => {
+              const scope = selectionKey; const request = ++latestRequestIdRef.current;
+              await orderQueueRef.current.catch(() => {});
+              try { const fresh = await api.get(`/orders/${order.id}`); if (selectionKeyRef.current === scope && latestRequestIdRef.current === request) { setActiveOrder(fresh); setCustomerName(fresh.customer_name || ''); setCustomerPhone(fresh.customer_phone || ''); setDeliveryAddress(fresh.delivery_address || ''); setShowOrderPicker(false); } }
+              catch (error) { showToast(error.message, 'urgent'); }
+            }} className={`w-full min-h-[64px] p-3 text-left rounded-xl border ${activeOrder?.id === order.id ? 'border-amber-400 bg-amber-500/10' : 'border-slate-700 bg-slate-900 hover:border-emerald-500'}`}>
+              <span className="flex justify-between gap-3"><strong>{order.order_number}</strong><span className="font-mono text-emerald-400">{Number(order.total || 0).toLocaleString('uz-UZ')}</span></span>
+              <span className="block text-sm text-slate-400 truncate mt-1">{order.customer_name || '—'} {order.customer_phone || ''}</span>
+            </button>)}
+          </div>
+        </section>
+      </div>, document.body)}
+
+      {showTableBrowser && <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6" onClick={event => { if (event.target === event.currentTarget) setShowTableBrowser(false); }}>
+        <section ref={tablePickerRef} role="dialog" aria-modal="true" aria-labelledby="pos-table-picker-title" className="w-full max-w-4xl max-h-[85dvh] flex flex-col rounded-2xl border border-slate-700 bg-slate-950 shadow-2xl overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 shrink-0">
+            <h2 id="pos-table-picker-title" className="text-xl font-bold">{label('Stol tanlash')}</h2>
+            <button type="button" aria-label={label('Yopish')} onClick={() => setShowTableBrowser(false)} className="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800"><X size={22} /></button>
+          </div>
+          <WaiterTablePicker showOccupiedDuration={isPrivileged} occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
+            tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={table => {
+            if (useAdminOrderModes && mutationQueueRef.current.pending) return;
+            latestRequestIdRef.current += 1; selectionKeyRef.current = `table:${table.id}`;
+            setActiveOrder(null); setSelectedTable(table); setShowTableBrowser(false); setMobileTab('menu');
+            if (selectedTable?.id === table.id) fetchTableActiveOrder(table);
+          }} />
+        </section>
+      </div>}
 
       {/* ─── Tortilgan og'irlikni kiritish (baliq 1.35 kg) ──────────── */}
       {weightModalItem && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-md w-full p-5 shadow-2xl">
+          <div ref={weightDialogRef} role="dialog" aria-modal="true" aria-label="Tortiladigan taom narxi va og‘irligi" className="bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-md w-full p-5 shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="flex items-start justify-between mb-1">
               <div>
-                <h3 className="text-base font-black text-white">💰 Narxini kiritish</h3>
+                <h3 className="text-base font-black text-white">{label('Narx va og‘irlik')}</h3>
                 <p className="text-xs font-bold text-cyan-300 mt-0.5">
                   {weightModalItem.menu_item_name || 'Taom'}
                 </p>
               </div>
               <button
+                aria-label="Narx oynasini yopish"
+                disabled={savingWeight}
                 onClick={() => setWeightModalItem(null)}
                 className="text-slate-400 hover:text-white p-1"
               >
@@ -1344,36 +1906,31 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-400 mb-3">
-              Mahsulotni tarozida torting va <b className="text-white">summasini</b> yozing.
-              Chekda aynan shu summa chiqadi — mijoz bilan nizo bo'lmaydi.
-            </p>
+            <p className="text-xs text-slate-400 mb-3">{label('Narx yoki og‘irlikni yozing — ikkinchisi avtomatik hisoblanadi. Oshxonaga yuborilgandan keyin ham tuzatish mumkin.')}</p>
+            {weightModalItem.quantity > 1 && <p className="text-xs text-cyan-200 mb-3">Summa — {weightModalItem.quantity} ta uchun jami; og‘irlik — bittasi uchun.</p>}
 
             <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 mb-3">
               <div className="flex justify-between text-xs text-slate-300 font-semibold">
-                <span>1 {weightModalItem.unit || 'kg'} narxi:</span>
+                <span>1 {weightModalItem.unit || 'kg'} {label("narxi:")}</span>
                 <span className="font-mono font-black text-white">
-                  {(weightModalItem.unit_price || 0).toLocaleString('uz-UZ')} so'm
-                </span>
+                  {(weightModalItem.unit_price || 0).toLocaleString('uz-UZ')} {label("so'm")}</span>
               </div>
             </div>
 
             {/* ASOSIY maydon — SUMMA */}
-            <label className="block text-[10px] font-black text-emerald-400 uppercase tracking-wider mb-1.5">
-              Summa (so'm) — shuni yozing:
-            </label>
+            <label className="block text-xs font-bold text-emerald-400 mb-1.5">{label('Summa (so‘m)')}</label>
             <input
-              type="number"
-              step="1"
-              min="0"
-              inputMode="numeric"
+              type="text"
+              inputMode="decimal"
+              aria-label="Taom summasi"
+              disabled={savingWeight}
               autoFocus
               value={priceValue}
-              onChange={(e) => setPriceValue(e.target.value)}
+              onChange={event => { const values = convertWeightedInput(weightModalItem, 'price', event.target.value); setWeightEditedField('price'); setPriceValue(values.price); setWeightValue(values.weight); }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSaveWeight();
               }}
-              placeholder="masalan: 204000"
+              placeholder={label("masalan: 204000")}
               className="w-full p-3.5 rounded-xl bg-slate-950 border-2 border-emerald-600 text-3xl text-white font-mono font-black text-center focus:outline-none focus:border-emerald-400 mb-1"
             />
             {(() => {
@@ -1381,49 +1938,38 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               if (pr <= 0) return <div className="mb-3" />;
               return (
                 <p className="text-center text-sm font-black text-emerald-400 font-mono mb-3">
-                  {Math.round(pr).toLocaleString('uz-UZ')} so'm
-                </p>
+                  {pr.toLocaleString('uz-UZ', { maximumFractionDigits: 2 })} {label("so'm")}</p>
               );
             })()}
 
-            {/* IXTIYORIY — og'irlik. Oshxona nechchi kg ekanini bilishi uchun */}
-            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
-              Og'irlik ({weightModalItem.unit || 'kg'}) — ixtiyoriy
-            </label>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">{label("Og'irlik (")}{weightModalItem.unit || 'kg'})</label>
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              type="text"
               inputMode="decimal"
+              aria-label="Taom og‘irligi"
+              disabled={savingWeight}
               value={weightValue}
               onChange={(e) => {
-                const v = e.target.value;
-                setWeightValue(v);
-                // Og'irlik yozilsa summani TAKLIF qilamiz — ofitsiant
-                // xohlasa uni qo'lda tuzatadi.
-                const w = parseFloat(String(v).replace(',', '.'));
-                if (w > 0) {
-                  setPriceValue(String(Math.round(w * (weightModalItem.unit_price || 0))));
-                }
+                const values = convertWeightedInput(weightModalItem, 'weight', e.target.value);
+                setWeightEditedField('weight'); setWeightValue(values.weight); setPriceValue(values.price);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSaveWeight();
               }}
-              placeholder="masalan: 1.7 (yozsangiz chekda ko'rinadi)"
+              placeholder="masalan: 1,5"
               className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-base text-slate-200 font-mono font-bold text-center focus:outline-none focus:border-cyan-500 mb-4"
             />
 
             <div className="flex items-center gap-2">
               <button
+                disabled={savingWeight}
                 onClick={() => setWeightModalItem(null)}
-                className="px-3 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300"
-              >
-                Keyinroq
-              </button>
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-bold text-slate-300"
+              >{label("Keyinroq")}</button>
               <button
                 onClick={handleSaveWeight}
                 disabled={savingWeight}
-                className="flex-1 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all"
+                className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all flex items-center justify-center"
               >
                 {savingWeight ? 'Saqlanmoqda...' : 'Saqlash'}
               </button>
@@ -1435,31 +1981,26 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       {/* ─── Hajm / O'lcham oynasi (1.5 L kola, 1.4 kg baliq) ───────── */}
       {sizeModalItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-slate-900 border-2 border-slate-800 rounded-3xl max-w-md w-full p-5 shadow-2xl">
+          <div className="scrollable-dialog bg-slate-900 border-2 border-slate-800 rounded-3xl max-w-md w-full p-5 shadow-2xl">
             <div className="flex items-start justify-between mb-1">
               <div>
-                <h3 className="text-base font-black text-white">Hajm / O'lcham</h3>
-                <p className="text-xs font-bold text-amber-300 mt-0.5">
+                <h3 className="text-base font-black text-white">{label("Hajm / O'lcham")}</h3>
+                <p className="text-sm font-bold text-amber-300 mt-0.5">
                   {sizeModalItem.menu_item_name || 'Taom'}
                 </p>
               </div>
               <button
                 onClick={() => setSizeModalItem(null)}
-                className="text-slate-400 hover:text-white p-1"
+                className="min-w-[44px] min-h-[44px] text-slate-400 hover:text-white flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-[11px] text-slate-400 mb-3">
-              Oshxona va mijoz chekida shu yozuv chiqadi — masalan "Kola 1.5 L"
-              yoki "Baliq 1.4 kg".
-            </p>
+            <p className="text-xs text-slate-400 mb-3">{label("Oshxona va mijoz chekida shu yozuv chiqadi — masalan \"Kola 1.5 L\" yoki \"Baliq 1.4 kg\".")}</p>
 
             {/* Tez tanlash tugmalari */}
             <div className="mb-3">
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block mb-1.5">
-                Ichimliklar:
-              </span>
+              <span className="text-xs font-black text-slate-400 uppercase tracking-wider block mb-1.5">{label("Ichimliklar:")}</span>
               <div className="grid grid-cols-4 gap-1.5 mb-2.5">
                 {['0.5 L', '1 L', '1.5 L', '2 L'].map((v) => (
                   <button
@@ -1467,15 +2008,13 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                     type="button"
                     onClick={() => handleSaveSize(v)}
                     disabled={savingSize}
-                    className="py-2.5 rounded-xl bg-slate-800 hover:bg-amber-600 hover:text-slate-950 border border-slate-700 text-sm font-black text-white transition-all active:scale-95 disabled:opacity-40"
+                    className="min-h-[44px] py-2 rounded-xl bg-slate-800 hover:bg-amber-600 hover:text-slate-950 border border-slate-700 text-sm font-black text-white transition-all active:scale-95 disabled:opacity-40"
                   >
                     {v}
                   </button>
                 ))}
               </div>
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block mb-1.5">
-                Tortiladigan (baliq, go'sht):
-              </span>
+              <span className="text-xs font-black text-slate-400 uppercase tracking-wider block mb-1.5">{label("Tortiladigan (baliq, go'sht):")}</span>
               <div className="grid grid-cols-4 gap-1.5">
                 {['0.5 kg', '1 kg', '1.5 kg', '2 kg'].map((v) => (
                   <button
@@ -1483,7 +2022,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                     type="button"
                     onClick={() => handleSaveSize(v)}
                     disabled={savingSize}
-                    className="py-2.5 rounded-xl bg-slate-800 hover:bg-amber-600 hover:text-slate-950 border border-slate-700 text-sm font-black text-white transition-all active:scale-95 disabled:opacity-40"
+                    className="min-h-[44px] py-2 rounded-xl bg-slate-800 hover:bg-amber-600 hover:text-slate-950 border border-slate-700 text-sm font-black text-white transition-all active:scale-95 disabled:opacity-40"
                   >
                     {v}
                   </button>
@@ -1492,9 +2031,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             </div>
 
             {/* Qo'lda yozish */}
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block mb-1.5">
-              Yoki o'zingiz yozing:
-            </label>
+            <label className="text-xs font-black text-slate-400 uppercase tracking-wider block mb-1.5">{label("Yoki o'zingiz yozing:")}</label>
             <input
               type="text"
               value={sizeValue}
@@ -1502,23 +2039,21 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSaveSize(sizeValue);
               }}
-              placeholder="Masalan: 1.75 kg, katta kosa, 0.33 L"
+              placeholder={label("Masalan: 1.75 kg, katta kosa, 0.33 L")}
               maxLength={50}
-              className="w-full p-3 rounded-xl bg-slate-950 border-2 border-slate-800 text-sm text-white font-bold focus:outline-none focus:border-amber-500 mb-4"
+              className="w-full p-3 min-h-[44px] rounded-xl bg-slate-950 border-2 border-slate-800 text-sm text-white font-bold focus:outline-none focus:border-amber-500 mb-4"
             />
 
             <div className="flex items-center gap-2">
               <button
                 onClick={() => handleSaveSize('')}
                 disabled={savingSize}
-                className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-red-900/60 text-xs font-bold text-slate-300 disabled:opacity-40"
-              >
-                Tozalash
-              </button>
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-red-900/60 text-sm font-bold text-slate-300 disabled:opacity-40"
+              >{label("Tozalash")}</button>
               <button
                 onClick={() => handleSaveSize(sizeValue)}
                 disabled={savingSize}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all"
+                className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all flex items-center justify-center"
               >
                 {savingSize ? 'Saqlanmoqda...' : 'Saqlash'}
               </button>
@@ -1527,31 +2062,27 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         </div>
       )}
 
-      {/* ─── Kitchen Note Modal (Комент. к кухне) ───────────────────── */}
+      {/* ─── Kitchen Note Modal (Комент. к кухne) ───────────────────── */}
       {kitchenNoteModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-white mb-2">Oshxonaga izoh (Комент. к кухне)</h3>
+          <div className="scrollable-dialog bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-white mb-2">{label("Oshxonaga izoh (Комент. к кухне)")}</h3>
             <textarea
               rows={3}
               value={kitchenNote}
               onChange={(e) => setKitchenNote(e.target.value)}
-              placeholder="Masalan: Achchiq bo'lmasin, piyozsiz..."
-              className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-teal-500 resize-none mb-4"
+              placeholder={label("Masalan: Achchiq bo'lmasin, piyozsiz...")}
+              className="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-teal-500 resize-none mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setKitchenNoteModalOpen(false)}
-                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white"
-              >
-                Bekor qilish
-              </button>
+                className="min-h-[44px] px-4 py-2 text-sm text-slate-400 hover:text-white flex items-center"
+              >{label("Bekor qilish")}</button>
               <button
                 onClick={handleSaveNotes}
-                className="px-4 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-500"
-              >
-                Saqlash
-              </button>
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-teal-600 text-white font-bold text-sm hover:bg-teal-500 flex items-center"
+              >{label("Saqlash")}</button>
             </div>
           </div>
         </div>
@@ -1568,12 +2099,66 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         />
       )}
 
+      {/* ─── Stolni ko'chirish modali (Aliposter 1.0.0.0 andozasi) ─── */}
+      {transferModalOpen && selectedTable && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div ref={transferDialogRef} role="dialog" aria-modal="true" aria-labelledby="table-transfer-title" className="bg-slate-900 border border-slate-800 rounded-3xl max-w-4xl w-full p-4 shadow-2xl h-[85dvh] flex flex-col min-h-0">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800 mb-3">
+              <div className="flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-amber-400" />
+                <h3 id="table-transfer-title" className="text-white font-extrabold text-sm sm:text-base">{label('Ko‘chirish / hisoblarni qo‘shish')}</h3>
+              </div>
+              <button
+                type="button"
+                disabled={transferLoading}
+                onClick={() => setTransferModalOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="shrink-0 mb-3 font-semibold text-emerald-300">{[selectedTable.room, selectedTable.name || `${label('Stol #')}${selectedTable.number}`].filter(Boolean).join(' · ')}{activeOrder?.order_number ? ` · ${activeOrder.order_number}` : ''}</p>
+            {mergePreview ? <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4 text-slate-200">
+              <p className="font-bold text-base">{mergePreview.source_label} → {mergePreview.target_label}</p>
+              <p className="text-xs text-slate-400">{mergePreview.source_number} → {mergePreview.target_number}</p>
+              <p>{label('Qabul qiluvchi stolning xizmat foizi va ofitsianti qo‘llanadi.')}</p>
+              <dl className="space-y-3 text-sm">
+                <div className="flex justify-between gap-3"><dt>{label('Ofitsiant')}</dt><dd>{mergePreview.waiter_name || '—'}</dd></div>
+                <div className="flex justify-between gap-3"><dt>{label('Xizmat haqi')}</dt><dd>{mergePreview.service_fee_percent}%</dd></div>
+                <div className="flex justify-between gap-3"><dt>{label('Avvalgi jami')}</dt><dd>{(mergePreview.source_total + mergePreview.target_total).toLocaleString('uz-UZ')}</dd></div>
+                <div className="flex justify-between gap-3 text-xl font-bold text-white"><dt>{label('Yangi jami')}</dt><dd>{mergePreview.total.toLocaleString('uz-UZ')}</dd></div>
+                <div className="flex justify-between gap-3"><dt>{label('Avans')}</dt><dd>{mergePreview.deposit_amount.toLocaleString('uz-UZ')}</dd></div>
+                <div className="flex justify-between gap-3"><dt>{label('To‘lash qoldi')}</dt><dd>{mergePreview.amount_due.toLocaleString('uz-UZ')}</dd></div>
+              </dl>
+              <button type="button" disabled={transferLoading} onClick={handleMergeAccounts} className="w-full min-h-[48px] rounded-xl bg-emerald-700 font-bold disabled:opacity-40">{label(transferLoading ? 'Saqlanmoqda...' : 'Hisoblarni birlashtirish')}</button>
+              <button type="button" disabled={transferLoading} onClick={() => setMergePreview(null)} className="w-full min-h-[44px] underline">{label('Boshqa stol tanlash')}</button>
+            </div> : <>
+            <p className="text-sm text-slate-300 mb-3">{label('Bo‘sh stolga ko‘chiring yoki band stol hisobiga qo‘shing.')}</p>
+
+            <WaiterTablePicker tables={tables.filter(table => table.id !== selectedTable.id)} zone={transferZone} onZone={setTransferZone} label={label} loading={false} disabled={transferLoading} transfer onSelect={table => handleTransferTable(table.id)} />
+            </>}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={transferLoading}
+                onClick={() => setTransferModalOpen(false)}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-800 text-sm text-slate-300 font-bold hover:bg-slate-700 flex items-center"
+              >{label("Bekor qilish")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ─── Xprinter Thermal Receipt Modal ─────────────────────────── */}
       <ThermalReceiptModal
         isOpen={receiptModalOpen}
         onClose={() => setReceiptModalOpen(false)}
         title={receiptModalTitle}
         rawText={thermalReceiptText}
+        printDocument={thermalPrintDocument}
+        restaurantId={restaurantId}
         paperWidth={80}
       />
     </div>

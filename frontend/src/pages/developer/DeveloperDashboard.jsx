@@ -291,7 +291,7 @@ export const DeveloperDashboard = () => {
       {/* Add Restaurant Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text space-y-4">
+          <div className="scrollable-dialog w-full max-w-md p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text space-y-4">
             <h3 className="text-lg font-bold text-white">Yangi Restoran Qo'shish</h3>
             <form onSubmit={handleCreateRestaurant} className="space-y-3">
               <input
@@ -351,7 +351,7 @@ export const DeveloperDashboard = () => {
       {/* Pay Commission Modal */}
       {payModalRest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text space-y-4">
+          <div className="scrollable-dialog w-full max-w-md p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text space-y-4">
             <h3 className="text-lg font-bold text-white">
               Komissiya To'lovini Qayd Etish
             </h3>

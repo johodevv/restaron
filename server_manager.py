@@ -26,6 +26,9 @@ import threading
 import argparse
 from pathlib import Path
 from datetime import datetime
+from contextlib import contextmanager
+from logging.handlers import RotatingFileHandler
+import logging
 
 # Yollar
 BASE_DIR = Path(__file__).parent.resolve()
@@ -48,6 +51,37 @@ UVICORN_LOG = BASE_DIR / "uvicorn.log"
 STATUS_FILE = BASE_DIR / "server_status.json"
 
 PORT = 8000
+
+
+@contextmanager
+def supervisor_lock(path=None):
+    """One supervisor per checkout, including launches from different sessions."""
+    path = Path(path) if path is not None else BASE_DIR / "restaron.server.lock"
+    with path.open("a+b") as handle:
+        if path.stat().st_size == 0:
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        acquired = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquired = True
+        except OSError:
+            pass
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                handle.seek(0)
+                if os.name == "nt":
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 MAX_LOG_BYTES = 2 * 1024 * 1024   # 2 MB
@@ -94,9 +128,21 @@ def save_pids(uvicorn_pid: int, cloudflared_pid: int):
         "uvicorn_pid": uvicorn_pid,
         "cloudflared_pid": cloudflared_pid,
         "started_at": datetime.now().isoformat(),
+        "process_births": {},
+        "supervisor_pid": os.getpid() if 'serve' in sys.argv[1:] else -1,
     }
-    with open(PID_FILE, "w", encoding="utf-8") as f:
+    import psutil
+    for role, pid in [('uvicorn', uvicorn_pid), ('cloudflared', cloudflared_pid),
+                      ('supervisor', data['supervisor_pid'])]:
+        try:
+            if pid > 0:
+                data['process_births'][role] = psutil.Process(pid).create_time()
+        except psutil.Error:
+            pass
+    pending = PID_FILE.with_suffix('.json.pending')
+    with open(pending, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+    os.replace(pending, PID_FILE)
 
 
 def load_pids() -> dict:
@@ -125,23 +171,123 @@ def is_pid_running(pid: int) -> bool:
     if pid <= 0:
         return False
     try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, ProcessLookupError):
+        import psutil
+        return psutil.pid_exists(pid)
+    except (OSError, ValueError):
         return False
 
 
-def kill_pid(pid: int, name: str = ""):
-    if pid <= 0:
-        return
+def verified_process(pid, role, created_at=None):
+    """Identity is checkout + command + birth time, never a PID alone."""
+    import psutil
+    from tools.windows_autostart import process_role
     try:
-        if sys.platform == "win32":
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+        process = psutil.Process(pid)
+        if created_at is not None and abs(process.create_time() - created_at) > .001:
+            return None
+        command, cwd = process.cmdline(), process.cwd()
+        if role == 'uvicorn':
+            if process_role(command, cwd, BASE_DIR) != 'backend':
+                return None
+        elif role == 'supervisor':
+            if process_role(command, cwd, BASE_DIR) != 'supervisor':
+                return None
+        elif role == 'cloudflared':
+            if (not command or Path(command[0]).resolve() != CLOUDFLARED_EXE.resolve()
+                    or Path(cwd).resolve() != BASE_DIR):
+                return None
         else:
-            os.kill(pid, signal.SIGTERM)
+            return None
+        return process
+    except (psutil.Error, OSError, ValueError, TypeError):
+        return None
+
+
+def kill_pid(pid: int, name: str = "", created_at=None):
+    if pid <= 0:
+        return True
+    if created_at is None:
+        log(f'  ! {name}: eski PID yozuvi; tug‘ilgan vaqti yo‘q, jarayonga tegilmadi')
+        return False
+    import psutil
+    if not psutil.pid_exists(pid):
+        return True
+    process = verified_process(pid, name, created_at)
+    if process is None:
+        # Missing or reused IDs are never signals to terminate another process.
+        log(f'  ! {name}: loyiha jarayoni tasdiqlanmadi; PID {pid} ga tegilmadi')
+        return False
+    try:
+        import psutil
+        # Windows venv python.exe can be a launcher with a uvicorn child.
+        children = [child for child in process.children(recursive=True)
+            if any(verified_process(child.pid, role, child.create_time()) is not None
+                   for role in ('uvicorn', 'cloudflared'))]
+        targets = [process, *children]
+        for target in targets:
+            try:
+                target.terminate()  # psutil also guards against PID reuse.
+            except psutil.NoSuchProcess:
+                pass  # Parent/job exit may already have removed this child.
+        _, alive = psutil.wait_procs(targets, timeout=10)
+        for target in alive:
+            target.kill()
+        _, alive = psutil.wait_procs(alive, timeout=5)
+        if alive:
+            return False
         log(f"  OK {name} (PID {pid}) toxtatildi")
+        return True
     except Exception as e:
         log(f"  ! {name} (PID {pid}) toxtatib bolmadi: {e}")
+        return False
+
+
+def backend_is_alive():
+    from urllib.request import urlopen
+    try:
+        with urlopen(f'http://127.0.0.1:{PORT}/health/live', timeout=3) as response:
+            return response.status == 200 and json.load(response).get('status') == 'alive'
+    except Exception:
+        return False
+
+
+def supervise_backend(proc, probe=backend_is_alive, interval=10, grace=60, failures_required=3):
+    """Restart a non-responsive owned child, not a printer with an offline cable."""
+    started = time.monotonic()
+    failures = 0
+    while True:
+        try:
+            return proc.wait(timeout=interval)
+        except subprocess.TimeoutExpired:
+            if time.monotonic()-started < grace:
+                continue
+            failures = 0 if probe() else failures+1
+            if failures < failures_required:
+                continue
+            log('Backend jonli javob bermayapti; boshqariladigan qayta ishga tushirish.')
+            proc.terminate()
+            try:
+                return proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                return proc.wait(timeout=5)
+
+
+def drain_backend_log(stream, path):
+    try:
+        handler = RotatingFileHandler(path, maxBytes=MAX_LOG_BYTES, backupCount=3, encoding='utf-8')
+        handler.setFormatter(logging.Formatter('%(message)s'))
+        handler.handleError = lambda record: None
+    except OSError:
+        handler = None
+    try:
+        for line in stream:
+            if handler:
+                handler.emit(logging.LogRecord('backend', logging.INFO, '', 0, line.rstrip(), (), None))
+    finally:
+        stream.close()
+        if handler:
+            handler.close()
 
 
 def wait_for_backend(timeout=60) -> bool:
@@ -167,8 +313,11 @@ def wait_for_backend(timeout=60) -> bool:
 
 
 def start_server():
+    if not prepare_frontend():
+        return
     pids = load_pids()
-    if pids.get("uvicorn_pid") and is_pid_running(pids["uvicorn_pid"]):
+    if pids.get("uvicorn_pid") and verified_process(pids["uvicorn_pid"], 'uvicorn',
+            pids.get('process_births', {}).get('uvicorn')):
         log("Server allaqachon ishlamoqda!")
         if URL_FILE.exists():
             url = URL_FILE.read_text(encoding="utf-8").strip()
@@ -202,7 +351,7 @@ def start_server():
 
     cf_flags = 0
     if sys.platform == "win32":
-        cf_flags = 0x08000000  # CREATE_NO_WINDOW
+        cf_flags = 0x08000000 | 0x00000008  # CREATE_NO_WINDOW | DETACHED_PROCESS
 
     uvicorn_proc = subprocess.Popen(
         uvicorn_cmd,
@@ -231,12 +380,14 @@ def start_server():
         log("Cloudflare Tunnel ishga tushmoqda...")
 
         cf_token, cf_fixed_url = read_tunnel_config()
+        cf_env = os.environ.copy()
         if cf_token:
             log("  Doimiy tunnel rejimi (manzil o'zgarmaydi)")
             cf_cmd = [
                 str(CLOUDFLARED_EXE), "tunnel", "--no-autoupdate",
-                "run", "--token", cf_token,
+                "run",
             ]
+            cf_env["TUNNEL_TOKEN"] = cf_token
         else:
             cf_cmd = [
                 str(CLOUDFLARED_EXE),
@@ -250,6 +401,7 @@ def start_server():
         # cloudflared will keep running independently; it doesn't die when we close PIPE.
         cf_proc = subprocess.Popen(
             cf_cmd,
+            env=cf_env,
             cwd=str(BASE_DIR),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -332,12 +484,17 @@ def stop_server():
     uv_pid = pids.get("uvicorn_pid", -1)
     cf_pid = pids.get("cloudflared_pid", -1)
 
-    kill_pid(cf_pid, "cloudflared")
-    kill_pid(uv_pid, "uvicorn")
-
-    if sys.platform == "win32":
-        for proc_name in ["uvicorn.exe", "cloudflared.exe"]:
-            subprocess.run(["taskkill", "/F", "/IM", proc_name], capture_output=True)
+    births = pids.get('process_births', {})
+    # Stop a recorded supervisor before its backend so it cannot restart it.
+    supervisor_pid = pids.get('supervisor_pid', -1)
+    if not kill_pid(supervisor_pid, 'supervisor', births.get('supervisor')):
+        log('Nazoratchi tasdiqlanmadi; to‘xtatish davom ettirilmadi.')
+        return False
+    stopped_cf = kill_pid(cf_pid, "cloudflared", births.get('cloudflared'))
+    stopped_uv = kill_pid(uv_pid, "uvicorn", births.get('uvicorn'))
+    if not stopped_cf or not stopped_uv:
+        log('To‘xtatish to‘liq tasdiqlanmadi; PID va status dalillari saqlandi.')
+        return False
 
     for f in [URL_FILE, PID_FILE]:
         if f.exists():
@@ -348,49 +505,36 @@ def stop_server():
 
     save_status("stopped")
     log("Server toxtatildi.")
+    return True
 
 
 def show_status():
-    if STATUS_FILE.exists():
-        try:
-            with open(STATUS_FILE, "r", encoding="utf-8") as f:
-                st = json.load(f)
-            status = st.get("status", "unknown")
-            pub = st.get("public_url", "")
-            loc = st.get("local_url", "")
-            updated = st.get("updated_at", "")
-
-            print(f"\n{'='*50}")
-            print(f"RestAron Server Holati")
-            print(f"{'='*50}")
-            print(f"Holat:       {status.upper()}")
-            if pub:
-                print(f"Internet:    {pub}")
-            if loc:
-                print(f"Lokal:       {loc}")
-            if updated:
-                print(f"Yangilangan: {updated[:19]}")
-            print(f"{'='*50}\n")
-            return
-        except Exception:
-            pass
-
     pids = load_pids()
     uv_pid = pids.get("uvicorn_pid", -1)
     cf_pid = pids.get("cloudflared_pid", -1)
-    uv_running = is_pid_running(uv_pid) if uv_pid > 0 else False
-    cf_running = is_pid_running(cf_pid) if cf_pid > 0 else False
-
-    if not uv_running and not cf_running:
-        print("Server ishlamayapti. Ishga tushirish: python server_manager.py start")
-        return
+    births = pids.get('process_births', {})
+    uv_running = bool(uv_pid > 0 and births.get('uvicorn') is not None
+                      and verified_process(uv_pid, 'uvicorn', births['uvicorn']))
+    cf_running = bool(cf_pid > 0 and births.get('cloudflared') is not None
+                      and verified_process(cf_pid, 'cloudflared', births['cloudflared']))
+    healthy = backend_is_alive()
 
     print(f"\n{'='*50}")
-    print(f"FastAPI: {'Ishlayapti' if uv_running else 'Toxtatilgan'} (PID: {uv_pid})")
+    state = 'RUNNING' if uv_running and healthy else 'UNHEALTHY' if uv_running else 'NOT VERIFIED' if healthy else 'STOPPED'
+    print(f"Lokal holat: {state}")
+    print(f"FastAPI: {'Tasdiqlandi' if uv_running else 'Tasdiqlanmadi'} (PID: {uv_pid})")
     print(f"Cloudflare: {'Ishlayapti' if cf_running else 'Toxtatilgan'} (PID: {cf_pid})")
+    if uv_running and healthy:
+        from urllib.request import urlopen
+        try:
+            with urlopen(f'http://127.0.0.1:{PORT}/health', timeout=2) as response:
+                health = json.load(response)
+            print(f"Lokal release: {health.get('version', 'nomalum')}")
+        except Exception:
+            print('Lokal release: tekshirilmadi')
     if URL_FILE.exists():
         url = URL_FILE.read_text(encoding="utf-8").strip()
-        print(f"Server URL: {url}")
+        print(f"Saqlangan manzil (masofaviy holat tekshirilmadi): {url}")
     print(f"{'='*50}\n")
 
 
@@ -422,7 +566,7 @@ def read_tunnel_config():
         return None, None
     token = url = ""
     try:
-        for raw in TUNNEL_CONFIG.read_text(encoding="utf-8", errors="replace").splitlines():
+        for raw in TUNNEL_CONFIG.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
@@ -463,10 +607,12 @@ def _tunnel_supervisor(stop_event):
 
     token, fixed_url = read_tunnel_config()
     named = bool(token)
+    cf_env = os.environ.copy()
 
     if named:
         cf_cmd = [str(CLOUDFLARED_EXE), "tunnel", "--no-autoupdate",
-                  "run", "--token", token]
+                  "run"]
+        cf_env["TUNNEL_TOKEN"] = token
         log("  Doimiy tunnel rejimi (manzil o'zgarmaydi)")
         if fixed_url:
             # Doimiy manzil oldindan ma'lum — stollardagi QR kodlar
@@ -491,6 +637,7 @@ def _tunnel_supervisor(stop_event):
         try:
             cf = subprocess.Popen(
                 cf_cmd,
+                env=cf_env,
                 cwd=str(BASE_DIR),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, text=True,
@@ -531,7 +678,42 @@ def _tunnel_supervisor(stop_event):
         time.sleep(10)
 
 
+def prepare_frontend():
+    from frontend_build import ensure_frontend_build
+    try:
+        ensure_frontend_build(BASE_DIR, log)
+        return True
+    except Exception as exc:
+        log(f'XATO: {exc}')
+        return False
+
+
 def serve_forever():
+    with supervisor_lock() as acquired:
+        if not acquired:
+            log("RestAron nazoratchisi allaqachon ishlamoqda; ikkinchi nusxa ochilmadi.")
+            return
+        # Keep the handle alive until process exit. Windows then also closes its
+        # backend/tunnel descendants, so a scheduler retry cannot leave orphans.
+        child_job = attach_windows_child_job()
+        _serve_forever_locked()
+
+
+def attach_windows_child_job():
+    if os.name != "nt":
+        return None
+    import win32api
+    import win32job
+    import uuid
+    job = win32job.CreateJobObject(None, "RestAron-" + uuid.uuid4().hex)
+    info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+    info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
+    win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+    return job
+
+
+def _serve_forever_locked():
     """
     Nazoratchi rejim (Windows Scheduled Task shu rejimda ishga tushiradi).
 
@@ -545,6 +727,9 @@ def serve_forever():
     log("RestAron nazoratchi rejimi ishga tushdi (serve)")
     log(f"  Python: {VENV_PYTHON}")
     log(f"  Papka:  {BACKEND_DIR}")
+
+    if not prepare_frontend():
+        raise SystemExit(1)
 
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
@@ -592,14 +777,10 @@ def serve_forever():
         # u qulab tushsa SABABINI bilish imkoni yo'q edi. Endi alohida
         # faylga yoziladi va xato bo'lsa jurnalga ko'chiriladi.
         try:
-            uvicorn_log = open(UVICORN_LOG, "w", encoding="utf-8", errors="replace")
-        except Exception:
-            uvicorn_log = subprocess.DEVNULL
-
-        try:
             proc = subprocess.Popen(
                 cmd, cwd=str(BACKEND_DIR), env=env,
-                stdout=uvicorn_log, stderr=subprocess.STDOUT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding='utf-8', errors='replace',
                 stdin=subprocess.DEVNULL, creationflags=flags,
             )
         except Exception as e:
@@ -610,15 +791,13 @@ def serve_forever():
         log(f"  uvicorn PID {proc.pid} — port {PORT}")
         save_pids(proc.pid, 0)
         save_status("running", "", get_local_ip())
+        log_thread = threading.Thread(target=drain_backend_log, args=(proc.stdout, UVICORN_LOG), daemon=True)
+        log_thread.start()
 
-        code = proc.wait()          # jarayon tugaguncha kutamiz
+        code = supervise_backend(proc)
         uptime = time.time() - started_at
         restarts += 1
-        try:
-            if uvicorn_log is not subprocess.DEVNULL:
-                uvicorn_log.close()
-        except Exception:
-            pass
+        log_thread.join(timeout=5)
 
         log(f"  uvicorn to'xtadi (kod {code}, {uptime:.0f} sek ishladi). Qayta ishga tushirilmoqda...")
 
@@ -656,12 +835,13 @@ if __name__ == "__main__":
     elif args.action == "start":
         start_server()
     elif args.action == "stop":
-        stop_server()
+        sys.exit(0 if stop_server() else 1)
     elif args.action == "status":
         show_status()
     elif args.action == "url":
         show_url()
     elif args.action == "restart":
-        stop_server()
+        if not stop_server():
+            sys.exit(1)
         time.sleep(3)
         start_server()

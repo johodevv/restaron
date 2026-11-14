@@ -3,17 +3,20 @@ Menyu API — Kategoriyalar va Taomlar
 """
 import os
 import uuid
+import asyncio
+from pathlib import Path
 import aiofiles
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from sqlalchemy.orm import selectinload
+from sqlalchemy import select, func, delete
+from sqlalchemy.orm import selectinload, with_loader_criteria
 from typing import List, Optional
 
 from app.core.database import get_db
 from app.core.rate_limit import RateLimiter
 from app.core.image_utils import compress_image_bytes
 from app.core.disk_utils import safe_write_upload
+from app.core.kitchen_stations import menu_station, validated_menu_station
 from app.core.security import require_role
 from app.core.config import settings
 from app.models.menu import Category, MenuItem
@@ -88,7 +91,8 @@ def check_image_upload(upload_file: UploadFile) -> str:
     ctype = (upload_file.content_type or "").lower().split(";")[0].strip()
 
     if ctype in ALLOWED_IMAGE_TYPES:
-        return ext or (ctype.split("/")[-1] if "/" in ctype else "jpg")
+        inferred = ctype.split('/')[-1]
+        return ext if ext in ALLOWED_IMAGE_EXTS else ('jpg' if inferred in ('jpeg', 'pjpeg') else inferred)
     if ext in ALLOWED_IMAGE_EXTS:
         return ext
 
@@ -112,9 +116,10 @@ async def save_upload_file(upload_file: UploadFile, subfolder: str, ext: str = "
     upload_dir = os.path.join(settings.UPLOAD_DIR, subfolder)
     os.makedirs(upload_dir, exist_ok=True)
 
-    ext = ext or _image_ext(upload_file.filename) or "jpg"
+    ext = ext if ext in ALLOWED_IMAGE_EXTS else check_image_upload(upload_file)
 
-    content = await upload_file.read()
+    # Read at most the limit plus one byte, even for a spooled multipart file.
+    content = await upload_file.read(MAX_IMAGE_BYTES + 1)
     if not content:
         raise HTTPException(status_code=400, detail="Fayl bo'sh — qaytadan tanlang")
     if len(content) > MAX_IMAGE_BYTES:
@@ -131,7 +136,9 @@ async def save_upload_file(upload_file: UploadFile, subfolder: str, ext: str = "
         )
 
     # Siqish — qo'llab bo'lmasa (masalan HEIC) asl fayl saqlanadi.
-    content, ext = compress_image_bytes(content, ext)
+    content, ext = await asyncio.to_thread(compress_image_bytes, content, ext)
+    if ext not in ALLOWED_IMAGE_EXTS:
+        raise HTTPException(400, "Rasm kengaytmasi ruxsat etilmagan")
 
     file_name = f"{uuid.uuid4()}.{ext}"
     file_path = os.path.join(upload_dir, file_name)
@@ -146,15 +153,24 @@ def _remove_upload_file(url: Optional[str]) -> None:
     if not url:
         return
     try:
-        clean_url = url.lstrip("/")
-        if clean_url.startswith("uploads/"):
-            rel_path = clean_url.replace("uploads/", "", 1)
-        else:
-            rel_path = clean_url
-        file_path = os.path.join(settings.UPLOAD_DIR, rel_path)
-        if os.path.exists(file_path) and os.path.isfile(file_path):
-            os.remove(file_path)
-    except Exception:
+        # Only immutable UUID files created by this application may be removed.
+        if not url.startswith('/uploads/') or '\\' in url:
+            return
+        relative = Path(url[len('/uploads/'):])
+        if len(relative.parts) != 2 or relative.parts[0] not in ('menu_items', 'logos'):
+            return
+        if relative.suffix.lower().lstrip('.') not in ALLOWED_IMAGE_EXTS:
+            return
+        if str(uuid.UUID(relative.stem)) != relative.stem:
+            return
+        root = Path(settings.UPLOAD_DIR).resolve()
+        candidate = root / relative
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root) or candidate.is_symlink():
+            return
+        if candidate.is_file():
+            candidate.unlink()
+    except (ValueError, OSError):
         pass
 
 
@@ -163,7 +179,7 @@ def _remove_upload_file(url: Optional[str]) -> None:
              summary="Kategoriya qo'shish")
 async def create_category(
     payload: CategoryCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     category = Category(**payload.model_dump())
@@ -176,7 +192,7 @@ async def create_category(
 @router.get("/categories", response_model=List[CategoryResponse], summary="Kategoriyalar ro'yxati")
 async def list_categories(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     result = await db.execute(
         select(Category)
@@ -190,11 +206,11 @@ async def list_categories(
             summary="Kategoriya va taomlar")
 async def get_category_with_items(
     category_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     result = await db.execute(
         select(Category)
-        .options(selectinload(Category.items))
+        .options(selectinload(Category.items), with_loader_criteria(MenuItem, MenuItem.is_deleted == False))
         .where(Category.id == category_id)
     )
     category = result.scalar_one_or_none()
@@ -205,11 +221,11 @@ async def get_category_with_items(
 
 @router.get("/full/{restaurant_id}", response_model=List[CategoryWithItems],
             summary="To'liq menyu (QR sahifasi uchun)")
-async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db)):
+async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db, scope="function")):
     """Mijoz QR orqali kirganida to'liq menyuni oladi (auth kerak emas)"""
     result = await db.execute(
         select(Category)
-        .options(selectinload(Category.items))
+        .options(selectinload(Category.items), with_loader_criteria(MenuItem, MenuItem.is_deleted == False))
         .where(Category.restaurant_id == restaurant_id, Category.is_active == True)
         .order_by(Category.sort_order)
     )
@@ -221,7 +237,7 @@ async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db)):
 async def update_category(
     category_id: int,
     payload: CategoryUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Category).where(Category.id == category_id))
@@ -238,7 +254,7 @@ async def update_category(
 @router.delete("/categories/{category_id}", status_code=204, summary="Kategoriyani o'chirish")
 async def delete_category(
     category_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(Category).where(Category.id == category_id))
@@ -277,10 +293,12 @@ async def delete_category(
              summary="Taom qo'shish")
 async def create_menu_item(
     payload: MenuItemCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
-    item = MenuItem(**payload.model_dump())
+    data = payload.model_dump()
+    data['kitchen_station'] = validated_menu_station(data['kitchen_station'])
+    item = MenuItem(**data)
     db.add(item)
     await db.flush()
     await db.refresh(item)
@@ -304,7 +322,7 @@ async def create_menu_item(
 async def upload_item_image(
     item_id: int,
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     ext = check_image_upload(file)
@@ -314,13 +332,12 @@ async def upload_item_image(
     if not item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
 
-    old_image_url = item.image_url
     image_url = await save_upload_file(file, "menu_items", ext)
     item.image_url = image_url
     await db.flush()
     await db.refresh(item)
-    if old_image_url and old_image_url != image_url:
-        _remove_upload_file(old_image_url)
+    # Retain the previous immutable image for shared links/history and rollback.
+    # Reference-aware maintenance can remove unreferenced images later.
     return MenuItemResponse.model_validate(item)
 
 
@@ -328,14 +345,25 @@ async def upload_item_image(
 async def update_menu_item(
     item_id: int,
     payload: MenuItemUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(MenuItem).where(MenuItem.id == item_id))
     item = result.scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    if 'price' in data and data['price'] is None:
+        raise HTTPException(422, "Taom narxi bo'sh bo'lishi mumkin emas")
+    if 'kitchen_station' in data:
+        station = data['kitchen_station']
+        if station != item.kitchen_station or menu_station(station):
+            data['kitchen_station'] = validated_menu_station(station)
+    if any(field in data and data[field] != getattr(item, field) for field in ('is_weighted', 'unit')):
+        used = await db.scalar(select(OrderItem.id).where(OrderItem.menu_item_id == item.id).limit(1))
+        if used:
+            raise HTTPException(409, "Buyurtmalarda ishlatilgan taomning o'lchov turini almashtirmang. Yangi taom oching")
+    for field, value in data.items():
         setattr(item, field, value)
     await db.flush()
     await db.refresh(item)
@@ -345,7 +373,7 @@ async def update_menu_item(
 @router.delete("/items/{item_id}", status_code=204, summary="Taomni o'chirish")
 async def delete_menu_item(
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     result = await db.execute(select(MenuItem).where(MenuItem.id == item_id))
@@ -353,31 +381,17 @@ async def delete_menu_item(
     if not item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
 
-    # Eski buyurtmalarda ishlatilgan taomni o'chirsak, cheklar arxivi
-    # buziladi (chekda "Taom #12" bo'lib qoladi). Shuning uchun bunday
-    # taom o'chirilmaydi — uni Stop-list orqali yashirish mumkin.
-    cnt_res = await db.execute(
-        select(func.count(OrderItem.id)).where(OrderItem.menu_item_id == item.id)
-    )
-    used = cnt_res.scalar() or 0
-    if used > 0:
-        raise HTTPException(
-            status_code=400,
-            detail=f"\"{item.name}\" taomini o'chirib bo'lmaydi: u {used} ta buyurtmada "
-                   f"ishlatilgan va eski cheklarda ko'rinadi. Menyudan yashirish uchun "
-                   f"\"Stop-list\" tugmasini bosing — chek tarixi saqlanib qoladi.",
-        )
-
-    old_image_url = item.image_url
-    await db.delete(item)
-    if old_image_url:
-        _remove_upload_file(old_image_url)
+    # Keep the item and its image for historical receipts and open orders.
+    item.is_deleted = True
+    item.is_available = False
+    item.is_stop_list = True
+    await db.flush()
 
 
 @router.patch("/items/{item_id}/toggle-stop-list", response_model=MenuItemResponse, summary="Stop-List (Tugadi / Mavjud) 1 bosishda")
 async def toggle_stop_list(
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "waiter", "chef", "developer")),
 ):
     """Admin, Ofitsiant yoki Oshpaz taomni 1 bosish bilan Stop-listga kiritadi yoki chiqaradi"""
@@ -388,12 +402,15 @@ async def toggle_stop_list(
     if not item:
         raise HTTPException(status_code=404, detail="Taom topilmadi")
 
+    if item.is_deleted:
+        raise HTTPException(409, "O'chirilgan taomni stop-list orqali tiklab bo'lmaydi")
     # Holatni teskarisiga o'zgartirish
     new_stop_state = not bool(item.is_stop_list)
     item.is_stop_list = new_stop_state
     item.is_available = not new_stop_state
 
     await db.flush()
+    await db.commit()
     await db.refresh(item)
 
     # Real-time WebSocket orqali barcha ulanganlarga tarqatish

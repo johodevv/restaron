@@ -5,6 +5,7 @@ import { useCart } from '../context/CartContext';
 import { useWebSocket } from '../context/WebSocketContext';
 import { useLanguage } from '../context/LanguageContext';
 import ThemePickerModal from './ThemePickerModal';
+import { useNavigationOverlay } from '../hooks/useNavigationOverlay';
 import {
   UtensilsCrossed,
   Palette,
@@ -32,11 +33,13 @@ export const Navbar = ({
   const { connected } = useWebSocket();
   const { lang, setLang, t } = useLanguage();
   const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const hasAdminNavigation = user?.role === 'admin' || user?.role === 'cashier';
+  useNavigationOverlay('theme', themeModalOpen, setThemeModalOpen);
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full backdrop-blur-xl bg-theme-surface/80 border-b border-theme-border/60 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <header className={`app-navbar ${user ? 'staff-navbar' : ''} ${hasAdminNavigation ? 'admin-navbar' : ''} sticky top-0 z-40 w-full backdrop-blur-xl bg-theme-surface/80 border-b border-theme-border/60 transition-colors`}>
+        <div className={`max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 ${hasAdminNavigation ? 'admin-navbar-content' : ''}`}>
           {/* Logo & Brand */}
           <div
             onClick={() => {
@@ -45,13 +48,13 @@ export const Navbar = ({
             }}
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group min-w-0 shrink"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-bold shadow-glow group-hover:scale-105 transition-transform shrink-0">
-              <UtensilsCrossed className="w-5 h-5" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
+              <img src="/dunyo-logo.png" alt="Dunyo Choyxonasi logotipi" className="w-full h-full object-contain" />
             </div>
             <div className="min-w-0">
               {/* Telefonda nom bitta qatorda qoladi — ilgari ikkiga bo'linib,
                   yuqori panel siqilib ketardi. */}
-              <span className="block truncate font-extrabold text-sm sm:text-lg tracking-tight bg-gradient-to-r from-white via-white/95 to-amber-400 bg-clip-text text-transparent">
+              <span className="app-navbar-brand block truncate font-extrabold text-sm sm:text-lg tracking-tight bg-gradient-to-r from-white via-white/95 to-amber-400 bg-clip-text text-transparent">
                 Dunyo Choyxonasi
               </span>
               {tableInfo ? (
@@ -72,6 +75,8 @@ export const Navbar = ({
               )}
             </div>
           </div>
+
+          {hasAdminNavigation && <div id="admin-primary-navigation-slot" className="admin-navbar-navigation" />}
 
           {/* Action Items */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -105,7 +110,7 @@ export const Navbar = ({
             )}
 
             {/* 4 Languages Switcher (UZ | ЎЗ | RU | EN) */}
-            <div className="relative flex items-center bg-black/40 rounded-xl p-0.5 border border-theme-border/60">
+            <div className="app-navbar-languages relative flex items-center bg-black/40 rounded-xl p-0.5 border border-theme-border/60">
               {[
                 { code: 'uz', label: 'UZ' },
                 { code: 'oz', label: 'ЎЗ' },

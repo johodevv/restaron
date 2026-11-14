@@ -19,12 +19,32 @@ class TableCreate(TableBase):
 
 
 class TableUpdate(BaseModel):
-    number: Optional[int] = None
+    number: Optional[int] = Field(None, gt=0)
     name: Optional[str] = None
     room: Optional[str] = None
-    capacity: Optional[int] = None
+    capacity: Optional[int] = Field(None, gt=0)
     status: Optional[TableStatus] = None
     is_active: Optional[bool] = None
+    reserved_by_name: Optional[str] = None
+    reserved_by_phone: Optional[str] = None
+    reserved_time: Optional[str] = None
+    reserved_guests: Optional[int] = None
+    deposit_amount: Optional[float] = Field(None, ge=0, le=10_000_000_000, allow_inf_nan=False)
+    reservation_note: Optional[str] = None
+
+
+class TableReserveRequest(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    time: Optional[str] = None
+    guests: Optional[int] = None
+    reserved_by_name: Optional[str] = None
+    reserved_by_phone: Optional[str] = None
+    reserved_time: Optional[str] = None
+    reserved_guests: Optional[int] = None
+    deposit_amount: Optional[float] = Field(0.0, ge=0, le=10_000_000_000, allow_inf_nan=False)
+    note: Optional[str] = None
+    reservation_note: Optional[str] = None
 
 
 class TableResponse(TableBase):
@@ -33,9 +53,22 @@ class TableResponse(TableBase):
     qr_token: str
     qr_image_url: Optional[str] = None
     status: TableStatus
+    is_occupied: bool = False
+    active_order_id: Optional[int] = None
+    open_orders_count: int = 0
+    occupied_since: Optional[datetime] = None
+    assigned_waiter_id: Optional[int] = None
+    assigned_waiter_name: Optional[str] = None
+    assignment_expires_at: Optional[datetime] = None
     is_active: bool
     is_unlocked: bool = False
     current_pin: Optional[str] = None
+    reserved_by_name: Optional[str] = None
+    reserved_by_phone: Optional[str] = None
+    reserved_time: Optional[str] = None
+    reserved_guests: Optional[int] = None
+    deposit_amount: Optional[float] = 0.0
+    reservation_note: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

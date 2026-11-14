@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
+import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
+import { tashkentDate, reportDateRange } from '../../utils/reportDates';
 import {
   Trophy,
   Users,
@@ -15,34 +17,36 @@ import {
 
 export const WaiterKpiTab = ({ restaurantId }) => {
   const [waiterList, setWaiterList] = useState([]);
+  const [staffStatus, setStaffStatus] = useState('active');
   const [loading, setLoading] = useState(true);
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(1); // 1st of current month
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date();
-    return d.toISOString().split('T')[0];
-  });
+  const [reportError, setReportError] = useState(null);
+  const reportRequest = useRef(0);
+  const [startDate, setStartDate] = useState(() => reportDateRange('this_month').start);
+  const [endDate, setEndDate] = useState(() => tashkentDate());
 
   const fetchKpi = async () => {
+    const request = ++reportRequest.current;
     setLoading(true);
+    setReportError(null);
     try {
       const data = await api.get(
-        `/stats/waiter-kpi-detail?restaurant_id=${restaurantId}&start_date=${startDate}&end_date=${endDate}`
+        `/stats/waiter-kpi-detail?restaurant_id=${restaurantId}&start_date=${startDate}&end_date=${endDate}&staff_status=${staffStatus}`
       );
-      setWaiterList(data || []);
+      if (request === reportRequest.current) setWaiterList(data || []);
     } catch (err) {
-      console.error('Error fetching waiter KPI:', err);
+      if (request === reportRequest.current) {
+        setWaiterList([]);
+        setReportError(err.message || 'Hisobotni yuklab bo‘lmadi');
+      }
     } finally {
-      setLoading(false);
+      if (request === reportRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchKpi();
-  }, [restaurantId, startDate, endDate]);
+    return () => { reportRequest.current++; };
+  }, [restaurantId, startDate, endDate, staffStatus]);
 
   // Aggregate totals
   const totalSalesAll = waiterList.reduce((acc, w) => acc + (w.total_sales || 0), 0);
@@ -54,6 +58,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {reportError && <div role="alert" className="p-4 rounded-xl bg-red-500/10 text-red-300">{reportError}</div>}
       {/* Header */}
       <div className="p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface/85 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -80,7 +85,8 @@ export const WaiterKpiTab = ({ restaurantId }) => {
 
       {/* Date Range Selector */}
       <div className="p-4 rounded-2xl bg-black/40 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs text-theme-muted font-semibold">
+        <StaffStatusFilter value={staffStatus} onChange={setStaffStatus} />
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-theme-muted font-semibold">
           <Calendar className="w-4 h-4 text-theme-primary" />
           <span>Hisobot davri:</span>
           <input
@@ -101,7 +107,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => {
-              const d = new Date().toISOString().split('T')[0];
+              const d = tashkentDate();
               setStartDate(d);
               setEndDate(d);
             }}
@@ -111,10 +117,9 @@ export const WaiterKpiTab = ({ restaurantId }) => {
           </button>
           <button
             onClick={() => {
-              const d = new Date();
-              d.setDate(1);
-              setStartDate(d.toISOString().split('T')[0]);
-              setEndDate(new Date().toISOString().split('T')[0]);
+              const range = reportDateRange('this_month');
+              setStartDate(range.start);
+              setEndDate(range.end);
             }}
             className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 font-semibold"
           >
@@ -124,13 +129,14 @@ export const WaiterKpiTab = ({ restaurantId }) => {
       </div>
 
       {/* Metric Cards */}
+      {!reportError && <>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
             <DollarSign className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xs text-theme-muted font-bold uppercase">Umumiy Ofitsiantlar Savdosi</div>
+            <div className="text-xs text-theme-muted font-bold uppercase">Tanlangan ofitsiantlar savdosi</div>
             <div className="text-xl font-black text-white font-mono mt-0.5">
               {totalSalesAll.toLocaleString()} so'm
             </div>
@@ -211,7 +217,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
                           {w.full_name || w.username}
                         </h4>
                         <div className="text-[11px] text-theme-muted font-mono">
-                          @{w.username}
+                          @{w.username} · {staffStatuses[w.employment_status]}
                         </div>
                       </div>
                     </div>
@@ -275,6 +281,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
           })
         )}
       </div>
+      </>}
     </div>
   );
 };

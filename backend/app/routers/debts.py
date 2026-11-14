@@ -10,7 +10,9 @@ from typing import List, Optional
 
 from app.core.database import get_db
 from app.core.security import require_role
-from app.models.debt import Debt
+from app.models.debt import Debt, DebtPaymentRecord
+from app.core.transactions import lock_rows
+from app.core.idempotency import IdempotencyHandler, get_idempotency_handler
 from app.models.restaurant import Restaurant, RestaurantSettings
 from app.models.user import User
 from app.schemas.debt import (
@@ -22,15 +24,24 @@ from app.core.sms_telegram import send_sms
 router = APIRouter(prefix="/debts", tags=["📒 Qarzlar (Nasiya Daftari)"])
 
 
+def validate_debt_customer(name, phone):
+    name, phone = (name or '').strip(), (phone or '').strip()
+    if len(name) < 2 or name.lower() in {"noma'lum mijoz", "nomalum mijoz", "noma'lum", "nomalum", "unknown", "none"}:
+        raise HTTPException(400, "Nasiya uchun mijozning haqiqiy ismini kiriting")
+    if len(''.join(c for c in phone if c.isdigit())) < 7:
+        raise HTTPException(400, "Nasiya uchun mijoz telefon raqamini kiriting")
+    return name, phone
+
+
 @router.get("/", response_model=List[DebtResponse], summary="Qarzlar ro'yxati")
 async def list_debts(
     restaurant_id: int,
     status_filter: Optional[str] = Query(None, description="unpaid, partially_paid, paid"),
     search: Optional[str] = Query(None, description="Mijoz ismi yoki telefon raqami"),
-    limit: int = Query(50, le=200),
-    offset: int = 0,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "waiter", "developer")),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     """Qarzlar ro'yxatini filtrlash va qidirish bilan olish"""
     query = select(Debt).where(Debt.restaurant_id == restaurant_id)
@@ -47,7 +58,7 @@ async def list_debts(
             )
         )
 
-    query = query.order_by(Debt.created_at.desc()).offset(offset).limit(limit)
+    query = query.order_by(Debt.created_at.desc(), Debt.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
     debts = result.scalars().all()
     return debts
@@ -56,8 +67,8 @@ async def list_debts(
 @router.get("/stats", response_model=DebtStatsResponse, summary="Qarzlar bo'yicha umumiy statistika")
 async def get_debt_stats(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
 ):
     """Umumiy qarz summasi, yig'ilgan summa va qarzdorlar soni"""
     res = await db.execute(
@@ -83,15 +94,49 @@ async def get_debt_stats(
 @router.post("/", response_model=DebtResponse, status_code=201, summary="Yangi qarz qo'shish")
 async def create_debt(
     payload: DebtCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "waiter", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
-    """Yangi qarzdor qaydini yaratish"""
+    """Yangi qarzdor qaydini yaratish (faqat admin, cashier, developer)"""
+    cached = await idempotency.get_cached_response(current_user.id)
+    if cached is not None:
+        return cached
+    c_name, c_phone = validate_debt_customer(payload.customer_name, payload.customer_phone)
+
+    invalid_names = {"noma'lum mijoz", "nomalum mijoz", "noma'lum", "nomalum", "unknown", "none"}
+    if not c_name or c_name.lower() in invalid_names:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mijoz ismi kiritilishi shart ('Noma'lum Mijoz' qabul qilinmaydi)",
+        )
+
+    if not c_phone or len(c_phone) < 7:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mijoz telefon raqami kiritilishi shart",
+        )
+
+    restaurant_id = payload.restaurant_id
+    current_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if current_role != "developer" and current_user.restaurant_id:
+        restaurant_id = current_user.restaurant_id
+
+    # Linked debts are created exclusively by checkout, in the same transaction
+    # as the final amount and receipt. Manual entries cannot pre-empt checkout.
+    if payload.order_id is not None:
+        from app.models.order import Order
+        linked = await db.scalar(select(Order.id).where(
+            Order.id == payload.order_id, Order.restaurant_id == restaurant_id))
+        if linked is None:
+            raise HTTPException(404, "Buyurtma ushbu restoranda topilmadi")
+        raise HTTPException(409, "Buyurtma nasiyasini kassa to'lov oynasida rasmiylashtiring")
+
     debt = Debt(
-        restaurant_id=payload.restaurant_id,
+        restaurant_id=restaurant_id,
         order_id=payload.order_id,
-        customer_name=payload.customer_name,
-        customer_phone=payload.customer_phone,
+        customer_name=c_name,
+        customer_phone=c_phone,
         amount=payload.amount,
         paid_amount=0.0,
         remaining_amount=payload.amount,
@@ -102,14 +147,22 @@ async def create_debt(
     db.add(debt)
     await db.flush()
     await db.refresh(debt)
-    return debt
+    from app.core.audit import log_audit_event
+    audit = await log_audit_event(db, restaurant_id, 'debt_created', user=current_user,
+        entity_type='debt', entity_id=debt.id, details={'amount': debt.amount})
+    if audit is None:
+        raise HTTPException(503, 'Qarz tarixi saqlanmadi. Qayta urining.')
+    response = DebtResponse.model_validate(debt)
+    await idempotency.save_response(current_user.id, response.model_dump(mode='json'), 201)
+    # Debt, audit, reservation and replay response commit together in get_db.
+    return response
 
 
 @router.get("/{debt_id}", response_model=DebtResponse, summary="Alohida qarz ma'lumoti")
 async def get_debt(
     debt_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "waiter", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "waiter", "developer")),
 ):
     result = await db.execute(select(Debt).where(Debt.id == debt_id))
     debt = result.scalar_one_or_none()
@@ -122,10 +175,15 @@ async def get_debt(
 async def pay_debt(
     debt_id: int,
     payload: DebtPayment,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "waiter", "developer")),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
-    """Qarzga to'lov kiritish"""
+    """Qarzga to'lov kiritish (faqat admin, cashier, developer)"""
+    cached = await idempotency.get_cached_response(current_user.id)
+    if cached is not None:
+        return cached
+    await lock_rows(db, Debt, [debt_id])
     result = await db.execute(select(Debt).where(Debt.id == debt_id))
     debt = result.scalar_one_or_none()
     if not debt:
@@ -148,6 +206,8 @@ async def pay_debt(
 
     debt.paid_amount = round(min(debt.amount or 0.0, (debt.paid_amount or 0.0) + payload.payment_amount), 2)
     debt.remaining_amount = round(max(0.0, (debt.amount or 0.0) - debt.paid_amount), 2)
+    db.add(DebtPaymentRecord(debt_id=debt.id, restaurant_id=debt.restaurant_id,
+                            user_id=current_user.id, amount=payload.payment_amount, note=payload.note))
 
     if debt.remaining_amount <= 0:
         debt.status = "paid"
@@ -178,14 +238,16 @@ async def pay_debt(
         },
     )
 
-    return debt
+    response = DebtResponse.model_validate(debt)
+    await idempotency.save_response(current_user.id, response)
+    return response
 
 
 @router.post("/{debt_id}/send-sms", summary="Qarzdorga SMS eslatma yuborish")
 async def send_debt_sms(
     debt_id: int,
     payload: Optional[SendSMSRequest] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Admin qarzdorning telefon raqamiga eslatma SMS yuboradi"""
@@ -237,11 +299,15 @@ async def send_debt_sms(
 @router.delete("/{debt_id}", status_code=204, summary="Qarzni o'chirish")
 async def delete_debt(
     debt_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
+    await lock_rows(db, Debt, [debt_id])
     result = await db.execute(select(Debt).where(Debt.id == debt_id))
     debt = result.scalar_one_or_none()
     if not debt:
         raise HTTPException(status_code=404, detail="Qarz topilmadi")
+    if debt.order_id is not None or (debt.paid_amount or 0) > 0 or await db.scalar(
+            select(DebtPaymentRecord.id).where(DebtPaymentRecord.debt_id == debt_id).limit(1)):
+        raise HTTPException(409, "To'lov tarixi yoki buyurtmasi bor qarzni o'chirish mumkin emas")
     await db.delete(debt)

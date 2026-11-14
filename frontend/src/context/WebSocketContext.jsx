@@ -1,22 +1,62 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from './AuthContext';
+import { openSocketConnection } from '../utils/socketConnection';
+import { openHttpEventConnection } from '../utils/httpEventConnection';
 
 const WebSocketContext = createContext(null);
 
-export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }) => {
+export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, qrToken = null }) => {
   const { user, token } = useAuth();
   const [connected, setConnected] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [lastEvent, setLastEvent] = useState(null);
-  const wsRef = useRef(null);
+  const [connectionError, setConnectionError] = useState(null);
+  const [connectionPhase, setConnectionPhase] = useState('connecting');
+  const connectionRef = useRef(null);
+  const reconnect = useCallback(() => connectionRef.current?.retryNow(), []);
   const listenersRef = useRef(new Map());
+  const audioCtxRef = useRef(null);
 
-  // Browser Audio Notification (Chime effect using Web Audio API so no external mp3 required!)
-  const playChime = useCallback((type = 'info') => {
+  // AudioContext: bitta umumiy instansiya (useRef), har chimeda yangisi yaratilmaydi
+  const getAudioContext = useCallback(() => {
+    if (!audioCtxRef.current) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        audioCtxRef.current = new AudioContextClass();
+      }
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  // Birinchi foydalanuvchi bosishida (pointerdown, bir marta) uni unlock qilish
+  useEffect(() => {
+    const unlockAudio = () => {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, [getAudioContext]);
+
+  // Browser Audio Notification (Chime effect using Web Audio API)
+  const playChime = useCallback(async (type = 'info') => {
     try {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContext) return;
-      const ctx = new AudioContext();
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      // Chalishdan oldin resume()
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
@@ -51,17 +91,21 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
     } catch (e) {
       console.warn('Audio chime unsupported or blocked:', e);
     }
-  }, []);
+  }, [getAudioContext]);
 
+  // Bildirishnoma qo'shish
   const addNotification = useCallback((notif) => {
     const id = Date.now() + Math.random();
     const newNotif = { id, timestamp: new Date(), ...notif };
     setNotifications((prev) => [newNotif, ...prev.slice(0, 19)]);
 
-    // 6 soniyadan keyin avtomatik yopish
-    setTimeout(() => {
-      setNotifications((prev) => prev.filter((n) => n.id !== id));
-    }, 6000);
+    // 6. call_waiter turi uchun avtomatik yo'qolish o'chirilgan (foydalanuvchi yopguncha tursin)
+    const isCallWaiter = notif.eventType === 'call_waiter' || notif.type === 'call_waiter' || notif.isCallWaiter;
+    if (!isCallWaiter && !notif.persistent) {
+      setTimeout(() => {
+        setNotifications((prev) => prev.filter((n) => n.id !== id));
+      }, 6000);
+    }
   }, []);
 
   const removeNotification = (id) => {
@@ -70,7 +114,10 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
 
   useEffect(() => {
     const targetRestId = user?.restaurant_id || restaurantId;
-    if (!targetRestId) return;
+    setConnected(false);
+    setConnectionPhase('connecting');
+    setConnectionError(null);
+    if (!targetRestId || (!token && (!tableId || !qrToken)) || (token && !user)) return;
 
     let wsUrl = '';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -90,48 +137,62 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
     const params = new URLSearchParams();
     if (token) params.append('token', token);
     if (tableId) params.append('table_id', tableId);
+    if (!token && qrToken) params.append('qr_token', qrToken);
 
-    wsUrl = `${baseWs}/${targetRestId}?${params.toString()}`;
+    wsUrl = `${baseWs.replace(/\/+$/, '')}/${targetRestId}?${params.toString()}`;
 
-    let socket;
-    let pingInterval;
-    let reconnectTimeout;
-
-    const connect = () => {
-      try {
-        socket = new WebSocket(wsUrl);
-        wsRef.current = socket;
-
-        socket.onopen = () => {
-          setConnected(true);
-          // Ping/pong keepalive
-          pingInterval = setInterval(() => {
-            if (socket.readyState === WebSocket.OPEN) {
-              socket.send(JSON.stringify({ type: 'ping' }));
-            }
-          }, 25000);
-        };
-
-        socket.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            setLastEvent(data);
-
+    let established = false, fallback, fallbackReady = false, socketReady = false, fallbackTimer;
+    const publishState = value => {
+      setConnected(value);
+      setConnectionPhase(value ? 'connected' : established ? 'reconnecting' : 'connecting');
+      if (value) {
+        established = true; setConnectionError(null);
+        window.dispatchEvent(new Event('restaron:ws-open'));
+      }
+    };
+    const denied = code => {
+      setConnected(false); setConnectionPhase('denied');
+      if (code === 4401) window.dispatchEvent(new Event('restaron:unauthorized'));
+      else setConnectionError('Bu restoran uchun ulanishga ruxsat yo‘q. Qayta kiring.');
+    };
+    const handleMessage = data => {
+        if (data.type === 'session_revoked' && data.user_id === user?.id) {
+          window.dispatchEvent(new Event('restaron:unauthorized'));
+          return;
+        }
+        setLastEvent(data);
             // Audio & Toast triggers
-            if (data.type === 'new_order') {
+            if (data.type === 'new_order' && !(user?.role === 'waiter' && data.waiter_id === user.id)) {
               playChime('urgent');
               addNotification({
                 type: 'urgent',
                 title: `🔔 Yangi buyurtma — Stol #${data.table_number}`,
                 message: `${data.order_number} keldi. Jami: ${(data.total || 0).toLocaleString()} so'm`,
               });
+            } else if (data.type === 'kitchen_item_cancelled' && ['admin', 'developer'].includes(user?.role)) {
+              playChime('urgent');
+              addNotification({ type: 'warning', title: 'Oshxonadagi taom bekor qilindi',
+                message: `${data.waiter_name}: ${data.dish_name} × ${data.cancelled_qty}. Stol: ${data.table ?? 'stolsiz'}.` });
             } else if (data.type === 'call_waiter') {
               playChime('urgent');
+              // 5. navigator.vibrate mavjud bo'lsa call_waiter chaqiruvida [200, 100, 200]
+              if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                try {
+                  navigator.vibrate([200, 100, 200]);
+                } catch (vErr) {}
+              }
+              // 6. call_waiter uchun avtomatik yo'qolish o'chirilgan
               addNotification({
+                eventType: 'call_waiter',
+                callId: data.id,
                 type: 'urgent',
                 title: `🙋 Ofitsiant chaqirildi — Stol #${data.table_number}`,
                 message: data.note || "Mijoz ofitsiant yordamini kutmoqda",
               });
+            } else if (data.type === 'call_completed') {
+              const resolvedIds = new Set(data.resolved_call_ids || [data.call_id]);
+              setNotifications((prev) => prev.filter((n) =>
+                n.eventType !== 'call_waiter' || !resolvedIds.has(n.callId)));
             } else if (data.type === 'order_ready') {
               playChime('success');
               addNotification({
@@ -154,35 +215,50 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
 
             const anyListeners = listenersRef.current.get('*') || [];
             anyListeners.forEach((cb) => cb(data));
-          } catch (err) {
-            console.error('WS parse error:', err);
-          }
-        };
-
-        socket.onclose = () => {
-          setConnected(false);
-          clearInterval(pingInterval);
-          // Auto reconnect after 4 seconds
-          reconnectTimeout = setTimeout(connect, 4000);
-        };
-
-        socket.onerror = () => {
-          socket.close();
-        };
-      } catch (err) {
-        console.error('WS Connection error:', err);
-        reconnectTimeout = setTimeout(connect, 4000);
-      }
     };
-
-    connect();
-
+    const startFallback = () => {
+      if (fallback || !token || !user || socketReady) return;
+      const endpoint = new URL(wsUrl);
+      endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
+      endpoint.pathname = endpoint.pathname.replace(/\/ws\/[^/]+$/, `/ws/events/${targetRestId}`);
+      endpoint.search = '';
+      fallback = openHttpEventConnection({url:endpoint.href, token, onMessage:handleMessage, onDenied:denied,
+        onState: value => { fallbackReady = value; if (!socketReady) publishState(value); }});
+    };
+    const connection = openSocketConnection({
+      url: wsUrl,
+      onRetry: () => { if (!fallbackReady) setConnectionPhase('reconnecting'); startFallback(); },
+      onState: value => {
+        socketReady = value;
+        if(value){clearTimeout(fallbackTimer);fallback?.dispose();fallback=undefined;fallbackReady=false;publishState(true);}
+        else if(!fallbackReady)publishState(false);
+      },
+      onDenied: denied,
+      onMessage: handleMessage,
+    });
+    // A stalled Upgrade must not hold up staff until every WebSocket retry fails.
+    if (!socketReady) fallbackTimer = setTimeout(startFallback, 4000);
+    const controls = { retryNow() { if (navigator.onLine === false) return; connection.retryNow(); fallback?.retryNow(); } };
+    connectionRef.current = controls;
+    const resume = () => { if (navigator.onLine === false) return; connection.resume(); fallback?.resume(); };
+    const offline = () => { connection.pause(); fallback?.pause(); socketReady = false; fallbackReady = false; publishState(false); };
+    const onVisible = () => { if (document.visibilityState === 'visible') resume(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', resume);
+    window.addEventListener('offline', offline);
+    window.addEventListener('pageshow', resume);
+    if (navigator.onLine === false) offline();
     return () => {
-      clearInterval(pingInterval);
-      clearTimeout(reconnectTimeout);
-      if (socket) socket.close();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('pageshow', resume);
+      connection.dispose();
+      clearTimeout(fallbackTimer);
+      fallback?.dispose();
+      if (connectionRef.current === controls) connectionRef.current = null;
     };
-  }, [token, user?.restaurant_id, restaurantId, tableId, playChime, addNotification]);
+  }, [token, user?.id, user?.role, user?.restaurant_id, restaurantId, tableId, qrToken, playChime, addNotification]);
 
   const addEventListener = useCallback((type, callback) => {
     if (!listenersRef.current.has(type)) {
@@ -200,7 +276,11 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
     <WebSocketContext.Provider
       value={{
         connected,
+        connectionError,
+        connectionPhase,
+        reconnect,
         notifications,
+        addNotification,
         removeNotification,
         lastEvent,
         addEventListener,
@@ -213,3 +293,4 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null }
 };
 
 export const useWebSocket = () => useContext(WebSocketContext);
+export default WebSocketContext;

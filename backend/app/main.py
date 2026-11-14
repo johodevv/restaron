@@ -2,12 +2,14 @@
 RestAron — Asosiy FastAPI ilovasi
 """
 import os
+import asyncio
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 import sys
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 if sys.platform == "win32":
@@ -31,11 +33,15 @@ os.makedirs(os.path.join(settings.UPLOAD_DIR, "logos"), exist_ok=True)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def _lifespan_unlocked(app: FastAPI):
     """Startup va shutdown hodisalari"""
+    from app.core.logging import install_token_redaction
+    install_token_redaction()
+    from app.core.windows_transport import install_windows_socket_cleanup
+    install_windows_socket_cleanup()
     # Jadvallarni yaratish
     await create_tables()
-    if os.getenv("DISABLE_AUTO_SEED", "false").lower() not in ("1", "true", "yes"):
+    if settings.AUTO_SEED:
         try:
             from seed import seed
             await seed()
@@ -43,18 +49,40 @@ async def lifespan(app: FastAPI):
             print(f"[WARN] Auto seed xatosi: {e}")
 
     # Printer retry queue workerni ishga tushirish
-    from app.core.printer_queue import printer_queue
-    printer_queue.start_worker()
+    from app.core.printer_queue import start_printer_worker, stop_printer_worker
+    start_printer_worker()
 
     # WebSocket heartbeat monitorini ishga tushirish
     from app.websockets.manager import manager as ws_manager
     ws_manager.start_heartbeat(interval_seconds=25, timeout_seconds=60)
+    from app.core.maintenance import maintenance_loop
+    maintenance_task = asyncio.create_task(maintenance_loop())
 
     print(f"[OK] {settings.APP_NAME} ishga tushdi!")
-    yield
-    await ws_manager.stop_heartbeat()
-    await printer_queue.stop_worker()
-    print("[STOP] Server to'xtatildi.")
+    try:
+        yield
+    finally:
+        maintenance_task.cancel()
+        await asyncio.gather(maintenance_task, return_exceptions=True)
+        await ws_manager.stop_heartbeat()
+        await stop_printer_worker()
+        from app.routers.orders import _bg_tasks
+        tasks = [task for task in _bg_tasks if task.get_loop() is asyncio.get_running_loop()]
+        if tasks:
+            _, pending = await asyncio.wait(tasks, timeout=10)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        print("[STOP] Server to'xtatildi.")
+
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from app.core.instance_guard import application_instance_lock
+    async with application_instance_lock():
+        async with _lifespan_unlocked(app):
+            yield
 
 
 docs_enabled = bool(settings.DEBUG or getattr(settings, "ENABLE_DOCS", False))
@@ -106,6 +134,8 @@ def build_cors_regex() -> str:
 
 
 # CORS — Restoran ichki Wi-Fi tarmog'i, mobil telefonlar va xavfsiz domenlar
+from app.core.request_limits import RequestSizeLimitMiddleware
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=build_cors_regex(),
@@ -114,6 +144,9 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+from app.core.telemetry import RequestTimingMiddleware
+app.add_middleware(RequestTimingMiddleware, detailed_headers=settings.PERF_HEADERS)
 
 # ─── Static fayllar (rasmlar, QR kodlar) ──────────────────────────
 #
@@ -168,6 +201,10 @@ app.include_router(ws, prefix="/api/v1")
 app.include_router(debts, prefix="/api/v1")
 app.include_router(receipts, prefix="/api/v1")
 app.include_router(audit, prefix="/api/v1")
+from app.routers.pos import router as pos_router
+app.include_router(pos_router, prefix="/api/v1")
+from app.routers.kitchen import router as kitchen_router
+app.include_router(kitchen_router, prefix="/api/v1")
 
 
 # ─── Health Check ─────────────────────────────────────────
@@ -220,6 +257,11 @@ def read_app_version() -> dict:
 APP_VERSION = read_app_version()
 
 
+@app.get('/health/live', include_in_schema=False)
+async def liveness():
+    return {'status': 'alive'}
+
+
 @app.get("/health", tags=["🏥 Health Check"])
 async def health():
     """
@@ -235,12 +277,19 @@ async def health():
     db_status = "connected"
     db_latency_ms = None
     is_db_healthy = True
+    printer_counts = {}
+    oldest_print_age = 0
 
     start_time = datetime.now()
     try:
-        from sqlalchemy import text
+        from sqlalchemy import text, select, func
+        from app.models.print_job import PrintJob
         async with async_session_factory() as session:
             await session.execute(text("SELECT 1"))
+            rows = (await session.execute(select(PrintJob.status, func.count(PrintJob.id), func.min(PrintJob.created_at)).where(
+                PrintJob.status.in_(['pending', 'printing', 'paused', 'uncertain'])).group_by(PrintJob.status))).all()
+            printer_counts = {row[0]:row[1] for row in rows}
+            oldest_print_age = max([max(0, (datetime.now(timezone.utc)-row[2]).total_seconds()) for row in rows if row[2]] or [0])
         db_latency_ms = round((datetime.now() - start_time).total_seconds() * 1000, 2)
     except Exception as e:
         db_status = f"unhealthy: {str(e)}"
@@ -256,9 +305,19 @@ async def health():
         status_code = 503
     elif not disk_healthy:
         status_str = "warning_disk_low"
+    elif printer_counts.get('paused') or printer_counts.get('uncertain') or oldest_print_age > 60:
+        status_str = 'degraded_printer'
+    from app.core.maintenance import backup_status
+    current_backup = backup_status()
+    if status_str == 'healthy' and (current_backup['last_error'] or current_backup['stale']):
+        status_str = 'warning_backup'
 
     content = {
         "status": status_str,
+        "ready": is_db_healthy and disk_healthy,
+        "printer_queue": printer_counts,
+        "oldest_print_age_seconds": round(oldest_print_age, 1),
+        "backup": current_backup,
         "database": {
             "status": db_status,
             "latency_ms": db_latency_ms,
@@ -301,10 +360,23 @@ if os.path.exists(frontend_dist) and os.path.exists(os.path.join(frontend_dist, 
         )
         if any(full_path.startswith(p) for p in BACKEND_PREFIXES):
             raise HTTPException(status_code=404, detail="Not found")
-        file_path = os.path.join(frontend_dist, full_path)
-        if os.path.exists(file_path) and os.path.isfile(file_path):
-            return FileResponse(file_path)
-        return FileResponse(os.path.join(frontend_dist, "index.html"))
+
+        if "\x00" in full_path:
+            raise HTTPException(status_code=404, detail="Not found")
+
+        root = os.path.realpath(frontend_dist)
+        target = os.path.realpath(os.path.join(root, full_path))
+        index_file = os.path.join(root, "index.html")
+
+        try:
+            if os.path.commonpath([root, target]) != root:
+                return FileResponse(index_file)
+        except ValueError:
+            return FileResponse(index_file)
+
+        if os.path.isfile(target):
+            return FileResponse(target)
+        return FileResponse(index_file)
 else:
     @app.get("/", tags=["🏠 Asosiy"])
     async def root():

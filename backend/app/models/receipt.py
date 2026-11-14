@@ -1,10 +1,11 @@
+from app.core.types import UTCDateTime
 """
 Cheklar Arxivi va Smena Hisobotlari (X/Z Report) modellari
 Xprinter uchun barcha ma'lumotlar 3 yilgacha saqlanadi
 """
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func, JSON
+    Text, ForeignKey, func, JSON, Index
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -15,6 +16,7 @@ class ReceiptArchive(Base):
     3 yilgacha arxivda saqlanadigan cheklar snapshot'i
     """
     __tablename__ = "receipt_archives"
+    __table_args__ = (Index('ix_receipts_restaurant_created_id', 'restaurant_id', 'created_at', 'id'),)
 
     id = Column(Integer, primary_key=True, index=True)
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -41,6 +43,7 @@ class ReceiptArchive(Base):
     card_amount = Column(Float, default=0.0)
     click_amount = Column(Float, default=0.0)
     debt_amount = Column(Float, default=0.0)
+    advance_amount = Column(Float, default=0.0, nullable=False)
 
     # Mahsulotlar (JSON formatida to'liq nusxasi)
     items_json = Column(JSON, nullable=True)
@@ -48,8 +51,10 @@ class ReceiptArchive(Base):
     notes = Column(Text, nullable=True)
     # Xprinter uchun tayyorlangan matn (58mm/80mm format)
     raw_text = Column(Text, nullable=True)
+    print_document = Column(JSON, nullable=True)
+    kitchen_dispatch = Column(JSON, nullable=True)
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    created_at = Column(UTCDateTime(), server_default=func.now(), index=True)
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="receipt_archives")
@@ -72,8 +77,8 @@ class ShiftReport(Base):
     shift_number = Column(Integer, default=1)
     report_type = Column(String(20), default="z_report")  # "x_report" yoki "z_report"
 
-    opened_at = Column(DateTime(timezone=True), nullable=True)
-    closed_at = Column(DateTime(timezone=True), nullable=True)
+    opened_at = Column(UTCDateTime(), nullable=True)
+    closed_at = Column(UTCDateTime(), nullable=True)
 
     total_orders = Column(Integer, default=0)
     total_sales = Column(Float, default=0.0)
@@ -81,6 +86,7 @@ class ShiftReport(Base):
     total_card = Column(Float, default=0.0)
     total_click = Column(Float, default=0.0)
     total_debt = Column(Float, default=0.0)
+    total_delivery_fee = Column(Float, nullable=False, default=0, server_default="0")
     total_service_fee = Column(Float, default=0.0)
     total_waiter_earnings = Column(Float, default=0.0)
 
@@ -89,7 +95,7 @@ class ShiftReport(Base):
     items_breakdown = Column(JSON, nullable=True)
 
     is_closed = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(UTCDateTime(), server_default=func.now())
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="shift_reports")

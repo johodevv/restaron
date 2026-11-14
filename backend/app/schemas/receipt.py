@@ -1,7 +1,7 @@
 """
 Cheklar Arxivi va Smena Hisobotlari Pydantic sxemalari
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List, Any, Dict
 from datetime import datetime
 
@@ -24,13 +24,14 @@ class ReceiptArchiveResponse(BaseModel):
     card_amount: float
     click_amount: float
     debt_amount: float
+    advance_amount: float = 0
     items_json: Optional[Any] = None
     notes: Optional[str] = None
     raw_text: Optional[str] = None
+    print_document: Optional[Dict[str, Any]] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ShiftReportCreate(BaseModel):
@@ -57,6 +58,7 @@ class ShiftReportResponse(BaseModel):
     total_card: float
     total_click: float
     total_debt: float
+    total_delivery_fee: float = 0
     total_service_fee: float
     total_waiter_earnings: float
     waiter_breakdown: Optional[Any] = None
@@ -68,5 +70,4 @@ class ShiftReportResponse(BaseModel):
     open_orders_warning: Optional[str] = None
     open_orders_count: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

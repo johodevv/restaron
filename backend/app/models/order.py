@@ -1,10 +1,11 @@
+from app.core.types import UTCDateTime
 """
 Buyurtmalar va Buyurtma Elementlari modellari
 """
 import enum
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func, Enum as SAEnum
+    Text, ForeignKey, func, JSON, Enum as SAEnum
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -37,6 +38,8 @@ class CallStatus(str, enum.Enum):
 
 class Order(Base):
     __tablename__ = "orders"
+    version = Column(Integer, nullable=False, default=1)
+    __mapper_args__ = {'version_id_col': version}
 
     id = Column(Integer, primary_key=True, index=True)
     order_number = Column(String(20), unique=True, nullable=False, index=True)  # #0001
@@ -44,6 +47,7 @@ class Order(Base):
     restaurant_id = Column(Integer, ForeignKey("restaurants.id"), nullable=False)
     table_id = Column(Integer, ForeignKey("tables.id"), nullable=True)  # NULL for delivery/takeaway
     waiter_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # Tayinlangan ofitsiant
+    merged_into_order_id = Column(Integer, ForeignKey("orders.id"), nullable=True)
 
     # Mijoz ma'lumoti (ixtiyoriy)
     customer_name = Column(String(100), nullable=True)
@@ -62,6 +66,8 @@ class Order(Base):
     # Moliyaviy va To'lovlar
     subtotal = Column(Float, default=0.0)                # Taomlar yig'indisi (chegirmasiz)
     service_fee_percent = Column(Float, default=12.0)    # Xizmat haqi foizi (masalan 12%, 13%)
+    delivery_fee_mode = Column(String(12), nullable=True)
+    service_fee_fixed = Column(Float, nullable=False, default=0, server_default="0")
     service_fee_amount = Column(Float, default=0.0)     # Xizmat haqi summasi
     discount = Column(Float, default=0.0)                # Chegirma
     total = Column(Float, default=0.0)                   # Jami to'lov (subtotal + service_fee - discount)
@@ -73,6 +79,7 @@ class Order(Base):
     card_amount = Column(Float, default=0.0)            # Карта
     click_amount = Column(Float, default=0.0)           # Click/Payme
     debt_amount = Column(Float, default=0.0)            # Nasiya / Qarz
+    advance_amount = Column(Float, default=0.0, nullable=False)
 
     # Ofitsiant ulushi (KPI / Заработок)
     waiter_share_percent = Column(Float, default=0.0)
@@ -84,13 +91,13 @@ class Order(Base):
     call_note = Column(String(300), nullable=True)  # Chaqiruv sababi
 
     # Vaqtlar
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    confirmed_at = Column(DateTime(timezone=True), nullable=True)
-    preparing_at = Column(DateTime(timezone=True), nullable=True)
-    ready_at = Column(DateTime(timezone=True), nullable=True)
-    served_at = Column(DateTime(timezone=True), nullable=True)
-    closed_at = Column(DateTime(timezone=True), nullable=True)   # Smena/Stol yopilgan vaqt
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    created_at = Column(UTCDateTime(), server_default=func.now())
+    confirmed_at = Column(UTCDateTime(), nullable=True)
+    preparing_at = Column(UTCDateTime(), nullable=True)
+    ready_at = Column(UTCDateTime(), nullable=True)
+    served_at = Column(UTCDateTime(), nullable=True)
+    closed_at = Column(UTCDateTime(), nullable=True)   # Smena/Stol yopilgan vaqt
+    updated_at = Column(UTCDateTime(), onupdate=func.now())
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="orders")
@@ -109,6 +116,8 @@ class OrderItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
     menu_item_id = Column(Integer, ForeignKey("menu_items.id"), nullable=False)
+    name_snapshot = Column(String(200), nullable=True)
+    kitchen_dispatches = Column(JSON, nullable=True)
 
     quantity = Column(Integer, nullable=False, default=1)
     unit_price = Column(Float, nullable=False)          # Buyurtma vaqtidagi narx
@@ -135,7 +144,7 @@ class OrderItem(Base):
 
     # Oshxona yuborilganlik holati (Oshxona begunogi)
     sent_to_kitchen = Column(Boolean, default=False)
-    sent_to_kitchen_at = Column(DateTime(timezone=True), nullable=True)
+    sent_to_kitchen_at = Column(UTCDateTime(), nullable=True)
     # Shu qatordan oshxonaga ALLAQACHON nechta yuborilgan.
     # Ofitsiant 1 somsa yuborgandan keyin yana 1 somsa qo'shsa, oshxonaga
     # faqat YANGI 1 ta chiqishi kerak ("2 somsa" emas). Shuning uchun
@@ -144,9 +153,10 @@ class OrderItem(Base):
 
     # Oshpaz paneli uchun
     is_prepared = Column(Boolean, default=False)        # Tayyorlandimi
-    prepared_at = Column(DateTime(timezone=True), nullable=True)
+    prepared_quantity = Column(Integer, default=0, nullable=False)
+    prepared_at = Column(UTCDateTime(), nullable=True)
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(UTCDateTime(), server_default=func.now())
 
     # Relationships
     order = relationship("Order", back_populates="items")

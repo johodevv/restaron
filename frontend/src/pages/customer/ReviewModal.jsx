@@ -4,7 +4,7 @@ import api from '../../utils/api';
 import confetti from 'canvas-confetti';
 import { X, Heart, Send, CheckCircle2, Loader2 } from 'lucide-react';
 
-export const ReviewModal = ({ isOpen, onClose, order }) => {
+export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
   const [foodRating, setFoodRating] = useState(5);
   const [serviceRating, setServiceRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -22,6 +22,7 @@ export const ReviewModal = ({ isOpen, onClose, order }) => {
       await api.post('/reviews/', {
         restaurant_id: order.restaurant_id,
         order_id: order.id,
+        qr_token: qrToken,
         waiter_id: order.waiter_id || undefined,
         customer_name: customerName.trim() || undefined,
         food_rating: foodRating,
@@ -45,7 +46,7 @@ export const ReviewModal = ({ isOpen, onClose, order }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-md p-6 rounded-2xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text relative">
+      <div className="scrollable-dialog w-full max-w-md p-6 rounded-2xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text relative">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-white/10 text-theme-muted hover:text-white transition-colors"

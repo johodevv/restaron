@@ -1,25 +1,45 @@
 import os
 import socket
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, case
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
+
+from app.core.timeutil import (
+    UZ_TZ,
+    to_uz,
+    uz_now,
+    uz_day_bounds_utc,
+    uz_range_bounds_utc,
+    format_uz,
+)
 
 from app.core.database import get_db
 from app.core.security import require_role
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.menu import MenuItem
 from app.models.table import Table
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, StaffStatusFilter
 from app.models.review import Review
 
 router = APIRouter(prefix="/stats", tags=["📊 Statistika"])
 
 
+
+import time
+
+_cached_lan_info = None
+_cached_lan_info_time = 0.0
+
 @router.get("/lan-info", summary="Server tarmog'i IP manzillari")
 async def get_lan_info():
     """QR kodlar telefon orqali ochilishi uchun serverning lokal va internet manzillarini aniqlash"""
+    global _cached_lan_info, _cached_lan_info_time
+    now = time.time()
+    if _cached_lan_info and (now - _cached_lan_info_time < 60.0):
+        return _cached_lan_info
+
     # 1. Server public (Cloudflare tunnel) manzilini tekshirish
     public_url = None
     possible_paths = [
@@ -64,7 +84,7 @@ async def get_lan_info():
     local_url = f"http://{primary}:8000" if primary != "localhost" else "http://localhost:8000"
     suggested = public_url if public_url else local_url
 
-    return {
+    res = {
         "primary_ip": primary,
         "available_ips": ips,
         "public_url": public_url,
@@ -73,30 +93,43 @@ async def get_lan_info():
         "suggested_backend_url": suggested,
         "mode": "internet" if public_url else "local_wifi",
     }
+    _cached_lan_info = res
+    _cached_lan_info_time = now
+    return res
 
 
 @router.get("/dashboard", summary="Admin Dashboard")
 async def get_dashboard(
     restaurant_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Asosiy statistika (kunlik)"""
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    today_end = today_start + timedelta(days=1)
+    # Bugungi kun chegaralari (UZ 00:00:00 - 24:00:00 ga mos UTC vaqt)
+    today_start_utc, today_end_utc = uz_day_bounds_utc()
 
     # Bugungi buyurtmalar
     today_orders = await db.execute(
         select(func.count(Order.id), func.sum(Order.total))
         .where(
             Order.restaurant_id == restaurant_id,
-            Order.created_at >= today_start,
-            Order.created_at < today_end,
+            Order.created_at >= today_start_utc,
+            Order.created_at < today_end_utc,
             Order.status != OrderStatus.CANCELLED,
         )
     )
-    orders_count, total_revenue = today_orders.one()
-    total_revenue = total_revenue or 0.0
+    orders_count, order_total_amount = today_orders.one()
+    paid_time = func.coalesce(Order.closed_at, Order.created_at)
+    paid = (await db.execute(select(func.coalesce(func.sum(Order.total), 0),
+        func.coalesce(func.sum(Order.cash_amount), 0)).where(
+            Order.restaurant_id == restaurant_id, Order.is_paid == True,
+            Order.status != OrderStatus.CANCELLED,
+            paid_time >= today_start_utc, paid_time < today_end_utc))).one()
+    open_accounts_total = await db.scalar(select(func.coalesce(func.sum(Order.total), 0)).where(
+        Order.restaurant_id == restaurant_id, Order.is_paid == False,
+        Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED])))
+    from app.core.deposits import extra_cash_in_range
+    deposit_cash, debt_collections = await extra_cash_in_range(db, restaurant_id, today_start_utc, today_end_utc)
 
     # Aktiv buyurtmalar (hozir)
     active_orders = await db.execute(
@@ -124,7 +157,10 @@ async def get_dashboard(
     return {
         "today": {
             "orders_count": orders_count or 0,
-            "total_revenue": round(total_revenue, 2),
+            "total_revenue": round(float(paid[0]), 2),
+            "order_total_amount": round(float(order_total_amount or 0), 2),
+            "open_accounts_total": round(float(open_accounts_total or 0), 2),
+            "cash_in_drawer": round(float(paid[1]) + deposit_cash + debt_collections, 2),
             "active_orders": active_count or 0,
             "ready_orders": ready_count or 0,
         },
@@ -137,11 +173,13 @@ async def get_top_items(
     restaurant_id: int,
     limit: int = Query(default=10, le=50),
     days: int = Query(default=30, description="Necha kunlik hisobot"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Qaysi taomdan ko'p sotilyapti"""
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    today_uz = uz_now().date()
+    since_uz = today_uz - timedelta(days=days)
+    since_utc, _ = uz_day_bounds_utc(since_uz)
 
     result = await db.execute(
         select(
@@ -156,7 +194,7 @@ async def get_top_items(
         .join(Order, Order.id == OrderItem.order_id)
         .where(
             Order.restaurant_id == restaurant_id,
-            Order.created_at >= since,
+            Order.created_at >= since_utc,
             Order.status != OrderStatus.CANCELLED,
         )
         .group_by(MenuItem.id, MenuItem.name, MenuItem.price, MenuItem.image_url)
@@ -180,20 +218,27 @@ async def get_top_items(
 @router.get("/revenue-chart", summary="Daromad grafigi")
 async def get_revenue_chart(
     restaurant_id: int,
-    days: int = Query(default=7, description="Necha kunlik"),
-    db: AsyncSession = Depends(get_db),
+    days: int = Query(default=7, ge=1, le=366, description="Necha kunlik"),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Har kunlik daromad (grafik uchun bitta SQL so'rov bilan)"""
-    start_date = (datetime.now(timezone.utc) - timedelta(days=days - 1)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
-    date_col = func.date(Order.created_at).label("order_date")
+    today_uz = uz_now().date()
+    first_day_uz = today_uz - timedelta(days=days - 1)
+    start_utc, _ = uz_day_bounds_utc(first_day_uz)
+
+    # Kun bo'yicha guruhlashda func.date(Order.created_at, '+5 hours') ishlatiladi (UZ kuni bo'yicha)
+    paid_time = func.coalesce(Order.closed_at, Order.created_at)
+    date_col = (func.date(func.timezone('Asia/Tashkent', paid_time))
+                if db.bind.dialect.name == 'postgresql'
+                else func.date(paid_time, "+5 hours")).label("order_date")
     result = await db.execute(
         select(date_col, func.count(Order.id), func.sum(Order.total))
         .where(
             Order.restaurant_id == restaurant_id,
-            Order.created_at >= start_date,
+            paid_time >= start_utc,
+            paid_time < uz_day_bounds_utc(today_uz)[1],
+            Order.is_paid == True,
             Order.status != OrderStatus.CANCELLED,
         )
         .group_by(date_col)
@@ -205,7 +250,7 @@ async def get_revenue_chart(
 
     data = []
     for i in range(days - 1, -1, -1):
-        day_str = (datetime.now(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d")
+        day_str = (today_uz - timedelta(days=i)).strftime("%Y-%m-%d")
         stats = daily_stats.get(day_str, {"orders": 0, "revenue": 0.0})
         data.append({
             "date": day_str,
@@ -220,11 +265,15 @@ async def get_revenue_chart(
 async def get_waiter_performance(
     restaurant_id: int,
     days: int = Query(default=30, ge=1, le=365),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Har bir ofitsiantning ishlash statistikasi (tanlangan davr bo'yicha)"""
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    if current_user.role != UserRole.DEVELOPER:
+        restaurant_id = current_user.restaurant_id
+    today_uz = uz_now().date()
+    since_uz = today_uz - timedelta(days=days)
+    since_utc, _ = uz_day_bounds_utc(since_uz)
 
     # Bug 8 fix: Sana filtri JOIN ON shartida to'g'ri qo'llanilgan.
     # OUTER JOIN bilan bu shunday ishlaydi: sana filtridan tashqaridagi buyurtmalar
@@ -232,40 +281,34 @@ async def get_waiter_performance(
     # Qo'shimcha tuzatishlar:
     #   1) Order.status filtri — faqat SERVED/PAID buyurtmalar hisoblansin (bekor qilinganlar emas)
     #   2) Review uchun ham sana filtri to'g'ri qo'llanilgan (allaqachon bor edi)
-    completed_statuses = ["served", "paid"]
+    completed_statuses = [OrderStatus.SERVED, OrderStatus.PAID]
+    sales = select(Order.waiter_id.label('waiter_id'),
+        func.count(Order.id).label('orders_served'),
+        func.sum(Order.total).label('total_revenue')).where(
+        Order.restaurant_id == restaurant_id, Order.created_at >= since_utc,
+        Order.status.in_(completed_statuses)).group_by(Order.waiter_id).subquery()
+    ratings = select(Review.waiter_id.label('waiter_id'),
+        func.avg(Review.service_rating).label('avg_rating')).where(
+        Review.restaurant_id == restaurant_id, Review.created_at >= since_utc
+    ).group_by(Review.waiter_id).subquery()
 
     result = await db.execute(
         select(
             User.id,
             User.full_name,
             User.username,
-            func.count(Order.id).label("orders_served"),
-            func.coalesce(func.sum(Order.total), 0.0).label("total_revenue"),
-            func.coalesce(func.avg(Review.service_rating), 0.0).label("avg_rating"),
+            func.coalesce(sales.c.orders_served, 0).label("orders_served"),
+            func.coalesce(sales.c.total_revenue, 0.0).label("total_revenue"),
+            func.coalesce(ratings.c.avg_rating, 0.0).label("avg_rating"),
         )
-        .outerjoin(
-            Order,
-            and_(
-                Order.waiter_id == User.id,
-                Order.restaurant_id == restaurant_id,
-                Order.created_at >= since,
-                Order.status.in_(completed_statuses),  # Faqat yakunlangan buyurtmalar
-            ),
-        )
-        .outerjoin(
-            Review,
-            and_(
-                Review.waiter_id == User.id,
-                Review.created_at >= since,
-            ),
-        )
+        .outerjoin(sales, sales.c.waiter_id == User.id)
+        .outerjoin(ratings, ratings.c.waiter_id == User.id)
         .where(
             User.restaurant_id == restaurant_id,
             User.role == UserRole.WAITER,
             User.is_active == True,  # Faqat faol ofitsiantlar
         )
-        .group_by(User.id, User.full_name, User.username)
-        .order_by(func.count(Order.id).desc())
+        .order_by(func.coalesce(sales.c.orders_served, 0).desc(), User.id)
     )
 
     return [
@@ -281,122 +324,66 @@ async def get_waiter_performance(
     ]
 
 
+def _report_date_bounds(start_date, end_date):
+    def parse(value):
+        if value is None:
+            return None
+        try:
+            parsed = datetime.strptime(value, "%Y-%m-%d").date()
+            if parsed.isoformat() != value:
+                raise ValueError()
+            return parsed
+        except ValueError:
+            raise HTTPException(400, "Sana YYYY-MM-DD formatida va mavjud kun bo‘lishi kerak")
+
+    start = parse(start_date)
+    end = parse(end_date)
+    effective_start = start or uz_now().date()
+    effective_end = end or effective_start
+    if effective_end < effective_start:
+        raise HTTPException(400, "Tugash sanasi boshlanish sanasidan oldin bo‘lishi mumkin emas")
+    if (effective_end - effective_start).days > 366:
+        raise HTTPException(400, "Sana oralig‘i 366 kundan oshmasligi kerak")
+    start_utc, end_utc = uz_range_bounds_utc(effective_start, effective_end)
+    return start, end, start_utc, end_utc
+
+
 @router.get("/payments-report", summary="To'lovlar bo'yicha hisobot (Ali Poster uslubida)")
 async def get_payments_report(
     restaurant_id: int,
     start_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     end_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     waiter_id: Optional[int] = Query(None),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role("admin", "developer", "waiter")),
+    limit: int = Query(50, ge=1, le=200),
+    before_id: Optional[int] = Query(None, gt=0),
+    search: str = Query('', max_length=100),
+    waiter_search: str = Query('', max_length=100),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer", "waiter")),
 ):
-    """
-    Kassa to'lovlar hisoboti (Ali Poster 'Отчет по оплатам' oynasining to'liq analogi):
-    Stol, Chek #, Naqd, Karta, Click, Nasiya, Sana, Ofitsiant, Ulush va Jami.
-    """
-    from sqlalchemy.orm import selectinload
+    from app.core.payment_reports import payment_page, report_scope
+    s_date, e_date, start_utc, end_utc = _report_date_bounds(start_date, end_date)
+    restaurant_id, waiter_id = report_scope(restaurant_id, waiter_id, current_user)
+    result = await payment_page(db, restaurant_id, waiter_id, start_utc, end_utc,
+                                search, waiter_search, limit, before_id)
+    return {**result,
+        'start_date': (s_date or to_uz(start_utc).date()).isoformat(),
+        'end_date': (e_date or (to_uz(end_utc)-timedelta(seconds=1)).date()).isoformat()}
 
-    if start_date:
-        try:
-            dt_start = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        except ValueError:
-            dt_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    else:
-        dt_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
-    if end_date:
-        try:
-            dt_end = datetime.strptime(end_date, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=timezone.utc)
-        except ValueError:
-            dt_end = dt_start + timedelta(days=1)
-    else:
-        dt_end = dt_start + timedelta(days=1)
-
-    query = (
-        select(Order)
-        .options(selectinload(Order.table), selectinload(Order.waiter))
-        .where(
-            Order.restaurant_id == restaurant_id,
-            Order.created_at >= dt_start,
-            Order.created_at <= dt_end,
-            Order.status != OrderStatus.CANCELLED,
-            # Faqat yopilgan (to'langan) buyurtmalar — bu kassa tushumi hisoboti.
-            # Ochiq stollar qo'shilsa "Jami Tushum" naqd/karta/nasiya yig'indisiga
-            # teng kelmay qoladi va kassani solishtirib bo'lmaydi.
-            Order.is_paid == True,
-        )
-    )
-
-    if waiter_id:
-        query = query.where(Order.waiter_id == waiter_id)
-
-    query = query.order_by(Order.created_at.desc())
-    res = await db.execute(query)
-    orders = res.scalars().all()
-
-    rows = []
-    total_sales = 0.0
-    total_cash = 0.0
-    total_card = 0.0
-    total_click = 0.0
-    total_debt = 0.0
-    total_waiter_earnings = 0.0
-
-    for o in orders:
-        tot = float(o.total or 0.0)
-        c_cash = float(o.cash_amount or 0.0)
-        c_card = float(o.card_amount or 0.0)
-        c_click = float(o.click_amount or 0.0)
-        c_debt = float(o.debt_amount or 0.0)
-        w_earn = float(o.waiter_share_amount or 0.0)
-
-        total_sales += tot
-        total_cash += c_cash
-        total_card += c_card
-        total_click += c_click
-        total_debt += c_debt
-        total_waiter_earnings += w_earn
-
-        t_name = o.hall_name or ""
-        if o.table:
-            t_room = o.table.room or ""
-            t_num = o.table.number
-            t_name = f"{t_name or t_room} #{t_num}".strip()
-        else:
-            t_name = o.order_type or "Olib ketish"
-
-        w_name = (o.waiter.full_name or o.waiter.username) if o.waiter else "—"
-
-        rows.append({
-            "order_id": o.id,
-            "order_number": o.order_number,
-            "table_name": t_name,
-            "cash_amount": c_cash,
-            "card_amount": c_card,
-            "click_amount": c_click,
-            "debt_amount": c_debt,
-            "created_at": o.created_at.strftime("%d.%m.%Y %H:%M") if o.created_at else "—",
-            "closed_at": o.closed_at.strftime("%d.%m.%Y %H:%M") if o.closed_at else "Еще не завершен",
-            "total": tot,
-            "waiter_name": w_name,
-            "waiter_id": o.waiter_id,
-            "waiter_earning": w_earn,
-            "status": o.status.value if hasattr(o.status, "value") else str(o.status),
-            "is_paid": bool(o.is_paid),
-        })
-
-    return {
-        "start_date": dt_start.strftime("%Y-%m-%d"),
-        "end_date": dt_end.strftime("%Y-%m-%d"),
-        "orders_count": len(rows),
-        "total_revenue": round(total_sales, 2),
-        "total_cash": round(total_cash, 2),
-        "total_card": round(total_card, 2),
-        "total_click": round(total_click, 2),
-        "total_debt": round(total_debt, 2),
-        "total_waiter_earnings": round(total_waiter_earnings, 2),
-        "rows": rows,
-    }
+@router.get('/payments-export', summary='Tanlangan to‘lovlarning to‘liq CSV eksporti')
+async def export_payments(
+    restaurant_id: int,
+    start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None),
+    waiter_id: Optional[int] = Query(None), search: str = Query('', max_length=100),
+    waiter_search: str = Query('', max_length=100),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role('admin', 'cashier', 'developer', 'waiter')),
+):
+    from app.core.payment_reports import payment_csv, report_scope
+    _, _, start_utc, end_utc = _report_date_bounds(start_date, end_date)
+    restaurant_id, waiter_id = report_scope(restaurant_id, waiter_id, current_user)
+    return await payment_csv(db, restaurant_id, waiter_id, start_utc, end_utc, search, waiter_search)
 
 
 @router.get("/waiter-kpi-detail", summary="Ofitsiantlar KPI va foiz daromadi batafsil")
@@ -404,31 +391,37 @@ async def get_waiter_kpi_detail(
     restaurant_id: int,
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_db),
+    staff_status: StaffStatusFilter = "active",
+    db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
     """Ofitsiantlarning aniq savdosi, xizmat haqi va daromadlari tahlili (bitta SQL query bilan)"""
-    dt_start = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc) if start_date else datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    dt_end = datetime.strptime(end_date, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=timezone.utc) if end_date else dt_start + timedelta(days=1)
+    if current_user.role != UserRole.DEVELOPER:
+        restaurant_id = current_user.restaurant_id
+    s_date, e_date, start_utc, end_utc = _report_date_bounds(start_date, end_date)
 
     query = (
         select(
             User.id,
-            User.username,
+            func.coalesce(User.released_username, User.username).label("username"),
             User.full_name,
             User.commission_percent,
             func.count(Order.id).label("orders_count"),
             func.coalesce(func.sum(Order.total), 0.0).label("total_sales"),
-            func.coalesce(func.sum(Order.service_fee_amount), 0.0).label("total_service_fee"),
+            func.coalesce(func.sum(case((Order.delivery_fee_mode.is_(None), Order.service_fee_amount), else_=0)), 0.0).label("total_service_fee"),
             func.coalesce(func.sum(Order.waiter_share_amount), 0.0).label("earned_share"),
+            User.employment_status.label("employment_status"),
+            func.coalesce(func.sum(case((Order.delivery_fee_mode.is_not(None), Order.service_fee_amount), else_=0)), 0.0).label("total_delivery_fee"),
         )
         .outerjoin(
             Order,
             and_(
                 Order.waiter_id == User.id,
-                Order.created_at >= dt_start,
-                Order.created_at <= dt_end,
+                Order.restaurant_id == restaurant_id,
+                func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
+                func.coalesce(Order.closed_at, Order.created_at) < end_utc,
                 Order.status.in_([OrderStatus.PAID, OrderStatus.SERVED]),
+                Order.is_paid == True,
             ),
         )
         .where(
@@ -438,6 +431,8 @@ async def get_waiter_kpi_detail(
         .group_by(User.id)
         .order_by(User.id)
     )
+    if staff_status != "all":
+        query = query.where(User.employment_status == staff_status)
     res = await db.execute(query)
 
     kpi_list = []
@@ -450,8 +445,113 @@ async def get_waiter_kpi_detail(
             "orders_count": int(row[4] or 0),
             "total_sales": float(row[5] or 0.0),
             "total_service_fee": float(row[6] or 0.0),
+            "total_delivery_fee": float(row.total_delivery_fee or 0.0),
             "earned_share": float(row[7] or 0.0),
+            "employment_status": row.employment_status,
         })
 
     return kpi_list
 
+
+@router.get("/server-health", summary="Server salomatligi va monitoringi")
+async def get_server_health(
+    current_user: User = Depends(require_role("developer", "admin")),
+):
+    import shutil
+    from pathlib import Path
+    from app.core.config import BACKEND_DIR
+    from app.core.database import engine, is_sqlite
+    from app.websockets.manager import manager as ws_manager
+
+    cpu_usage = ram_percent = ram_total_gb = ram_used_gb = ram_free_gb = None
+    process = None
+    try:
+        import psutil
+        cpu_usage = psutil.cpu_percent(interval=None)
+        ram = psutil.virtual_memory()
+        ram_percent = round(ram.percent, 1)
+        ram_total_gb = round(ram.total / (1024 ** 3), 2)
+        ram_used_gb = round(ram.used / (1024 ** 3), 2)
+        ram_free_gb = round(ram.available / (1024 ** 3), 2)
+        running = psutil.Process(os.getpid())
+        cpu = running.cpu_times()
+        process = {'pid': running.pid, 'rss_bytes': running.memory_info().rss,
+                   'cpu_seconds': cpu.user + cpu.system, 'threads': running.num_threads()}
+    except Exception:
+        pass
+    measurement_available = cpu_usage is not None and ram_percent is not None and process is not None
+
+    target = Path(engine.url.database).parent if is_sqlite else Path(BACKEND_DIR)
+    try:
+        total_disk, used_disk, free_disk = shutil.disk_usage(target)
+        disk_percent = round((used_disk / total_disk) * 100, 1)
+        disk_total_gb = round(total_disk / (1024 ** 3), 2)
+        disk_free_gb = round(free_disk / (1024 ** 3), 2)
+        free_mb = free_disk / (1024 ** 2)
+    except OSError:
+        disk_percent = disk_total_gb = disk_free_gb = free_mb = None
+
+    # Faol WebSocket ulanishlar
+    active_ws_count = len(getattr(ws_manager, "_connection_meta", {}))
+
+    # Oxirgi 20 ta xato logi
+    error_logs = []
+    log_candidates = [
+        "error.log",
+        os.path.join(os.path.dirname(__file__), "..", "..", "error.log"),
+        "server.log",
+        os.path.join(os.path.dirname(__file__), "..", "..", "server.log"),
+    ]
+    for log_path in log_candidates:
+        if os.path.exists(log_path):
+            try:
+                from app.core.logging import redact_tokens
+                with open(log_path, 'rb') as log:
+                    size = log.seek(0, 2)
+                    log.seek(max(0, size - 65536))
+                    tail = log.read(65536).decode('utf-8', errors='replace')
+                    if size > 65536:
+                        tail = tail.partition('\n')[2]
+                    error_logs = [redact_tokens(line.strip())[:2048]
+                                  for line in tail.splitlines() if line.strip()][-20:]
+                    if error_logs:
+                        break
+            except Exception:
+                pass
+
+    status_level = "healthy" if measurement_available and disk_free_gb is not None else "unknown"
+    if (cpu_usage is not None and cpu_usage > 85) or (ram_percent is not None and ram_percent > 90) or (disk_free_gb is not None and disk_free_gb < 1):
+        status_level = "critical"
+    elif (cpu_usage is not None and cpu_usage > 65) or (ram_percent is not None and ram_percent > 75) or (disk_free_gb is not None and disk_free_gb < 5):
+        status_level = "warning"
+
+    from app.core.maintenance import backup_status
+    return {
+        "backup": backup_status(),
+        "status": status_level,
+        "measurement_available": measurement_available,
+        "process": process,
+        "cpu_usage_percent": cpu_usage,
+        "ram": {
+            "percent": ram_percent,
+            "total_gb": ram_total_gb,
+            "used_gb": ram_used_gb,
+            "free_gb": ram_free_gb,
+        },
+        "disk": {
+            "percent": disk_percent,
+            "total_gb": disk_total_gb,
+            "free_gb": disk_free_gb,
+            "free_mb": round(free_mb, 1) if free_mb is not None else None,
+        },
+        "active_websockets": active_ws_count,
+        "recent_errors": error_logs,
+        "timestamp": uz_now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+
+@router.get("/request-timings", summary="Bounded API timing diagnostics")
+async def request_timings(current_user: User = Depends(require_role("developer"))):
+    from app.core.telemetry import timing_snapshot
+    return timing_snapshot()

@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
 import api from '../../utils/api';
 import {
   Wallet,
@@ -23,6 +26,8 @@ export const DebtsTab = ({ restaurantId }) => {
   const [debts, setDebts] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(''); // '' | 'unpaid' | 'partially_paid' | 'paid'
 
@@ -30,6 +35,11 @@ export const DebtsTab = ({ restaurantId }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [selectedDebt, setSelectedDebt] = useState(null);
+
+  const addRef = useDialogFocus(showAddModal, () => setShowAddModal(false));
+  const payRef = useDialogFocus(showPayModal, () => setShowPayModal(false));
+  useNavigationOverlay('add-debt', showAddModal, setShowAddModal);
+  useNavigationOverlay('pay-debt', showPayModal, setShowPayModal);
 
   // New Debt Form State
   const [newName, setNewName] = useState('');
@@ -52,6 +62,8 @@ export const DebtsTab = ({ restaurantId }) => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ restaurant_id: restaurantId });
+      params.set('limit', '51');
+      params.set('offset', String(page * 50));
       if (statusFilter) params.append('status_filter', statusFilter);
       if (search.trim()) params.append('search', search.trim());
 
@@ -60,7 +72,8 @@ export const DebtsTab = ({ restaurantId }) => {
         api.get(`/debts/stats?restaurant_id=${restaurantId}`),
       ]);
 
-      setDebts(debtsData || []);
+      setDebts((debtsData || []).slice(0, 50));
+      setHasMore((debtsData || []).length > 50);
       setStats(statsData || null);
     } catch (err) {
       console.error('Error fetching debts:', err);
@@ -71,16 +84,17 @@ export const DebtsTab = ({ restaurantId }) => {
 
   useEffect(() => {
     fetchDebts();
-  }, [restaurantId, statusFilter]);
+  }, [restaurantId, statusFilter, page]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchDebts();
+    if (page) setPage(0); else fetchDebts();
   };
 
   // Create Debt
   const handleCreateDebt = async (e) => {
     e.preventDefault();
+    if (savingDebt) return;
     if (!newName.trim() || !newAmount) {
       alert("Mijoz ismi va summa kiritilishi shart");
       return;
@@ -277,7 +291,7 @@ export const DebtsTab = ({ restaurantId }) => {
           ].map((item) => (
             <button
               key={item.key}
-              onClick={() => setStatusFilter(item.key)}
+              onClick={() => { setPage(0); setStatusFilter(item.key); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                 statusFilter === item.key
                   ? 'bg-amber-500 text-black shadow-md'
@@ -453,11 +467,19 @@ export const DebtsTab = ({ restaurantId }) => {
         </div>
       </div>
 
+      <div className="flex items-center justify-between gap-3 text-xs">
+        <button disabled={loading || page === 0} onClick={() => setPage(p => p - 1)}
+          className="px-3 py-2 rounded-xl bg-white/10 disabled:opacity-40">Oldingi</button>
+        <span>{page + 1}-sahifa · {debts.length} ta yozuv</span>
+        <button disabled={loading || !hasMore} onClick={() => setPage(p => p + 1)}
+          className="px-3 py-2 rounded-xl bg-white/10 disabled:opacity-40">Keyingi</button>
+      </div>
+
       {/* ─── MODAL: CREATE DEBT ─────────────────────────────────────────── */}
-      {showAddModal && (
+      {showAddModal && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-8 space-y-5 shadow-2xl">
-            <button
+          <div role="dialog" aria-modal="true" aria-label="Yangi nasiya" ref={addRef} className="scrollable-dialog relative w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-8 space-y-5 shadow-2xl">
+            <button aria-label="Yopish" data-dialog-autofocus
               onClick={() => setShowAddModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
@@ -557,13 +579,13 @@ export const DebtsTab = ({ restaurantId }) => {
             </form>
           </div>
         </div>
-      )}
+      , document.body)}
 
       {/* ─── MODAL: PAY DEBT ────────────────────────────────────────────── */}
-      {showPayModal && selectedDebt && (
+      {showPayModal && selectedDebt && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-sm rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-7 space-y-5 shadow-2xl">
-            <button
+          <div role="dialog" aria-modal="true" aria-label="Qarzni to‘lash" ref={payRef} className="scrollable-dialog relative w-full max-w-sm rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-7 space-y-5 shadow-2xl">
+            <button aria-label="Yopish" data-dialog-autofocus
               onClick={() => setShowPayModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
@@ -630,7 +652,7 @@ export const DebtsTab = ({ restaurantId }) => {
             </form>
           </div>
         </div>
-      )}
+      , document.body)}
     </div>
   );
 };

@@ -1,0 +1,202 @@
+"""Table ownership races and waiter preferences use only isolated test data."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+import pytest
+from httpx import AsyncClient, ASGITransport
+from sqlalchemy import select
+from test_audit_regressions import env
+from app.main import app
+from app.core.database import AsyncSessionLocal
+from app.core.security import create_access_token
+from app.models import User, Table, Order, MenuItem
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def second_waiter(env):
+    rid, _, _ = env
+    async with AsyncSessionLocal() as db:
+        db.add(User(id=rid+90, restaurant_id=rid, username=f'second-{rid}', full_name='Ikkinchi ofitsiant',
+            hashed_password='unused', role='waiter', is_active=True, is_approved=True))
+        await db.commit()
+    token = create_access_token({'sub':str(rid+90), 'role':'waiter'})
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://regression') as client:
+        async def request(method, path, body=None):
+            return await client.request(method, '/api/v1'+path, json=body,
+                headers={'Authorization':'Bearer '+token})
+        yield request
+
+
+async def test_simultaneous_entry_has_one_winner(env, second_waiter):
+    rid, req, _ = env
+    results = await asyncio.gather(req('POST',f'/tables/{rid}/claim',role='waiter'),
+                                   second_waiter('POST',f'/tables/{rid}/claim'))
+    assert sorted(response.status_code for response in results) == [200,409]
+    listing = await req('GET',f'/tables/?restaurant_id={rid}')
+    assert listing.json()[0]['assigned_waiter_id'] in (rid+1, rid+90)
+
+
+@pytest.mark.parametrize('operation', ['read', 'active', 'add', 'delta', 'notes', 'kitchen', 'table-patch', 'create'])
+async def test_other_waiter_cannot_bypass_the_table_picker(env, second_waiter, operation):
+    rid, _, create = env
+    order = await create()
+    item = order['items'][0]
+    method, path, payload = {
+        'read':('GET',f'/orders/{order["id"]}',None),
+        'active':('GET',f'/orders/table/{rid}/active',None),
+        'add':('POST',f'/orders/{order["id"]}/add-items',{'items':[{'menu_item_id':rid,'quantity':1}]}),
+        'delta':('PATCH',f'/orders/{order["id"]}/items/{item["id"]}/delta',{'delta':1}),
+        'notes':('PATCH',f'/orders/{order["id"]}/notes',{'kitchen_note':'other waiter'}),
+        'kitchen':('POST',f'/orders/{order["id"]}/send-to-kitchen',{}),
+        'table-patch':('PATCH',f'/tables/{rid}',{'name':'other waiter'}),
+        'create':('POST','/orders/waiter-create',{'table_id':rid,'items':[{'menu_item_id':rid,'quantity':1}]}),
+    }[operation]
+    result = await second_waiter(method,path,payload)
+    assert result.status_code == 409, result.text
+    async with AsyncSessionLocal() as db:
+        saved = await db.get(Order,order['id'])
+        assert saved.waiter_id == rid+1 and saved.subtotal == order['subtotal']
+
+
+async def test_open_account_retains_owner_and_admin_can_reassign(env, second_waiter):
+    rid, req, create = env
+    order = await create()
+    result = await req('POST',f'/tables/{rid}/release-claim',role='waiter')
+    assert result.status_code == 200 and result.json()['assigned_waiter_id'] == rid+1
+    result = await req('POST',f'/tables/{rid}/assignment',{'waiter_id':rid+90})
+    assert result.status_code == 200 and result.json()['assigned_waiter_id'] == rid+90
+    assert (await req('GET',f'/orders/{order["id"]}',role='waiter')).status_code == 409
+    assert (await second_waiter('GET',f'/orders/{order["id"]}')).status_code == 200
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(Order,order['id'])).waiter_id == rid+90
+
+
+async def test_empty_claim_release_expiry_and_closed_account_do_not_trap_tables(env, second_waiter):
+    rid, req, create = env
+    assert (await req('POST',f'/tables/{rid}/claim',role='waiter')).status_code == 200
+    assert (await req('POST',f'/tables/{rid}/release-claim',role='waiter')).status_code == 200
+    assert (await second_waiter('POST',f'/tables/{rid}/claim')).status_code == 200
+    async with AsyncSessionLocal() as db:
+        table = await db.get(Table,rid)
+        table.assignment_expires_at = datetime.now(timezone.utc)-timedelta(seconds=1)
+        await db.commit()
+    assert (await req('POST',f'/tables/{rid}/claim',role='waiter')).status_code == 200
+    order = await create()
+    async with AsyncSessionLocal() as db:
+        saved = await db.get(Order,order['id'])
+        saved.status = 'cancelled'
+        await db.commit()
+    assert (await second_waiter('POST',f'/tables/{rid}/claim')).status_code == 200
+
+
+async def test_legacy_account_owner_is_enforced_without_rewriting_qr(env, second_waiter):
+    rid, req, create = env
+    await create()
+    async with AsyncSessionLocal() as db:
+        table = await db.get(Table,rid)
+        qr = table.qr_token
+        table.assigned_waiter_id = table.assigned_order_id = table.assignment_expires_at = None
+        await db.commit()
+    assert (await second_waiter('POST',f'/tables/{rid}/claim')).status_code == 409
+    result = await req('POST',f'/tables/{rid}/claim',role='waiter')
+    assert result.status_code == 200 and result.json()['qr_token'] == qr
+
+
+async def test_preferences_are_personal_bounded_and_tenant_scoped(env, second_waiter):
+    rid, req, _ = env
+    path = '/users/me/pos-preferences'
+    result = await req('PUT',path,{'favorite_menu_ids':[rid,rid+2],'menu_quantities':False},'waiter')
+    assert result.status_code == 200, result.text
+    assert result.json() == {'favorite_menu_ids':[rid,rid+2], 'menu_quantities':False}
+    assert (await second_waiter('GET',path)).json() == {'favorite_menu_ids':[], 'menu_quantities':True}
+    assert (await req('PUT',path,{'favorite_menu_ids':[rid+1]},'waiter')).status_code == 422
+    assert (await req('PUT',path,{'favorite_menu_ids':list(range(9))},'waiter')).status_code == 422
+    assert (await req('GET',path,role='waiter')).json()['favorite_menu_ids'] == [rid,rid+2]
+
+
+async def test_assignment_cannot_use_foreign_or_non_waiter_accounts(env):
+    rid, req, _ = env
+    for target in (rid, rid+3, rid+99999):
+        response = await req('POST',f'/tables/{rid}/assignment',{'waiter_id':target})
+        assert response.status_code == 422, response.text
+
+
+async def test_menu_minus_cannot_cancel_a_sent_portion_even_after_a_race(env):
+    rid, req, create = env
+    order = await create([{'menu_item_id':rid,'quantity':3}])
+    async with AsyncSessionLocal() as db:
+        from app.models import OrderItem
+        item = await db.get(OrderItem,order['items'][0]['id'])
+        item.sent_quantity = 2
+        item.sent_to_kitchen = True
+        await db.commit()
+    path = f'/orders/{order["id"]}/items/{order["items"][0]["id"]}/delta'
+    assert (await req('PATCH',path,{'delta':-1,'unsent_only':True},'waiter')).status_code == 200
+    response = await req('PATCH',path,{'delta':-1,'unsent_only':True},'waiter')
+    assert response.status_code == 409, response.text
+    saved = await req('GET',f'/orders/{order["id"]}',role='waiter')
+    assert saved.json()['items'][0]['quantity'] == 2
+    assert saved.json()['items'][0]['sent_quantity'] == 2
+
+
+async def test_cannot_transfer_into_another_waiters_table(env, second_waiter):
+    rid, req, create = env
+    await create()
+    assert (await second_waiter('POST',f'/tables/{rid+1}/claim')).status_code == 200
+    response = await req('POST',f'/tables/{rid}/transfer/{rid+1}',role='waiter')
+    assert response.status_code == 409, response.text
+
+
+async def test_identifier_coercion_cannot_bypass_ownership(env, second_waiter):
+    rid, req, create = env
+    order = await create()
+    # FastAPI/Pydantic accepts these forms as the same integer. The auth guard
+    # must use exactly the same conversion as the endpoint, including path IDs.
+    result = await second_waiter('POST','/orders/waiter-create',{
+        'table_id':f'{rid}.0','items':[{'menu_item_id':rid,'quantity':1}]})
+    assert result.status_code == 409, result.text
+
+    result = await second_waiter('POST',f'/orders/{order["id"]}.0/add-items',{
+        'items':[{'menu_item_id':rid,'quantity':1}]})
+    assert result.status_code == 409, result.text
+    async with AsyncSessionLocal() as db:
+        db.add(Table(id=1,restaurant_id=rid,number=90,qr_token='boolean-id-test'))
+        await db.commit()
+    await create(table=1)
+    result = await second_waiter('POST','/orders/waiter-create',{
+        'table_id':True,'items':[{'menu_item_id':rid,'quantity':1}]})
+    assert result.status_code == 409, result.text
+
+
+@pytest.mark.parametrize('creator', ['admin', 'cashier'])
+@pytest.mark.parametrize('claim_first', [True, False])
+async def test_waiter_continues_admin_account_without_duplicate_or_lost_items(env, second_waiter, creator, claim_first):
+    rid, req, _ = env
+    response = await req('POST','/orders/waiter-create',{
+        'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid,'quantity':2}]},role=creator)
+    assert response.status_code == 201, response.text
+    original = response.json()
+    listing = await req('GET',f'/tables/?restaurant_id={rid}',role='waiter')
+    table = next(row for row in listing.json() if row['id']==rid)
+    assert table['is_occupied'] and table['assigned_waiter_id'] is None
+    if claim_first:
+        claim = await req('POST',f'/tables/{rid}/claim',role='waiter')
+        assert claim.status_code == 200, claim.text
+        assert claim.json()['assigned_waiter_id'] == rid+1
+    # Admin's original portions must be preserved; the waiter adds to that account.
+    added = await req('POST','/orders/waiter-create',{
+        'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid+3,'quantity':1}]},role='waiter')
+    assert added.status_code == 201, added.text
+    current = added.json()
+    assert current['id'] == original['id']
+    assert current['waiter_id'] == rid+1
+    assert current['subtotal'] == original['subtotal'] + 5000
+    quantities = {item['menu_item_id']:item['quantity'] for item in current['items']}
+    assert quantities == {rid:2,rid+3:1}
+    async with AsyncSessionLocal() as db:
+        from sqlalchemy import func
+        assert await db.scalar(select(func.count(Order.id)).where(Order.table_id==rid)) == 1
+    assert (await second_waiter('POST',f'/tables/{rid}/claim')).status_code == 409
+    # Admin retains access after a waiter takes responsibility for the table.
+    assert (await req('GET',f'/orders/{original["id"]}',role=creator)).status_code == 200
