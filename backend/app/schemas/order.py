@@ -258,6 +258,12 @@ class OrderSummary(BaseModel):
     waiter_name: Optional[str] = None
     status: OrderStatus
     total: float
+    subtotal: float = 0
+    service_fee_percent: float = 0
+    service_fee_amount: float = 0
+    service_fee_fixed: float = 0
+    discount: float = 0
+    advance_amount: float = 0
     items_count: int
     items: Optional[List[OrderItemResponse]] = None
     is_paid: Optional[bool] = False

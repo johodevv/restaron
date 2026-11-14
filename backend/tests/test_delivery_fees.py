@@ -42,6 +42,11 @@ async def test_tariff_from_order_to_payment(env, endpoint, role, kind, mode, val
     assert updated.status_code == 200, updated.text
     assert updated.json()['service_fee_amount'] == fee_after
     assert updated.json()['total'] == 20000 + fee_after
+    listing = await req('GET', f'/orders/?restaurant_id={rid}&order_type={kind}&active_only=true')
+    assert listing.status_code == 200, listing.text
+    pos_order = next(item for item in listing.json() if item['id'] == order['id'])
+    for field in ('total', 'subtotal', 'service_fee_amount', 'service_fee_percent', 'service_fee_fixed', 'advance_amount', 'discount'):
+        assert pos_order[field] == updated.json()[field]
     paid = await req('POST', path + '/checkout', {'discount': 100, 'print_receipt': False})
     assert paid.status_code == 200, paid.text
     assert paid.json()['total'] == 19900 + fee_after
@@ -118,6 +123,8 @@ async def test_table_precheck_uses_discount_and_advance(env):
         saved.discount = 1000
         saved.total = 10000
         await db.commit()
+    listing = (await req('GET', f'/orders/?restaurant_id={rid}&active_only=true')).json()
+    assert (listing[0]['discount'], listing[0]['advance_amount']) == (1000, 2000)
     bill = (await req('GET', f'/tables/{rid}/bill')).json()
     assert (bill['service_fee_amount'], bill['discount'], bill['grand_total'], bill['amount_due']) == (1000, 1000, 10000, 8000)
     response = await req('POST', f'/tables/{rid}/print-bill', {})
