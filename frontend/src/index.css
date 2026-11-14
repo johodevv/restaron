@@ -450,3 +450,13 @@ button, input, select, textarea, a {
 @container (min-width: 441px) and (max-width: 520px) {
   .pos-item-time { display: none; }
 }
+
+
+@media screen {
+  .scrollable-dialog {
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}

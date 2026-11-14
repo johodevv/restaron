@@ -6,7 +6,7 @@ export default function StaffDismissDialog({ staff, busy, onClose, onConfirm, er
   const dialogRef = useDialogFocus(Boolean(staff), () => { if (!busy) onClose(); });
   if (!staff) return null;
   return createPortal(<div className="fixed inset-0 z-[90] bg-black/75 flex items-center justify-center p-4">
-    <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="dismiss-staff-title" aria-describedby="dismiss-staff-description" className="w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 text-slate-100 p-5 shadow-2xl">
+    <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="dismiss-staff-title" aria-describedby="dismiss-staff-description" className="scrollable-dialog w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 text-slate-100 p-5 shadow-2xl">
       <h2 id="dismiss-staff-title" className="text-xl font-bold">Xodimni bo‘shatish</h2>
       <p className="mt-3 text-base font-semibold break-words">{staff.full_name || staff.username}</p>
       <p id="dismiss-staff-description" className="mt-3 text-sm text-slate-300 leading-relaxed">Xodimning tizimga kirishi yopiladi. Uni «Bo‘shatilgan» ro‘yxatidan topasiz. Oldingi buyurtmalari, hisoblari va ish tarixi saqlanadi.</p>

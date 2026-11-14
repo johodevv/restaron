@@ -45,7 +45,7 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, qrToken
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-md p-6 rounded-2xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text relative">
+      <div className="scrollable-dialog w-full max-w-md p-6 rounded-2xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text relative">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-white/10 text-theme-muted hover:text-white transition-colors"

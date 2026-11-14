@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
 import api from '../../utils/api';
 import {
   Wallet,
@@ -32,6 +35,11 @@ export const DebtsTab = ({ restaurantId }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [selectedDebt, setSelectedDebt] = useState(null);
+
+  const addRef = useDialogFocus(showAddModal, () => setShowAddModal(false));
+  const payRef = useDialogFocus(showPayModal, () => setShowPayModal(false));
+  useNavigationOverlay('add-debt', showAddModal, setShowAddModal);
+  useNavigationOverlay('pay-debt', showPayModal, setShowPayModal);
 
   // New Debt Form State
   const [newName, setNewName] = useState('');
@@ -468,10 +476,10 @@ export const DebtsTab = ({ restaurantId }) => {
       </div>
 
       {/* ─── MODAL: CREATE DEBT ─────────────────────────────────────────── */}
-      {showAddModal && (
+      {showAddModal && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-8 space-y-5 shadow-2xl">
-            <button
+          <div role="dialog" aria-modal="true" aria-label="Yangi nasiya" ref={addRef} className="scrollable-dialog relative w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-8 space-y-5 shadow-2xl">
+            <button aria-label="Yopish" data-dialog-autofocus
               onClick={() => setShowAddModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
@@ -571,13 +579,13 @@ export const DebtsTab = ({ restaurantId }) => {
             </form>
           </div>
         </div>
-      )}
+      , document.body)}
 
       {/* ─── MODAL: PAY DEBT ────────────────────────────────────────────── */}
-      {showPayModal && selectedDebt && (
+      {showPayModal && selectedDebt && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-sm rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-7 space-y-5 shadow-2xl">
-            <button
+          <div role="dialog" aria-modal="true" aria-label="Qarzni to‘lash" ref={payRef} className="scrollable-dialog relative w-full max-w-sm rounded-3xl glass-card border border-theme-border bg-theme-surface p-6 sm:p-7 space-y-5 shadow-2xl">
+            <button aria-label="Yopish" data-dialog-autofocus
               onClick={() => setShowPayModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
@@ -644,7 +652,7 @@ export const DebtsTab = ({ restaurantId }) => {
             </form>
           </div>
         </div>
-      )}
+      , document.body)}
     </div>
   );
 };

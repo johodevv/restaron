@@ -289,7 +289,7 @@ ${node.innerHTML}
   // Og'irlikni tuzatish oynasi
   const weightModal = weightEdit && (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-      <div className="bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-sm w-full p-5 shadow-2xl">
+      <div className="scrollable-dialog bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-sm w-full p-5 shadow-2xl">
         <div className="flex items-start justify-between mb-1">
           <div>
             <h3 className="text-base font-black text-white">💰 Narxni tuzatish</h3>
@@ -374,7 +374,7 @@ ${node.innerHTML}
     {weightModal}
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
       {/* Printable Receipt Box (Hidden on screen except modal, styled for print) */}
-      <div className="relative w-full max-w-lg rounded-3xl glass-card border border-theme-border bg-theme-surface p-5 sm:p-7 shadow-2xl text-theme-text my-8 max-h-[90vh] flex flex-col justify-between">
+      <div className="relative w-full max-w-lg rounded-3xl glass-card border border-theme-border bg-theme-surface p-5 sm:p-7 shadow-2xl text-theme-text max-h-[calc(100dvh-2rem)] flex flex-col justify-between">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-theme-border/60">
           <div className="flex items-center gap-2.5">

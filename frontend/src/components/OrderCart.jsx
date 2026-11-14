@@ -337,7 +337,7 @@ export const OrderCart = ({
       {/* ── ALIPOSTER TEZKOR SENSORLI NUMPAD MODALI ── */}
       {qtyModalItem && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xs w-full p-5 shadow-2xl">
+          <div className="scrollable-dialog bg-slate-900 border border-slate-800 rounded-3xl max-w-xs w-full p-5 shadow-2xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800 mb-3">
               <div className="flex items-center gap-1.5 min-w-0 pr-2">
                 <Hash className="w-4 h-4 text-emerald-400 shrink-0" />

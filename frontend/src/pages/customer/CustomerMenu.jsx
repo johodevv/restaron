@@ -342,7 +342,7 @@ export const CustomerMenu = ({
       {/* Item Details Modal */}
       {activeItemDetail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl relative">
+          <div className="scrollable-dialog bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full shadow-2xl relative">
             <button
               onClick={() => setActiveItemDetail(null)}
               className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center hover:bg-black transition-colors"

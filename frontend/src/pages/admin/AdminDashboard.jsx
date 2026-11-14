@@ -3,6 +3,7 @@ import api from '../../utils/api';
 import { createPortal } from 'react-dom';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useNavigationOverlay } from '../../hooks/useNavigationOverlay';
+import { usePanelHistory } from '../../hooks/usePanelHistory';
 import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -189,6 +190,7 @@ export const AdminDashboard = () => {
   const dishDialogRef = useDialogFocus(showDishModal, () => setShowDishModal(false));
   useNavigationOverlay('menu-category', showCategoryModal, setShowCategoryModal);
   useNavigationOverlay('menu-dish', showDishModal, setShowDishModal);
+  usePanelHistory(true, { tab }, state => setTab(state.tab), () => !savingDish && !staffActionLoading);
   const [printerSettings, setPrinterSettings] = useState(null);
   useEffect(() => {
     if (!showDishModal) return;

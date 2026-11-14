@@ -120,7 +120,7 @@ export const BookingModal = ({
 
   return (
     <div style={{ margin: 0 }} className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto ${appearance === 'tables' ? 'tables-workspace table-booking' : ''}`}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Stolni bron qilish" className="relative w-full max-w-lg rounded-2xl sm:rounded-3xl glass-card border border-theme-border bg-theme-surface p-4 sm:p-7 shadow-2xl my-6 max-h-[92vh] flex flex-col justify-between overflow-hidden">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Stolni bron qilish" className="relative w-full max-w-lg rounded-2xl sm:rounded-3xl glass-card border border-theme-border bg-theme-surface p-4 sm:p-7 shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col justify-between overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 sm:pb-4 border-b border-theme-border/60 shrink-0">
           <div className="flex items-center gap-2.5">

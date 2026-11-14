@@ -428,7 +428,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
           onClick={() => setSelectedDish(null)}
         >
           <div
-            className="bg-[#181b22] border border-amber-500/30 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl relative animate-in zoom-in-95 duration-150"
+            className="scrollable-dialog bg-[#181b22] border border-amber-500/30 rounded-3xl max-w-lg w-full shadow-2xl relative animate-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Yopish tugmasi */}
