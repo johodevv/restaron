@@ -250,9 +250,9 @@ def styled_receipt(text, kind, appearance, paper_width, fields):
         else:
             row('Таом', 'Жами', widths=[3, 2])
     else:
-        row(cyr(fields.get('station_title') or 'ОШХОНА'), role='header', align='center')
-        row(cyr(fields.get('hall_name') or fields.get('room_name') or 'Зал'), role='header')
-        row(f"Стол: № {fields['table_number']}", role='order')
+        if fields.get('notice'):
+            row(cyr(fields['notice']).upper(), role='header', align='center')
+        row(fields['heading'], role='header', align='center')
         if fields.get('order_number'):
             row(f"N# {fields['order_number']}", role='order')
         row(f"Выполнен: {cyr(fields['waiter_name'])}", role='meta')

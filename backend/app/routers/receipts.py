@@ -139,7 +139,7 @@ def sample_ticket(kind, layout, paper_width=80, header='Dunyo Choyxonasi', foote
              dict(name='Non', quantity=4, unit_price=2000, total_price=8000)]
     if kind == 'kitchen':
         return format_kitchen_ticket(hall_name='Zal', room_name=None, table_number=1,
-            waiter_name='Namuna ofitsiant', items=items, station_title='Oshxona — SINOV',
+            waiter_name='Namuna ofitsiant', items=items, notice='СИНОВ',
             order_number='SINOV', kitchen_note='Piyozsiz', paper_width=paper_width, layout=layout, **kwargs)
     return format_pre_check(restaurant_name=header, address='Xiva', phone='+998 90 000 00 00',
         table_name='Zal #1', waiter_name='Namuna ofitsiant', order_number='SINOV', items=items,

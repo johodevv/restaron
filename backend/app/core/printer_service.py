@@ -627,12 +627,13 @@ def format_kitchen_ticket(
     kitchen_note: Optional[str] = None,
     order_time: Optional[datetime] = None,
     paper_width: int = 80,
-    station_title: Optional[str] = None,
+    notice: Optional[str] = None,
     font_size: str = DEFAULT_FONT_SIZE,
     char_spacing: Optional[int] = None,
     is_reprint: bool = False,
     layout: Optional[dict] = None,
     order_number: Optional[str] = None,
+    order_type: Optional[str] = None,
 ) -> str:
     """
     Oshxona / Bar begunogi (Runner ticket) — To'liq Kirill alifbosida
@@ -642,10 +643,21 @@ def format_kitchen_ticket(
     dt = to_uz(order_time) if order_time else uz_now()
     dt_str = dt.strftime("%d.%m.%Y | %H:%M")
 
+    zone = latin_to_cyrillic((room_name or '').strip() or (hall_name or '').strip())
+    zone = zone[:1].upper() + zone[1:]
+    if order_type == 'takeaway':
+        heading = 'С собой'
+    elif order_type == 'delivery':
+        heading = 'Доставка'
+    elif table_number is not None:
+        heading = f"{zone or 'Стол'} {table_number}"
+    else:
+        heading = zone or 'Касса'
+
     lines = []
-    # Oshxona stansiyasi sarlavhasi
-    st_title = station_title or "ОШХОНА БЕГУНОГИ"
-    lines.append(_center_line(f"*** {latin_to_cyrillic(st_title).upper()} ***", col_width))
+    if notice:
+        lines.append(_center_line(latin_to_cyrillic(notice).upper(), col_width))
+    lines.append(_center_line(heading, col_width))
 
     # Takroriy begunok: oshpaz buni YANGI buyurtma deb o'ylamasligi kerak.
     if is_reprint:
@@ -654,15 +666,8 @@ def format_kitchen_ticket(
         lines.append(_center_line("ЯНГИ БУЮРТМА ЭМАС", col_width))
         lines.append(sep)
 
-    # Zal / Xona nomi
-    zal = hall_name or room_name or "Зал"
-    lines.append(_center_line(latin_to_cyrillic(zal).upper(), col_width))
-    if room_name and room_name != hall_name:
-        lines.append(_center_line(latin_to_cyrillic(room_name), col_width))
-
-    # Stol va Ofitsiant. Tor chekda (katta shrift) qatorlar so'zlar
-    # bo'yicha bo'linadi — printer o'zi so'z o'rtasidan uzib tashlamasin.
-    lines.extend(_wrap_words(f"Стол: № {table_number}", col_width, indent="  "))
+    if order_number:
+        lines.extend(_wrap_words(f"N# {order_number}", col_width, indent="  "))
     waiter_cyr = latin_to_cyrillic(waiter_name or 'Официант')
     lines.extend(_wrap_words(f"Официант: {waiter_cyr}", col_width, indent="  "))
     if len(f"Вақт: {dt_str}") <= col_width:

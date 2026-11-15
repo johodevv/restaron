@@ -21,8 +21,8 @@ import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import WaiterTablePicker from '../../components/WaiterTablePicker';
 import MenuCategories from '../../components/MenuCategories';
 import CounterOrderPicker from '../../components/CounterOrderPicker';
-import { openCounterOrders } from '../../utils/counterOrders';
-import { tableAccessWarning, assignmentDisplacesWaiter } from '../../utils/tableDirectory';
+import { counterOrderLabels, openCounterOrders } from '../../utils/counterOrders';
+import { tableAccessWarning, assignmentDisplacesWaiter, tableDisplayName } from '../../utils/tableDirectory';
 import confetti from 'canvas-confetti';
 import {
   UtensilsCrossed,
@@ -296,7 +296,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       if (destinationOrders?.length) {
         setTables(previous => previous.map(table => table.id === targetTableId ? { ...table, status: 'occupied', is_occupied: true } : table));
         const preview = await api.get(`/tables/${selectedTable.id}/merge-preview/${targetTableId}`);
-        setMergePreview({ ...preview, source_label: [selectedTable.room, selectedTable.name || `${label('Stol #')}${selectedTable.number}`].filter(Boolean).join(' · '), target_label: [target.room, target.name || `${label('Stol #')}${target.number}`].filter(Boolean).join(' · '), key: crypto.randomUUID?.() || `merge_${Date.now()}` });
+        setMergePreview({ ...preview, source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label), key: crypto.randomUUID?.() || `merge_${Date.now()}` });
         return;
       }
       const res = await api.post(`/tables/${selectedTable.id}/transfer/${targetTableId}`);
@@ -1260,7 +1260,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               { type: 'takeaway', text: 'Olib ketish', Icon: ShoppingBag },
               { type: 'delivery', text: 'Yetkazib berish', Icon: Bike },
             ].map(({ type, text, Icon }) => <button key={type} type="button" data-testid={`pos-mode-${type}`} aria-pressed={activeTab === 'pos' && orderType === type} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(type)} className={`min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black border transition-colors disabled:opacity-50 ${activeTab === 'pos' && orderType === type ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500'}`}>
-              <Icon className="w-4 h-4" /><span>{label(text)}</span>
+              <Icon className="w-4 h-4" /><span lang={type !== 'table' ? 'ru' : undefined}>{counterOrderLabels[type] || label(text)}</span>
             </button>)}
           </nav> : <>
           {/* "Stollar" — chaqiruvlar yoki tayyor taomlardan POS ekraniga
@@ -1481,7 +1481,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={() => setBrowsingTables(true)} className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 flex items-center justify-center disabled:opacity-40"><ArrowLeft size={20} /></button>}
             {!isPrivileged && readyOrders.length > 0 && <button type="button" aria-label={`${label('Tayyor')} (${readyOrders.length})`} onClick={() => setActiveTab('ready')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-200"><CheckCircle2 size={20} /><span className="absolute -top-1 -right-1 bg-emerald-500 text-slate-950 rounded-full px-1.5 text-xs font-bold">{readyOrders.length}</span></button>}
             <span className="flex-1 min-w-0 text-xs font-bold truncate">
-              {orderType === 'table' ? [selectedTable?.room, selectedTable?.name || `${label('Stol #')}${selectedTable?.number || ''}`].filter(Boolean).join(' · ') : activeOrder?.order_number || label('+ Yangi zakaz')}
+              {orderType === 'table' ? tableDisplayName(selectedTable, label) : activeOrder?.order_number || label('+ Yangi zakaz')}
             </span>
             <button type="button" aria-pressed={mobileTab === 'menu'} onClick={() => setMobileTab('menu')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'menu' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Taomlar')}</button>
             <button type="button" aria-pressed={mobileTab === 'cart'} onClick={() => setMobileTab('cart')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'cart' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Buyurtma')} ({waiterMenuTools ? freshCount : (activeOrder?.items || []).reduce((sum, item) => sum + item.quantity, 0)})</button>
@@ -1501,11 +1501,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 setOrderType(next); setActiveOrder(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setOrderSearch('');
                 if (next === 'table' && selectedTable) fetchTableActiveOrder(selectedTable);
               }} className="w-[100px] min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 px-1 text-xs font-bold shrink-0">
-                <option value="table">{label('Stolda')}</option><option value="takeaway">{label('Olib ketish')}</option><option value="delivery">{label('Dastavka')}</option>
+                <option value="table">{label('Stolda')}</option><option value="takeaway" lang="ru">{counterOrderLabels.takeaway}</option><option value="delivery" lang="ru">{counterOrderLabels.delivery}</option>
               </select>}
               <button data-testid="pos-select-order" aria-label={label(orderType === 'table' ? 'Stol tanlash' : 'Buyurtma tanlash')} aria-haspopup={orderType === 'table' || !useAdminOrderModes ? 'dialog' : undefined} onClick={() => orderType === 'table' ? setShowTableBrowser(true) : useAdminOrderModes ? selectAdminOrderMode(orderType) : setShowOrderPicker(true)} className="flex-1 min-w-0 min-h-[44px] px-2 text-left rounded-lg hover:bg-slate-800">
-                <strong className="block truncate text-base">{orderType === 'table' ? (selectedTable?.name || `${label('Stol #')}${selectedTable?.number || 1}`) : (activeOrder?.order_number || label('+ Yangi zakaz'))} <span className="text-slate-400">⌄</span></strong>
-                <span className="block text-[11px] text-slate-400 truncate">{orderType === 'table' ? [selectedTable?.room, selectedTable?.is_occupied || selectedTable?.status === 'occupied' ? label('Band') : label("Bo'sh")].filter(Boolean).join(' · ') : customerName || label('Buyurtmalar ro‘yxati')}</span>
+                <strong className="block truncate text-base">{orderType === 'table' ? tableDisplayName(selectedTable, label) : activeOrder?.order_number || label('+ Yangi zakaz')} <span className="text-slate-400">⌄</span></strong>
+                <span className="block text-[11px] text-slate-400 truncate">{orderType === 'table' ? label(selectedTable?.is_occupied || selectedTable?.status === 'occupied' ? 'Band' : "Bo'sh") : customerName || label('Buyurtmalar ro‘yxati')}</span>
               </button>
               {orderType !== 'table' && <button aria-label={label('Mijoz ma’lumotlari')} title={label('Mijoz ma’lumotlari')} onClick={() => setCustomerDetailsOpen(true)} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-cyan-300 hover:bg-slate-800"><User size={19} /></button>}
               {orderType === 'table' && activeOrder && selectedTable && <button disabled={mutationStatus.pending > 0} aria-label={label('Ko‘chirish / hisoblarni qo‘shish')} title={label('Ko‘chirish / hisoblarni qo‘shish')} onClick={() => { setMergePreview(null); setTransferModalOpen(true); }} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center text-amber-300 hover:bg-slate-800 rounded-lg disabled:opacity-30"><ArrowRightLeft size={19} /></button>}
@@ -2094,7 +2094,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           isOpen={checkoutModalOpen}
           onClose={() => setCheckoutModalOpen(false)}
           order={activeOrder}
-          tableLabel={selectedTable ? `${selectedTable.room ? selectedTable.room + ' - ' : ''}Stol #${selectedTable.number}` : "Stol buyurtmasi"}
+          tableLabel={selectedTable ? tableDisplayName(selectedTable, label) : label('Stol buyurtmasi')}
           onPaid={handleCheckoutPaid}
         />
       )}
@@ -2118,7 +2118,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               </button>
             </div>
 
-            <p className="shrink-0 mb-3 font-semibold text-emerald-300">{[selectedTable.room, selectedTable.name || `${label('Stol #')}${selectedTable.number}`].filter(Boolean).join(' · ')}{activeOrder?.order_number ? ` · ${activeOrder.order_number}` : ''}</p>
+            <p className="shrink-0 mb-3 font-semibold text-emerald-300">{tableDisplayName(selectedTable, label)}{activeOrder?.order_number ? ` · ${activeOrder.order_number}` : ''}</p>
             {mergePreview ? <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4 text-slate-200">
               <p className="font-bold text-base">{mergePreview.source_label} → {mergePreview.target_label}</p>
               <p className="text-xs text-slate-400">{mergePreview.source_number} → {mergePreview.target_number}</p>

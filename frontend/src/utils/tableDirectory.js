@@ -3,6 +3,13 @@ export const tableStatus = table => String(table.status || '').toLowerCase();
 export const tableZone = table => String(table.room || '').trim();
 export const NO_ZONE = '__nozone__';
 
+export function tableDisplayName(table, label) {
+  if (!table) return label('Stol tanlang');
+  const zone = tableZone(table);
+  return zone ? `${zone.charAt(0).toLocaleUpperCase()}${zone.slice(1)} ${table.number}`
+    : table.name || `${label('Stol #')}${table.number}`;
+}
+
 export function tableDirectory(tables, zones, { query = '', zone = '', status = '' } = {}) {
   const text = clean(query).replace(/^#/, '');
   const words = text.split(/\s+/).filter(Boolean);

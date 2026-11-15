@@ -14,7 +14,7 @@ from test_audit_regressions import env
 from app.core.database import AsyncSessionLocal, _sync_schema_migrations
 from app.core import receipt_styles as styles
 from app.core.printer_service import build_escpos_payload, format_pre_check
-from app.models import RestaurantSettings, PrintJob, ReceiptArchive
+from app.models import RestaurantSettings, PrintJob, ReceiptArchive, Table
 
 pytestmark = pytest.mark.anyio
 
@@ -151,6 +151,48 @@ async def test_preview_is_read_only_and_test_print_uses_correct_kind(env, availa
         job = await db.get(PrintJob, response.json()['job_id'])
         assert job.options['print_document']['kind'] == 'kitchen'
         assert job.options['print_document']['appearance']['font_size'] == 16
+
+
+@pytest.mark.parametrize('style', ['dunyo', 'aliposter'])
+@pytest.mark.parametrize(('order_type', 'heading'), [
+    ('dine_in', 'Зал 2'), ('takeaway', 'С собой'), ('delivery', 'Доставка'),
+])
+async def test_kitchen_and_bar_tickets_show_order_destination(env, available_fonts, style, order_type, heading):
+    rid, req, _ = env
+    settings = await req('PATCH', f'/restaurants/{rid}/settings', {
+        'kitchen_receipt_style': style, 'printer_bar_name': 'TEST-BAR',
+    })
+    assert settings.status_code == 200, settings.text
+    async with AsyncSessionLocal() as db:
+        table = await db.get(Table, rid + 1)
+        table.room = 'zal'
+        await db.commit()
+    data = {'restaurant_id': rid, 'order_type': order_type,
+            'items': [{'menu_item_id': rid, 'quantity': 1}, {'menu_item_id': rid + 3, 'quantity': 2}]}
+    if order_type == 'dine_in':
+        data.update(table_id=rid + 1, hall_name='Old room label')
+    if order_type == 'delivery':
+        data.update(customer_name='Test', customer_phone='+998901234567', delivery_address='Test address')
+    created = await req('POST', '/orders/waiter-create', data)
+    assert created.status_code == 201, created.text
+    order = created.json()
+    sent = await req('POST', f"/orders/{order['id']}/send-to-kitchen", {})
+    assert sent.status_code == 200, sent.text
+    async with AsyncSessionLocal() as db:
+        jobs = (await db.scalars(select(PrintJob).where(PrintJob.order_id == order['id']))).all()
+    assert {(job.ticket_type, job.printer_name) for job in jobs} == {
+        ('kitchen', '192.0.2.10'), ('bar', 'TEST-BAR'),
+    }
+    for job in jobs:
+        assert job.raw_text.splitlines()[0].strip() == heading
+        assert job.raw_text.count(heading) == 1
+        assert order['order_number'] in job.raw_text
+        assert 'Стол: №' not in job.raw_text
+        if style == 'aliposter':
+            blocks = job.options['print_document']['blocks']
+            assert blocks[0]['cells'] == [heading] and blocks[0]['role'] == 'header'
+            assert any(order['order_number'] in cell for block in blocks for cell in block.get('cells', []))
+            assert not any('Стол: №' in cell for block in blocks for cell in block.get('cells', []))
 
 
 async def test_long_names_weights_and_large_totals_are_not_dropped(available_fonts):

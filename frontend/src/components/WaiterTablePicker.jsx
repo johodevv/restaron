@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect } from 'react';
-import { tablePickerDirectory, tableWaiterId } from '../utils/tableDirectory';
+import { tableDisplayName, tablePickerDirectory, tableWaiterId, tableZone } from '../utils/tableDirectory';
 import OccupiedDuration from './OccupiedDuration';
 
 export default function WaiterTablePicker({ tables, zone, onZone, onSelect, label, loading, disabled = false, transfer = false, headingActions, occupiedOnly = false, onOccupiedOnlyChange, userId, scope = 'zone', onScopeChange, openingTableId, showOccupiedDuration = false }) {
@@ -45,8 +45,8 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const owner = tableWaiterId(table);
               const blocked = userId != null && owner != null && owner !== userId;
               return <button type="button" key={table.id} data-table-id={table.id} disabled={maintenance || disabled || openingTableId != null} onClick={() => onSelect(table)} className={`min-h-[112px] p-4 rounded-2xl text-left border-2 active:scale-[.98] ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
-                <strong className="block text-2xl text-white">{table.name || `${label('Stol #')}${table.number}`}</strong>
-                {(showingOccupied || transfer || scopedTitle) && <span className="block mt-1 text-sm text-slate-300 break-words">{table.room?.trim() || label('Zonasiz')}</span>}
+                <strong className="block break-words text-2xl text-white">{tableDisplayName(table, label)}</strong>
+                {(showingOccupied || transfer || scopedTitle) && !tableZone(table) && <span className="block mt-1 text-sm text-slate-300">{label('Zonasiz')}</span>}
                 {table.assigned_waiter_name && owner != null && <span className={`block mt-1 text-sm break-words ${blocked ? 'text-amber-200' : 'text-slate-300'}`}>{table.assigned_waiter_name}</span>}
                 {showOccupiedDuration && busy && <OccupiedDuration since={table.occupied_since} label={label} />}
                 {openingTableId === table.id && <span role="status" className="block text-sm text-emerald-200">{label('Stol ochilmoqda...')}</span>}

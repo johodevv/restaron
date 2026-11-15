@@ -181,22 +181,19 @@ async def _send_cancellation_receipt(
                 totals[key] = totals.get(key, 0) + quantity
     dish_name = order_item.name_snapshot or getattr(order_item.menu_item, 'name', 'Taom')
     layout = layout_settings(settings, 'kitchen')
+    options = printer_options(settings)
     for (station, title, printer), quantity in totals.items():
-        text = ("*** BEKOR QILINDI (OTMENA) ***\n"
-            f"Zona: {order.table.room if order.table else '—'}\n"
-            f"Stol: #{order.table.number if order.table else order.order_number}\n"
-            f"Ofitsiant: {waiter_name}\nTaom: {dish_name} (-{quantity} ta)\n"
-            f"Vaqt: {datetime.now(UZ_TZ).strftime('%d.%m.%Y %H:%M')}\n\n\n")
-        if layout:
-            text = format_kitchen_ticket(
-                hall_name=order.table.room if order.table else order.hall_name,
-                room_name=None, table_number=order.table.number if order.table else order.order_number,
-                waiter_name=waiter_name, items=[{'name': dish_name, 'quantity': -quantity}],
-                station_title='BEKOR QILINDI (OTMENA)', order_number=order.order_number,
-                paper_width=getattr(settings, 'printer_paper_width', 80) or 80, layout=layout)
+        text = format_kitchen_ticket(
+            hall_name=None if order.table else order.hall_name,
+            room_name=order.table.room if order.table else None,
+            table_number=order.table.number if order.table else None,
+            waiter_name=waiter_name, items=[{'name': dish_name, 'quantity': -quantity}],
+            notice='БЕКОР ҚИЛИНДИ (ОТМЕНА)', order_number=order.order_number, order_type=order.order_type,
+            paper_width=getattr(settings, 'printer_paper_width', 80) or 80, layout=layout,
+            font_size=options['font_size'], char_spacing=options['char_spacing'])
         await enqueue_print_job(db, restaurant_id=order.restaurant_id, order_id=order.id,
             ticket_type='cancel', printer_name=printer, raw_text=text,
-            options={**printer_options(settings), 'station': station, 'station_title': title})
+            options={**options, 'station': station, 'station_title': title})
 
 
 
@@ -2168,15 +2165,15 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
         ticket_text = format_kitchen_ticket(
             layout=layout_settings(settings, 'kitchen'),
             order_number=order.order_number,
-            hall_name=order.hall_name or room_name,
+            order_type=order.order_type,
+            hall_name=None if order.table else order.hall_name,
             room_name=room_name,
-            table_number=table_num,
+            table_number=order.table.number if order.table else None,
             waiter_name=waiter_display,
             items=station_items,
             kitchen_note=order.kitchen_note,
             order_time=datetime.now(timezone.utc),
             paper_width=paper_width,
-            station_title=station_title,
             font_size=fsize,
             char_spacing=popts["char_spacing"],
             is_reprint=bool(reprint),
