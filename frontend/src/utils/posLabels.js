@@ -1,6 +1,27 @@
 import { latinToCyrillic } from '../context/LanguageContext';
 
 const labels = [
+  ['Buyurtma olish', 'Приём заказов', 'Take orders'],
+  ['Stollar va QR', 'Столы и QR', 'Tables and QR', 'Столлар ва QR'],
+  ['Boshqaruv', 'Управление', 'Management'], ['Asosiy boshqaruv', 'Главное меню', 'Main navigation'],
+  ['Boshqaruv bo‘limlari', 'Разделы управления', 'Management sections'],
+  ['Savdo va hisob', 'Продажи и расчёты', 'Sales and accounts'], ['Xulosa', 'Сводка', 'Overview'],
+  ['Cheklar arxivi', 'Архив чеков', 'Receipt archive'], ['Taom bekor qilishlar', 'Отмены блюд', 'Dish cancellations'],
+  ['Qarzlar', 'Долги', 'Debts'], ['Kassa hisoboti', 'Кассовый отчёт', 'Cash register report'],
+  ['Restoran', 'Ресторан', 'Restaurant'], ['Menyu va taomlar', 'Меню и блюда', 'Menu and dishes'],
+  ['Xodimlar', 'Сотрудники', 'Staff'], ['Ofitsiantlar KPI', 'KPI официантов', 'Waiter KPI', 'Официантлар KPI'],
+  ['Baholar', 'Отзывы', 'Reviews'], ['Sozlash', 'Настройки', 'Settings'],
+  ['Restoran sozlamalari', 'Настройки ресторана', 'Restaurant settings'], ['Dizayn va temalar', 'Оформление и темы', 'Design and themes'],
+  ['Ma’lumotlarni yangilash', 'Обновить данные', 'Refresh data'],
+  ['Dunyo Choyxonasi', 'Чайхана «Дунё»', 'Dunyo Teahouse'], ['Dunyo Choyxonasi logotipi', 'Логотип чайханы «Дунё»', 'Dunyo Teahouse logo'],
+  ['Tizim faol', 'Система работает', 'System online'], ['Aloqa...', 'Подключение...', 'Connecting...'],
+  ['Faol', 'В сети', 'Online'], ["Nofaol (aloqa yo'q)", 'Нет связи', 'Offline'],
+  ['admin', 'администратор', 'admin'], ['cashier', 'кассир', 'cashier', 'кассир'],
+  ['waiter', 'официант', 'waiter', 'официант'], ['chef', 'повар', 'chef', 'ошпаз'], ['developer', 'разработчик', 'developer', 'дастурчи'],
+  ['Chiqish', 'Выйти', 'Log out'], ["Dizayn temasini o'zgartirish", 'Сменить тему', 'Change theme'],
+  ['Boshqa stol', 'Другой стол', 'Another table'], ['Menyuga qaytish', 'Вернуться к меню', 'Back to menu'],
+  ['Buyurtma holati', 'Статус заказа', 'Order status'], ['Mening hisobim (Chek)', 'Мой счёт (чек)', 'My bill'],
+  ['Hisob (Chek)', 'Счёт (чек)', 'Bill'], ['Ofitsiant chaqirish', 'Позвать официанта', 'Call a waiter'],
   ['soat', 'ч', 'hr'], ['daq', 'мин', 'min'],
   ['Bandlik vaqti qayd etilmagan', 'Время занятия не записано', 'Occupied time not recorded'],
   ['Tanlandi', 'Выбрано', 'Selected'],
@@ -110,5 +131,5 @@ const labels = [
   ['Stol qidirish', 'Найти стол', 'Find table'], ['Stol #', 'Стол №', 'Table #'],
   ['Taom qidirish...', 'Найти блюдо...', 'Search dishes...'],
 ];
-const translations = Object.fromEntries(labels.map(([uz, ru, en]) => [uz, { ru, en }]));
-export const posLabel = (text, lang) => lang === 'oz' ? latinToCyrillic(text) : translations[text]?.[lang] || text;
+const translations = Object.fromEntries(labels.map(([uz, ru, en, oz]) => [uz, { ru, en, oz }]));
+export const posLabel = (text, lang) => translations[text]?.[lang] ?? (lang === 'oz' ? latinToCyrillic(text) : text);

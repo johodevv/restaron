@@ -1,21 +1,20 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
 import { useCart } from '../context/CartContext';
 import { useWebSocket } from '../context/WebSocketContext';
 import { useLanguage } from '../context/LanguageContext';
+import { posLabel } from '../utils/posLabels';
+import { tableDisplayName } from '../utils/tableDirectory';
 import ThemePickerModal from './ThemePickerModal';
 import { useNavigationOverlay } from '../hooks/useNavigationOverlay';
 import {
-  UtensilsCrossed,
   Palette,
   ShoppingBag,
   BellRing,
   LogOut,
   User,
   Clock,
-  Receipt,
-  Menu
+  Receipt
 } from 'lucide-react';
 
 export const Navbar = ({
@@ -31,7 +30,8 @@ export const Navbar = ({
   const { user, logout } = useAuth();
   const { totalCount } = useCart();
   const { connected } = useWebSocket();
-  const { lang, setLang, t } = useLanguage();
+  const { lang, setLang } = useLanguage();
+  const label = text => posLabel(text, lang);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const hasAdminNavigation = user?.role === 'admin' || user?.role === 'cashier';
   useNavigationOverlay('theme', themeModalOpen, setThemeModalOpen);
@@ -49,19 +49,19 @@ export const Navbar = ({
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group min-w-0 shrink"
           >
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-              <img src="/dunyo-logo.png" alt="Dunyo Choyxonasi logotipi" className="w-full h-full object-contain" />
+              <img src="/dunyo-logo.png" alt={label('Dunyo Choyxonasi logotipi')} className="w-full h-full object-contain" />
             </div>
             <div className="min-w-0">
               {/* Telefonda nom bitta qatorda qoladi — ilgari ikkiga bo'linib,
                   yuqori panel siqilib ketardi. */}
               <span className="app-navbar-brand block truncate font-extrabold text-sm sm:text-lg tracking-tight bg-gradient-to-r from-white via-white/95 to-amber-400 bg-clip-text text-transparent">
-                Dunyo Choyxonasi
+                {label('Dunyo Choyxonasi')}
               </span>
               {tableInfo ? (
                 <div className="text-[11px] text-amber-400 font-bold flex items-center gap-1 whitespace-nowrap">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  Stol #{tableInfo.number} {tableInfo.room ? `(${tableInfo.room})` : ''}
-                  <span className="hidden sm:inline text-[9px] text-theme-muted font-normal underline ml-1">← Boshqa stol</span>
+                  {tableDisplayName(tableInfo, label)}
+                  <span className="hidden sm:inline text-[9px] text-theme-muted font-normal underline ml-1">← {label('Boshqa stol')}</span>
                 </div>
               ) : (
                 <div className="text-[11px] text-theme-muted font-medium flex items-center gap-1">
@@ -70,7 +70,7 @@ export const Navbar = ({
                       connected ? 'bg-emerald-400' : 'bg-red-400'
                     }`}
                   />
-                  {connected ? 'Tizim faol' : 'Aloqa...'}
+                  {label(connected ? 'Tizim faol' : 'Aloqa...')}
                 </div>
               )}
             </div>
@@ -92,7 +92,7 @@ export const Navbar = ({
               >
                 <Clock className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">
-                  {currentView === 'tracker' ? 'Menyuga qaytish' : 'Buyurtma holati'}
+                  {label(currentView === 'tracker' ? 'Menyuga qaytish' : 'Buyurtma holati')}
                 </span>
               </button>
             )}
@@ -101,11 +101,11 @@ export const Navbar = ({
             {tableInfo && !user && onOpenBill && (
               <button
                 onClick={onOpenBill}
-                title="Mening hisobim (Chek)"
+                title={label('Mening hisobim (Chek)')}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-theme-border/70 hover:border-theme-primary/50 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition-all"
               >
                 <Receipt className="w-3.5 h-3.5 text-theme-primary" />
-                <span className="hidden sm:inline">Hisob (Chek)</span>
+                <span className="hidden sm:inline">{label('Hisob (Chek)')}</span>
               </button>
             )}
 
@@ -121,6 +121,7 @@ export const Navbar = ({
                   key={code}
                   type="button"
                   onClick={() => setLang(code)}
+                  aria-pressed={lang === code}
                   className={`px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition-all ${
                     lang === code
                       ? 'bg-amber-500 text-black shadow-sm'
@@ -136,7 +137,7 @@ export const Navbar = ({
             {/* Theme switcher */}
             <button
               onClick={() => setThemeModalOpen(true)}
-              title="Dizayn temasini o'zgartirish"
+              title={label("Dizayn temasini o'zgartirish")}
               className={`${tableInfo ? 'hidden sm:block' : 'block'} p-2 rounded-xl border border-theme-border/60 hover:border-theme-primary/60 bg-white/5 hover:bg-white/10 transition-all text-theme-text`}
             >
               <Palette className="w-4 h-4 text-theme-primary" />
@@ -150,7 +151,7 @@ export const Navbar = ({
                   className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition-all"
                 >
                   <BellRing className="w-3.5 h-3.5 animate-bounce-subtle" />
-                  <span>Ofitsiant chaqirish</span>
+                  <span>{label('Ofitsiant chaqirish')}</span>
                 </button>
 
                 <button
@@ -172,15 +173,15 @@ export const Navbar = ({
               <div className="flex items-center gap-2">
                 <div className="hidden md:flex flex-col items-end">
                   <span className="text-xs font-semibold text-white">
-                    {user.full_name || user.username}
+                    {user.full_name ? label(user.full_name) : user.username}
                   </span>
                   <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-theme-primary/20 text-theme-primary font-bold">
-                    {user.role}
+                    {label(user.role)}
                   </span>
                 </div>
                 <button
                   onClick={logout}
-                  title="Chiqish"
+                  title={label('Chiqish')}
                   className="p-2 rounded-xl border border-theme-border/60 hover:border-red-500/40 text-theme-muted hover:text-red-400 hover:bg-red-500/10 transition-all"
                 >
                   <LogOut className="w-4 h-4" />
@@ -195,7 +196,7 @@ export const Navbar = ({
                 className={`${tableInfo ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/10 text-white transition-all shadow-sm`}
               >
                 <User className="w-3.5 h-3.5 text-theme-primary" />
-                <span>Xodimlar</span>
+                <span>{label('Xodimlar')}</span>
               </button>
             )}
           </div>

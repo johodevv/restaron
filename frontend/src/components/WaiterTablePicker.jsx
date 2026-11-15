@@ -7,6 +7,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
   const timeBucket = Math.floor(Date.now()/15000);
   const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId}), [tables, zone, showingOccupied, scope, userId, timeBucket]);
   const scopedTitle = scope === 'mine' ? 'Stollarim' : scope === 'available' ? 'Bo‘sh stollar' : scope === 'all' ? 'Barcha stollar' : null;
+  const currentTitle = showingOccupied ? 'Band stollar' : scopedTitle || directory.zoneOptions.find(option => option.value === zone)?.label || 'Zonalar';
   useEffect(() => {
     if (!directory.zoneOptions.length) return;
     if (!directory.zoneOptions.some(option => option.value === zone)) onZone(directory.zoneOptions[0].value);
@@ -34,7 +35,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
       </nav>
       <div className="flex flex-col flex-1 min-h-0 min-w-0">
         <div className="p-4 pb-2 shrink-0">
-          <p className="text-sm text-slate-300 font-semibold">{showingOccupied ? label('Band stollar') : scopedTitle ? label(scopedTitle) : directory.zoneOptions.find(option => option.value === zone)?.label || label('Zonalar')} · {directory.matches.length} {label('ta stol')}</p>
+          <p className="text-sm text-slate-300 font-semibold">{label(currentTitle)} · {directory.matches.length} {label('ta stol')}</p>
         </div>
         <div className="overflow-y-auto overscroll-contain p-4 pt-2 min-h-0" data-testid="waiter-zone-tables">
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
@@ -47,7 +48,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               return <button type="button" key={table.id} data-table-id={table.id} disabled={maintenance || disabled || openingTableId != null} onClick={() => onSelect(table)} className={`min-h-[112px] p-4 rounded-2xl text-left border-2 active:scale-[.98] ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
                 <strong className="block break-words text-2xl text-white">{tableDisplayName(table, label)}</strong>
                 {(showingOccupied || transfer || scopedTitle) && !tableZone(table) && <span className="block mt-1 text-sm text-slate-300">{label('Zonasiz')}</span>}
-                {table.assigned_waiter_name && owner != null && <span className={`block mt-1 text-sm break-words ${blocked ? 'text-amber-200' : 'text-slate-300'}`}>{table.assigned_waiter_name}</span>}
+                {table.assigned_waiter_name && owner != null && <span className={`block mt-1 text-sm break-words ${blocked ? 'text-amber-200' : 'text-slate-300'}`}>{label(table.assigned_waiter_name)}</span>}
                 {showOccupiedDuration && busy && <OccupiedDuration since={table.occupied_since} label={label} />}
                 {openingTableId === table.id && <span role="status" className="block text-sm text-emerald-200">{label('Stol ochilmoqda...')}</span>}
                 <span className={`block mt-2 text-sm font-semibold ${busy ? 'text-red-300' : reserved ? 'text-amber-300' : 'text-emerald-300'}`}>{label(maintenance ? 'Ta’mirda' : busy ? (transfer ? 'Bandga qo‘shish' : 'Band') : reserved ? 'Bron qilingan' : "Bo'sh")}</span>

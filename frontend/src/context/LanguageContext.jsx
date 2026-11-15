@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 export const latinToCyrillic = (text) => {
   if (!text || typeof text !== 'string') return text || '';
 
-  let res = text;
+  let res = text.replace(/([oOgG])[‘’ʻʼ`]/g, "$1'");
 
   // Murakkab harflar (2 ta harfli)
   const map2 = [
@@ -41,7 +41,7 @@ export const latinToCyrillic = (text) => {
     a: 'а', A: 'А',
     b: 'б', B: 'Б',
     d: 'д', D: 'Д',
-    e: 'э', E: 'Э',
+    e: 'е', E: 'Е',
     f: 'ф', F: 'Ф',
     g: 'г', G: 'Г',
     h: 'ҳ', H: 'Ҳ',
@@ -64,6 +64,7 @@ export const latinToCyrillic = (text) => {
     z: 'з', Z: 'З',
   };
 
+  res = res.replace(/(^|[^\p{L}])([eE])/gu, (_, prefix, letter) => prefix + (letter === 'E' ? 'Э' : 'э'));
   return res.split('').map((char) => map1[char] || char).join('');
 };
 

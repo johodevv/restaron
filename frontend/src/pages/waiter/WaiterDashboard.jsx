@@ -1336,10 +1336,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             </div>
             <div className="hidden md:block text-left">
               <p className="text-sm font-bold text-white leading-tight">
-                {user?.full_name || user?.username || 'Ofitsiant'}
+                {user?.full_name ? label(user.full_name) : user?.username || label('Ofitsiant')}
               </p>
               <p className={`text-xs font-semibold ${connected ? 'text-emerald-400/90' : 'text-red-400/90'}`}>
-                {connected ? '● Faol' : '○ Nofaol (aloqa yo\'q)'}
+                {connected ? '●' : '○'} {label(connected ? 'Faol' : "Nofaol (aloqa yo'q)")}
               </p>
             </div>
           </div>
