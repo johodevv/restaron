@@ -14,7 +14,7 @@ export default function ReceiptPrintChoice({ receipt, label, onClose, onQueued }
     lock.current = true; setPrinting(true); setError('');
     try {
       if (!receipt.receipt_id) throw new Error(label('Chekni arxivdan chiqaring.'));
-      const result = await api.post(`/receipts/${receipt.receipt_id}/print-usb`, {},
+      const result = await api.post(`/orders/${receipt.order_id}/checkout-print`, { receipt_id: receipt.receipt_id },
         { idempotent: true, headers: { 'Idempotency-Key': key.current } });
       onQueued(result); onClose();
     } catch (error) { setError(error.message); }

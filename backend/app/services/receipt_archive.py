@@ -3,13 +3,14 @@ import asyncio
 from datetime import date, datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, String, cast
 from app.core.timeutil import uz_day_bounds_utc, to_uz
 from typing import Optional
 from app.core.idempotency import IdempotencyHandler
 from app.core.kitchen_history import archive_source
 from app.models.receipt import ReceiptArchive
-from app.models.order import Order
+from app.models.audit_log import AuditLog
+from app.models.order import Order, OrderStatus
 from app.models.restaurant import Restaurant, RestaurantSettings
 from app.models.user import User
 from app.core.printer_service import printer_options, receipt_title
@@ -108,6 +109,29 @@ class ReceiptArchiveService:
             "created_at": r.created_at,
         }
 
+    async def print_checkout_receipt(self, order_id, receipt_id, current_user, idempotency):
+        """Print only the final receipt belonging to this operator's checkout."""
+        db = self.db
+        cached = await idempotency.get_cached_response(current_user.id)
+        if cached is not None:
+            return cached
+        checkout_by_operator = select(AuditLog.id).where(
+            AuditLog.restaurant_id == Order.restaurant_id,
+            AuditLog.user_id == current_user.id,
+            AuditLog.action == 'order_checkout',
+            AuditLog.entity_type == 'order',
+            AuditLog.entity_id == cast(Order.id, String),
+        ).correlate(Order).exists()
+        archive = await db.scalar(select(ReceiptArchive).join(Order, Order.id == ReceiptArchive.order_id).where(
+            Order.id == order_id, Order.is_paid.is_(True), Order.status == OrderStatus.PAID,
+            ReceiptArchive.restaurant_id == Order.restaurant_id,
+            ReceiptArchive.id == receipt_id, ReceiptArchive.receipt_type == 'final_bill',
+            checkout_by_operator,
+        ))
+        if archive is None or not archive.raw_text:
+            raise HTTPException(404, 'Ushbu to‘lovning yakuniy cheki topilmadi')
+        return await self._queue_customer_receipt(archive, None, current_user, idempotency)
+
     async def print_receipt_usb(
         self,
         receipt_id: int,
@@ -136,6 +160,11 @@ class ReceiptArchiveService:
             wake_printer_worker()
             return response
 
+        return await self._queue_customer_receipt(r, printer_name, current_user, idempotency)
+
+    async def _queue_customer_receipt(self, r, printer_name, current_user, idempotency):
+        db = self.db
+
         set_res = await db.execute(
             select(RestaurantSettings).where(RestaurantSettings.restaurant_id == r.restaurant_id)
         )
@@ -148,11 +177,7 @@ class ReceiptArchiveService:
         if r.print_document:
             popts['print_document'] = r.print_document
 
-        ticket_type = "bill"
-        if r.receipt_type == "kitchen":
-            ticket_type = "kitchen"
-        elif r.receipt_type in ("x_report", "z_report"):
-            ticket_type = "kassa"
+        ticket_type = 'kassa' if r.receipt_type in ('x_report', 'z_report') else 'bill'
 
         job = await enqueue_print_job(
             db,

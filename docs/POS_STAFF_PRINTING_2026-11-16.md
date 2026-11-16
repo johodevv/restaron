@@ -51,8 +51,8 @@ Tekshiruv:
   chekni yuboradi; qayta hisoblab yangi chek/to‘lov yaratmaydi. Yo‘q yubormaydi.
 - Printer xatosi to‘lovni bekor qilmaydi; shu chekni qayta urinish mumkin.
 - Printer belgisi joriy hisobni chiqaradi, hisob ochiq qoladi.
-- Kassir yakuniy chekni o‘z restorani doirasida chiqarishi mumkin; ofitsiant
-  tez to‘lov va yakuniy arxiv chekini yubora olmaydi.
+- Kassir o‘zi yopgan buyurtmaning yakuniy chekini to‘lov oynasidan yuboradi.
+  Arxiv bilan ishlash admin vakolatida. Ofitsiant tez to‘lovni amalga oshirmaydi.
 - Sozlanmagan kassa printeri nomi taxmin qilinmaydi, aniq xato qaytariladi.
 - Uchinchi belgi mavjud ko‘chirish/qo‘shish oynasiga ulanadi. O‘zaro almashtirish
   keyingi bosqich, hali bajarilgani aytilmaydi.
@@ -86,10 +86,40 @@ commitini revert qilish, baza qaytarilmaydi; saqlangan to‘lov/cheklar qoladi.
 - SQLite yangilanishi eski qarz va avans jadvallaridagi xodim bog‘lanishini bo‘sh qoldirishga ruxsat beradi. Sinovda jadval qatorlari, indekslar va tashqi kalitlar saqlandi. Choyxona kompyuterini yangilashdan avval baza zaxira nusxasi olinadi. O‘chirilgan akkauntni tiklash faqat o‘chirishdan oldingi zaxira orqali mumkin. PostgreSQL varianti uchun ish vaqtidagi sinov hali bajarilmagan.
 - Lokal backend tekshiruvlari 20 va 38 testdan iborat to‘plamlarda o‘tdi. Frontendda 91 ta test va build o‘tdi. Eski sun’iy bazadan ko‘chirilgan lokal serverda brauzer orqali login, parol, bo‘shatish, o‘chirish va qayta login ishlatish tekshirildi.
 
-## Keyingi bosqichlar
+## 5-bosqich — printer va yuklama o‘lchovi
 
-5. Printer vaqtlarini o‘lchash, uzatish va qayta urinish tekshiruvlari.
-6. Sherik ishlari bilan integratsiya, 30 ofitsiant va umumiy regressiya.
+Printer navbati, uzatish natijasi noma’lum bo‘lgan vazifalar, qayta chop etish,
+saqlangan yo‘nalish va uzilishdan tiklanish bo‘yicha 53 ta test o‘tdi.
 
-Haqiqiy printer tezligi va qog‘oz chiqishi bu bosqichda tekshirilmagan.
-Bu hujjat ishlab turgan server yangilangani yoki barcha bosqichlar tugaganini anglatmaydi.
+`955d921` kodi alohida SQLite bazasida, haqiqiy HTTP/WebSocket ulanishlari va
+ishlayotgan printer navbati bilan sinovdan o‘tdi. Printer qurilmasi o‘rnida
+lokal simulyator ishlatildi. 30 ta alohida ofitsiant uch davrda buyurtma oldi.
+
+| O‘lchov | Natija |
+|---|---|
+| Buyurtma yaratish p95 | 3,24–3,81 soniya |
+| Oshxonaga yuborish so‘rovi p95 | 2,43–2,57 soniya |
+| To‘lov p95 | 3,69–3,94 soniya |
+| Printer navbati p95, uzatish boshlanguncha | 40,37 soniya |
+| Simulyatorga uzatish p95 | 5,39 millisoniya |
+| Navbatdagi 360 vazifaning yakuni | Hammasi bajarildi, qoldiq 0 |
+| Baza va pul yakuni | 90 ta to‘langan buyurtma, 5 445 000 so‘m naqd, 360 ta arxiv, 90 ta PDF |
+| HTTP va klient hodisasi xatolari | 0 |
+
+Tezlik mezonlari ochiq. 2 soniyalik API va 10 soniyalik printer navbati
+maqsadlari bajarilmadi. Buyurtma yaratishning p95 yozuv navbati 3,27–3,69
+soniya bo‘lgan dastlabki ikki davrda SQL ishlashining p95 vaqti 84–85 ms.
+Shu sharoitda yozishni kutish va printer navbati asosiy o‘lchangan kechikishlar.
+Printer transportining o‘zi simulyatsiya qilingan. Qog‘oz chiqish vaqti choyxona
+qurilmasida o‘lchanadi.
+
+Dalillar ish kompyuterida `scratch/pos_staff_final_tcp_test/` papkasida.
+Tezlik uchun SQLite kafolatlari va chek navbatining takroriy chop etish
+himoyasi saqlangan.
+
+## Birlashtirish
+
+Hisobot va ombor ishlari kelganda POS va xodimlar branchi bilan birlashtiriladi.
+To‘lov va smena hisobotlari tarixiy xodimning ismini yangi maydonlardan oladi.
+Yakuniy sinov uchun birlashtirilgan kod, yangilashga tayyor SQLite nusxasi va
+choyxona printerlari kerak.

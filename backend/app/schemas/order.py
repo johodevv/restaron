@@ -220,6 +220,10 @@ class OrderResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CheckoutPrintRequest(BaseModel):
+    receipt_id: int = Field(gt=0)
+
+
 class OrderCheckoutResponse(BaseModel):
     """The existing checkout/replay payload, serialized by Pydantic directly."""
     success: bool

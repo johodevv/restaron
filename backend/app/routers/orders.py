@@ -40,7 +40,7 @@ from app.schemas.order import (
     PrepareItemRequest,
     UpdateItemSizeRequest,
     UpdateItemWeightRequest,
-    OrderNoteUpdate, OrderCheckoutRequest, OrderCheckoutResponse,
+    OrderNoteUpdate, OrderCheckoutRequest, OrderCheckoutResponse, CheckoutPrintRequest,
     StaleOrderResponse
 )
 from app.core.receipt_styles import layout_settings
@@ -316,6 +316,21 @@ async def checkout_order(
         payload=payload,
         current_user=current_user,
         idempotency=idempotency,
+    )
+
+
+@router.post("/{order_id}/checkout-print", summary="Yopilgan hisobning yakuniy chekini yuborish")
+async def print_checkout_receipt(
+    order_id: int,
+    payload: CheckoutPrintRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
+):
+    from app.services.receipt_archive import ReceiptArchiveService
+
+    return await ReceiptArchiveService(db).print_checkout_receipt(
+        order_id, payload.receipt_id, current_user, idempotency,
     )
 
 

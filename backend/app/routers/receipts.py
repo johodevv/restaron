@@ -246,7 +246,7 @@ async def print_receipt_usb(
     receipt_id: int,
     printer_name: Optional[str] = Query(None, description="Printer nomi (masalan: Xprinter)"),
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+    current_user: User = Depends(require_role("admin")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     return await ReceiptArchiveService(db).print_receipt_usb(

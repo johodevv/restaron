@@ -46,7 +46,7 @@ async def test_yes_prints_saved_final_receipt_once_and_never_charges_again(env, 
         paid = await db.get(Order, order['id'])
         version = paid.version
     replies = await asyncio.gather(*[
-        req('POST', f'/receipts/{receipt_id}/print-usb', {}, role=role, key='quick-yes-one')
+        req('POST', f"/orders/{order['id']}/checkout-print", {'receipt_id': receipt_id}, role=role, key='quick-yes-one')
         for _ in range(8)
     ])
     assert all(r.status_code == 200 for r in replies), [r.text for r in replies]
@@ -66,7 +66,8 @@ async def test_missing_printer_does_not_guess_a_name_or_undo_payment(env):
     paid = await req('POST', f"/orders/{order['id']}/checkout", {'print_receipt': False})
     assert paid.status_code == 200
     assert (await req('PATCH', f'/restaurants/{rid}/settings', {'printer_customer_name': ''})).status_code == 200
-    response = await req('POST', f"/receipts/{paid.json()['receipt_id']}/print-usb", {}, key='missing-printer')
+    response = await req('POST', f"/orders/{order['id']}/checkout-print",
+                         {'receipt_id': paid.json()['receipt_id']}, key='missing-printer')
     assert response.status_code == 400, response.text
     assert (await req('GET', f"/orders/{order['id']}")).json()['is_paid'] is True
     async with AsyncSessionLocal() as db:
@@ -84,16 +85,24 @@ async def test_stale_card_and_waiter_cannot_close_and_waiter_cannot_print_final(
     assert (await req('POST', f"/orders/{order['id']}/checkout", {}, role='waiter')).status_code == 403
     paid = await req('POST', f"/orders/{order['id']}/checkout", {'print_receipt': False})
     assert paid.status_code == 200
-    assert (await req('POST', f"/receipts/{paid.json()['receipt_id']}/print-usb", {}, role='waiter')).status_code == 403
+    assert (await req('POST', f"/orders/{order['id']}/checkout-print",
+                      {'receipt_id': paid.json()['receipt_id']}, role='waiter')).status_code == 403
 
 
-async def test_cannot_print_another_restaurants_receipt(env):
-    rid, req, _ = env
+async def test_checkout_print_rejects_receipts_outside_the_operators_checkout(env):
+    rid, req, create = env
+    order = await create()
+    checkout = await req('POST', f"/orders/{order['id']}/checkout", {'print_receipt': False})
+    assert checkout.status_code == 200
+    path = f"/orders/{order['id']}/checkout-print"
+    result = await req('POST', path, {'receipt_id': checkout.json()['receipt_id']}, role='cashier')
+    assert result.status_code == 404
     async with AsyncSessionLocal() as db:
         foreign = ReceiptArchive(restaurant_id=rid + 1, receipt_number='OTHER-CASH',
                                  receipt_type='final_bill', raw_text='PRIVATE OTHER TENANT')
         db.add(foreign)
         await db.commit()
         foreign_id = foreign.id
-    response = await req('POST', f'/receipts/{foreign_id}/print-usb', {}, role='cashier')
+    response = await req('POST', path, {'receipt_id': foreign_id})
     assert response.status_code == 404, response.text
+    assert 'PRIVATE OTHER TENANT' not in response.text
