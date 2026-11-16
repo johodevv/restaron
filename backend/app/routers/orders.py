@@ -13,6 +13,11 @@ from sqlalchemy.orm import selectinload, joinedload
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Set
 from app.core.money import money, money_sum, percent, decimal
+from app.services.order_repository import OrderRepository, loaded_attribute as _safe_get_attr
+from app.services.order_pricing import (
+    OrderPricingService, order_fee_percent, line_total, item_is_priced, missing_weight_items,
+)
+from app.services.kitchen_dispatch import KitchenDispatchService, resolve_kitchen_station
 from app.core.order_fees import initial_fees, order_fee_amount
 
 from app.core.database import get_db, release_committed_writer, serialized_sqlite_writer
@@ -20,7 +25,6 @@ from app.core.transactions import lock_rows
 from app.core.rate_limit import RateLimiter, get_client_ip
 from app.core.security import get_current_user, get_optional_current_user, require_role
 from app.core.kitchen_permissions import kitchen_sent_quantity, require_kitchen_admin, require_kitchen_item_editor
-from app.core.kitchen_history import restore_legacy_routes
 from app.core.kitchen_stations import kitchen_route, pending_stations
 from app.core.kitchen_cancellations import record_kitchen_cancellation, notify_kitchen_cancellation
 from app.models.order import Order, OrderItem, OrderStatus, CallStatus
@@ -121,45 +125,6 @@ def create_bg_task(coro) -> asyncio.Task:
     return task
 
 
-def resolve_kitchen_station(value):
-    station = kitchen_route(value)
-    if not station:
-        raise HTTPException(400, 'Taomning oshxona stansiyasi aniqlanmadi. Menyuda stansiyani tanlang')
-    return station
-
-
-def _station_routes(settings):
-    cashier = (getattr(settings, 'printer_customer_name', '') or '').strip()
-    return {
-        'hot_kitchen': ('KITCHEN1', (getattr(settings, 'kitchen1_title', '') or '').strip() or '1-Oshxona (Qozon taomlari)',
-                        (getattr(settings, 'printer_kitchen1_name', '') or '').strip()),
-        'cold_kitchen': ('KITCHEN2', (getattr(settings, 'kitchen2_title', '') or '').strip() or '2-Oshxona (Baliq / Somsa)',
-                         (getattr(settings, 'printer_kitchen2_name', '') or '').strip()),
-        'bar': ('BAR', (getattr(settings, 'bar_title', '') or '').strip() or 'BAR (Ichimliklar)',
-                (getattr(settings, 'printer_bar_name', '') or '').strip() or cashier),
-        'kassa': ('KASSA', 'KASSA (Mijozga berish)', cashier),
-    }
-
-
-def _dispatch_batches(item, quantity, *, consume=False):
-    """Return most recent outstanding portions first, including both destinations of a dual ticket."""
-    remaining = quantity
-    retained = list(item.kitchen_dispatches or [])
-    batches = []
-    while remaining and retained:
-        batch = retained.pop()
-        take = min(remaining, batch['quantity'])
-        batches.append((take, batch['targets']))
-        remaining -= take
-        if take < batch['quantity']:
-            retained.append({**batch, 'quantity': batch['quantity'] - take})
-    if remaining:
-        raise HTTPException(409, 'Eski chekda taomning asl printeri qayd etilmagan. Oshxona va chek arxivini tekshiring')
-    if consume:
-        item.kitchen_dispatches = retained
-    return batches
-
-
 async def _send_cancellation_receipt(
     db: AsyncSession,
     order: Order,
@@ -168,33 +133,7 @@ async def _send_cancellation_receipt(
     waiter_name: str,
     settings: Optional[RestaurantSettings],
 ):
-    routes = _station_routes(settings)
-    totals = {}
-    if cancelled_qty > sum(batch['quantity'] for batch in (order_item.kitchen_dispatches or [])):
-        await restore_legacy_routes(db, order, order_item, kitchen_sent_quantity(order_item))
-    for quantity, targets in _dispatch_batches(order_item, cancelled_qty, consume=True):
-        for target in targets:
-            if target['printer']:
-                if not routes[target['station']][2]:
-                    raise HTTPException(400, "Bekor qilish chekini yuborish uchun oshxona printerini sozlang")
-                key = (target['station'], target['title'], target['printer'])
-                totals[key] = totals.get(key, 0) + quantity
-    dish_name = order_item.name_snapshot or getattr(order_item.menu_item, 'name', 'Taom')
-    layout = layout_settings(settings, 'kitchen')
-    options = printer_options(settings)
-    for (station, title, printer), quantity in totals.items():
-        text = format_kitchen_ticket(
-            hall_name=None if order.table else order.hall_name,
-            room_name=order.table.room if order.table else None,
-            table_number=order.table.number if order.table else None,
-            waiter_name=waiter_name, items=[{'name': dish_name, 'quantity': -quantity}],
-            notice='БЕКОР ҚИЛИНДИ (ОТМЕНА)', order_number=order.order_number, order_type=order.order_type,
-            paper_width=getattr(settings, 'printer_paper_width', 80) or 80, layout=layout,
-            font_size=options['font_size'], char_spacing=options['char_spacing'])
-        await enqueue_print_job(db, restaurant_id=order.restaurant_id, order_id=order.id,
-            ticket_type='cancel', printer_name=printer, raw_text=text,
-            options={**options, 'station': station, 'station_title': title})
-
+    await KitchenDispatchService(db, settings).send_cancellation(order, order_item, cancelled_qty, waiter_name)
 
 
 def generate_order_number(restaurant_id: int, count: int) -> str:
@@ -274,141 +213,11 @@ async def auto_assign_waiter(db: AsyncSession, restaurant_id: int) -> Optional[U
 
 
 async def load_order_full(db: AsyncSession, order_id: int) -> Optional[Order]:
-    """
-    Buyurtmani barcha bog'liqliklari bilan to'liq yuklab oladi.
-
-    MUHIM: `db.refresh(order)` bog'liqliklarni (items -> menu_item, table, waiter)
-    "expired" holatga o'tkazadi. Keyin ularga murojaat qilish async kontekstda
-    lazy-load'ni ishga tushiradi va SQLAlchemy `MissingGreenlet` xatosi bilan
-    500 qaytaradi. Shuning uchun refresh o'rniga bog'lanishlarni joinedload bilan
-    qaytadan yuklaymiz.
-    """
-    if serialized_sqlite_writer(db):
-        from sqlalchemy import inspect
-        loaded = db.sync_session.identity_map.get((Order, (order_id,), None))
-        if loaded is not None:
-            state = inspect(loaded)
-            if (not state.expired_attributes
-                    and not (set(Order.__mapper__.column_attrs.keys()) | {'items', 'table', 'waiter'}) & state.unloaded):
-                if all(not inspect(item).expired_attributes
-                       and not (set(OrderItem.__mapper__.column_attrs.keys()) | {'menu_item'}) & inspect(item).unloaded
-                       for item in loaded.items):
-                    # The original BEGIN IMMEDIATE excludes external writes.
-                    # Reuse only a complete graph from this transaction; normal
-                    # reads and sessions after commit still query fresh state.
-                    return loaded
-    res = await db.execute(
-        select(Order)
-        .options(
-            joinedload(Order.items).joinedload(OrderItem.menu_item),
-            joinedload(Order.table),
-            joinedload(Order.waiter),
-        )
-        .where(Order.id == order_id)
-    )
-    return res.unique().scalar_one_or_none()
-
-
-DEFAULT_SERVICE_FEE = 12.0
-
-
-def _safe_get_attr(instance: Any, attr_name: str, default: Any = None) -> Any:
-    """SQLAlchemy async da MissingGreenlet xatosini 100% oldini olish:
-    Lazy-load yoki expired attribute loaderni chaqirmasdan xotiradan oladi."""
-    if instance is None:
-        return default
-    try:
-        from sqlalchemy import inspect as sa_inspect
-        insp = sa_inspect(instance)
-        if hasattr(insp, "dict") and attr_name in insp.dict:
-            val = insp.dict[attr_name]
-            return val if val is not None else default
-    except Exception:
-        pass
-    d = getattr(instance, "__dict__", {})
-    if attr_name in d:
-        val = d[attr_name]
-        return val if val is not None else default
-    return default
-
-
-def order_fee_percent(order: Order, fallback: Optional[float] = None) -> float:
-    """Buyurtmaning xizmat haqi foizi.
-
-    MUHIM: 0% ham HAQIQIY qiymat. Ilgari `order.service_fee_percent or 12`
-    deb yozilgandi va kassir "xizmat haqi olinmasin" deb 0% qo'yganda
-    u jimgina 12% ga aylanib ketardi — mijozdan ortiqcha pul olinardi.
-    """
-    if order.order_type == "takeaway" and not order.is_paid:
-        return 0.0
-    v = _safe_get_attr(order, "service_fee_percent")
-    if v is None:
-        v = fallback if fallback is not None else DEFAULT_SERVICE_FEE
-    return float(v)
-
-
-def line_total(menu_item: MenuItem, quantity: int, weight: Optional[float],
-               manual_price: Optional[float] = None, unit_price: Optional[float] = None) -> float:
-    """Bitta qator summasi.
-
-    Tortiladigan taom (baliq, go'sht) uchun ikki yo'l bor:
-
-    1. Ofitsiant SUMMANI o'zi yozadi (`manual_price`) — asosiy yo'l.
-       Tarozi pulni ko'rsatadi, ofitsiant shuni kiritadi va summa
-       boshqa hech qayerda qayta hisoblanmaydi.
-    2. Og'irlik (kg) kiritiladi — summa 1 kg narxiga ko'paytiriladi.
-
-    Ikkisi ham bo'lmasa 0 qaytariladi: narxni taxmin qilib yozib qo'yish
-    mijoz bilan nizoga olib keladi.
-    """
-    if manual_price is not None and manual_price >= 0:
-        return money(manual_price)
-
-    price = menu_item.price if unit_price is None else unit_price
-    price = price or 0.0
-    if getattr(menu_item, "is_weighted", False):
-        if not weight or weight <= 0:
-            return 0.0
-        return money(decimal(price) * decimal(weight) * max(1, quantity))
-    return money(decimal(price) * quantity)
-
-
-def item_is_priced(it: OrderItem) -> bool:
-    """Tortiladigan taomning narxi aniqmi (summa yoki og'irlik kiritilganmi)."""
-    if it.manual_price is not None and it.manual_price >= 0:
-        return True
-    return bool(it.weight and it.weight > 0)
-
-
-def missing_weight_items(order: Order) -> List[str]:
-    """Narxi hali aniqlanmagan tortiladigan taomlar ro'yxati.
-
-    Ofitsiant summani yozgan bo'lsa (manual_price) — taom tayyor,
-    og'irlik kiritilishi SHART EMAS.
-    """
-    names = []
-    for it in order.items:
-        mi = it.menu_item
-        if mi and getattr(mi, "is_weighted", False) and not item_is_priced(it):
-            names.append(mi.name)
-    return names
+    return await OrderRepository(db).get_full(order_id)
 
 
 async def recalc_order_totals(db: AsyncSession, order: Order) -> None:
-    """Buyurtma summalarini qatorlardan qayta hisoblash (xotiradagi items tekshiriladi)"""
-    from sqlalchemy import inspect as sa_inspect
-    insp = sa_inspect(order)
-    if insp and "items" in insp.dict and order.items is not None:
-        subtotal = sum((i.total_price or 0.0) for i in order.items)
-    else:
-        res = await db.execute(select(OrderItem).where(OrderItem.order_id == order.id))
-        subtotal = sum((i.total_price or 0.0) for i in res.scalars().all())
-    fee_pct = order_fee_percent(order)
-    order.subtotal = money(subtotal)
-    order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct)
-    order.total = money_sum([order.subtotal, order.service_fee_amount, -(order.discount or 0)])
-    if order.waiter_share_percent and order.waiter_share_percent > 0:
-        order.waiter_share_amount = round(order.subtotal * (order.waiter_share_percent / 100.0), 2)
+    await OrderPricingService(db).recalculate(order)
 
 
 def _safe_get_rel(instance: Any, rel_name: str) -> Any:
@@ -543,7 +352,6 @@ def sanitize_order_response_for_guest(resp: OrderResponse) -> OrderResponse:
     resp.waiter_share_amount = 0.0
     resp.waiter_id = None
     return resp
-
 
 
 # ─── Mijoz: Buyurtma berish ────────────────────────────────
@@ -2012,7 +1820,6 @@ async def print_order_bill(
     }
 
 
-
 # ─── Oshxonaga yuborish (На кухню — Begunok) ───────────────────
     await idempotency.save_response(current_user.id, response)
     await db.commit()
@@ -2113,48 +1920,15 @@ async def _send_to_kitchen(order_id, reprint, db, current_user, idempotency, *, 
     settings = set_res.scalar_one_or_none()
     paper_width = settings.printer_paper_width if settings else 80
 
-    routes = _station_routes(settings)
+    dispatch_service = KitchenDispatchService(db, settings)
+    routes = dispatch_service.routes
     popts = printer_options(settings)
     fsize = popts["font_size"]
     auto_print = getattr(settings, "auto_print_kitchen", True)
     if not auto_print and not getattr(settings, 'enable_chef_kds', False):
         raise HTTPException(400, "Oshxona printeri yoki KDS ekranini yoqing")
 
-    station_items_by_route = {}
-    for it, send_qty in target_items:
-        if reprint:
-            await restore_legacy_routes(db, order, it, send_qty)
-            batches = _dispatch_batches(it, send_qty)
-        else:
-            station = resolve_kitchen_station(getattr(it.menu_item, 'kitchen_station', None))
-            keys = ('hot_kitchen', 'cold_kitchen') if station == 'all' else (station,)
-            targets = []
-            for key in keys:
-                _, title, printer = routes[key]
-                if auto_print and not printer:
-                    raise HTTPException(400, "Printer sozlanmagan: " + title)
-                targets.append({'station': key, 'title': title, 'printer': printer if auto_print else ''})
-            history = list(it.kitchen_dispatches or [])
-            if history and history[-1]['targets'] == targets:
-                history[-1] = {**history[-1], 'quantity': history[-1]['quantity'] + send_qty}
-            else:
-                history.append({'quantity': send_qty, 'targets': targets})
-            it.kitchen_dispatches = history
-            batches = [(send_qty, targets)]
-
-        quantities = {}
-        for quantity, targets in batches:
-            for target in targets:
-                route = (target['station'], target['title'], target['printer'])
-                quantities[route] = quantities.get(route, 0) + quantity
-        for route, quantity in quantities.items():
-            station_items_by_route.setdefault(route, []).append({
-                'name': it.name_snapshot or getattr(it.menu_item, 'name', 'Таом'),
-                'quantity': quantity, 'note': it.special_note, 'size': it.portion_size,
-                'weight': it.weight, 'manual_price': it.manual_price,
-                'unit': getattr(it.menu_item, 'unit', None) or 'kg',
-                'is_weighted': bool(getattr(it.menu_item, 'is_weighted', False)),
-            })
+    station_items_by_route = await dispatch_service.group_items(order, target_items, reprint=reprint)
 
     prepared_tickets = []
     combined_texts = []
@@ -2786,7 +2560,6 @@ async def checkout_order(
     return res
 
 
-
 # ─── Ofitsiant chaqirish ────────────────────────────────────
 async def call_waiter_table_key(request: Request) -> str:
     try:
@@ -3191,7 +2964,6 @@ async def get_table_active_orders(
             ord_resp = sanitize_order_response_for_guest(ord_resp)
         resp_list.append(ord_resp)
     return resp_list
-
 
 
 # ─── Buyurtmalar ro'yxati ─────────────────────────────────

@@ -169,7 +169,11 @@ async def test_waiter_can_cancel_sent_items_with_durable_ticket_and_audit(env, o
         audit = await db.scalar(select(AuditLog).where(AuditLog.restaurant_id==rid, AuditLog.action==action))
         assert audit is not None and audit.user_id == rid+1
         jobs = (await db.scalars(select(PrintJob).where(PrintJob.order_id==oid, PrintJob.ticket_type=='cancel'))).all()
-        assert len(jobs) == 1 and 'Osh' in jobs[0].raw_text
+        assert len(jobs) == 1
+        assert 'Ош' in jobs[0].raw_text
+        assert 'БЕКОР ҚИЛИНДИ (ОТМЕНА)' in jobs[0].raw_text
+        assert order['order_number'] in jobs[0].raw_text
+        assert f"-{2 if removed else 1}" in jobs[0].raw_text
         assert audit.details['cancelled_qty'] == (2 if removed else 1)
 
 
