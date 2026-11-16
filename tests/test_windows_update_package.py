@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import zipfile
 
@@ -42,15 +43,43 @@ def check(package, project):
         capture_output=True, text=True, errors='replace', timeout=30)
 
 
-def test_installed_project_check_does_not_change_local_data(package):
-    paths = [ROOT / 'backend/.env', ROOT / 'backend/restaron.db']
-    if not all(path.is_file() for path in paths):
-        pytest.skip('Requires the local installed fixture, read-only')
+def test_installed_project_check_does_not_change_local_data(package, tmp_path):
+    if os.name != 'nt' or not shutil.which('git') or not shutil.which('powershell.exe'):
+        pytest.skip('Requires Git and Windows PowerShell 5.1')
+    project = tmp_path / 'Installed RestAron fixture'
+    project.mkdir()
+    branch = 'codex/audit-improvements-20261101'
+
+    def git(*args):
+        subprocess.run(['git', *args], cwd=project, check=True, capture_output=True, timeout=15)
+
+    git('init', '-q', '-b', branch)
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+        '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Fixture')
+    git('remote', 'add', 'origin', 'https://github.com/johodevv/restaron.git')
+    git('update-ref', f'refs/remotes/origin/{branch}', 'HEAD')
+    git('branch', '--set-upstream-to', f'origin/{branch}')
+    for name in ('backend/.venv/Scripts/python.exe', 'server_manager.py', 'frontend/package.json'):
+        file = project / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b'')
+    config = project / 'backend/.env'
+    config.write_text('AUTO_SEED=false\n', encoding='utf-8')
+    database = project / 'backend/restaron.db'
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute('CREATE TABLE example_sale (amount INTEGER)')
+        connection.execute('INSERT INTO example_sale VALUES (22000)')
+        connection.commit()
+    finally:
+        connection.close()
+    paths = [config, database]
     before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
-    result = check(package, ROOT)
+    result = check(package, project)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'PAKET VA PAPKA TEKSHIRILDI' in result.stdout
     assert before == [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
+    assert not (project / 'backups').exists()
 
 
 def test_tampered_helper_stops_before_any_installation(package):

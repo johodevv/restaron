@@ -120,6 +120,19 @@ himoyasi saqlangan.
 ## Birlashtirish
 
 Hisobot va ombor ishlari kelganda POS va xodimlar branchi bilan birlashtiriladi.
-To‘lov va smena hisobotlari tarixiy xodimning ismini yangi maydonlardan oladi.
+To‘lov va smena hisobotlaridagi tarixiy ism uchun `core/payment_reports.py`
+va `services/shift_reports.py`da moslik o‘zgarishlari bor.
 Yakuniy sinov uchun birlashtirilgan kod, yangilashga tayyor SQLite nusxasi va
 choyxona printerlari kerak.
+
+## Yakuniy lokal regressiya
+
+- Python testlari to‘rtta alohida jarayonda to‘liq o‘tdi. Backendda
+  197 + 142 + 222, loyiha vositalarida 85, jami 646 ta test.
+- Frontendda 91 ta test, ishlab chiqarish buildi va lokal Edge sinovlari o‘tdi.
+  Kassir cheki, stol amallari va xodim boshqaruvi ishga tushirilib tekshirildi.
+- Dastlab topilgan chek ruxsati va xodim sessiyasi regressiyalari tuzatildi.
+  Testlar orasida bekor qilingan sessiyalar ajratildi. Windows paketi testi
+  ishlayotgan ornatma o‘rniga kerakli branchga ega sun’iy loyiha bilan tekshirildi.
+- Lokal HTTP sharoitini tekshirish uchun brauzerda `crypto.randomUUID`
+  mavjud bo‘lmagan holat simulyatsiya qilindi. To‘lov cheki va almashtirish o‘tdi.
