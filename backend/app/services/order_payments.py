@@ -448,6 +448,8 @@ class OrderPaymentService:
         else:
             table_disp = f"{order.hall_name or ''} N#{order.table_id or ''}".strip()
         waiter_disp = (order.waiter.full_name or order.waiter.username) if order.waiter else current_user.full_name
+        if order.is_paid and order.waiter:
+            order.waiter_name_snapshot = waiter_disp
 
         items_for_receipt = [
             {

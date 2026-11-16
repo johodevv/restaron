@@ -33,7 +33,7 @@ class AuthenticationService:
         user_id, verified_hash = user.id, user.hashed_password
         await db.rollback()
         user = await db.scalar(select(User).where(User.id == user_id))
-        if user is None or user.hashed_password != verified_hash:
+        if user is None or user.username_key != username_clean or user.hashed_password != verified_hash:
             raise HTTPException(401, 'Akkaunt o‘zgargan. Qaytadan kiring.')
 
         if not user.is_active:

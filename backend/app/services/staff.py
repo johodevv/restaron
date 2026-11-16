@@ -9,9 +9,9 @@ from typing import Optional
 from app.core.security import get_password_hash, revoke_user_tokens
 from app.core.audit import log_audit_event
 from app.core.transactions import lock_rows
-from app.models.user import User, UserRole, StaffStatusFilter
+from app.models.user import User, UserRole, StaffStatusFilter, next_sqlite_user_id
 from app.models.restaurant import Restaurant
-from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserPasswordReset
+from app.schemas.user import StaffCredentialsUpdate, UserCreate, UserUpdate, UserResponse, UserPasswordReset
 from app.core.usernames import canonical_username
 from sqlalchemy.exc import IntegrityError
 from app.services.users_support import (
@@ -95,6 +95,7 @@ class StaffService:
             raise HTTPException(409, "Bu username allaqachon mavjud")
 
         new_user = User(
+            id=await next_sqlite_user_id(db),
             username=payload.username,
             full_name=payload.full_name,
             phone=payload.phone,
@@ -263,37 +264,74 @@ class StaffService:
         - Foydalanuvchi tokenlari bekor qilinsin (revoke_user_tokens);
         - Audit: 'user_password_reset' (parol log qilinmaydi).
         """
+        await self._save_credentials(user_id, current_user, password=payload.new_password)
+        return {"message": "Parol muvaffaqiyatli yangilandi"}
+
+    async def update_credentials(self, user_id: int, payload: StaffCredentialsUpdate, current_user: User):
+        user = await self._save_credentials(user_id, current_user, username=payload.username, password=payload.new_password)
+        return UserResponse.model_validate(user)
+
+    async def _save_credentials(self, user_id: int, current_user: User, *, username=None, password=None):
         db = self.db
+        await lock_rows(db, User, [user_id])
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
         if not user:
             raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
 
         check_user_access(current_user, user)
-
-        # Parolni xeshlash
-        user.hashed_password = await asyncio.to_thread(get_password_hash, payload.new_password)
-
-        # Tokenlarni bekor qilish
-        revoke_user_tokens(user.id)
+        if username is not None and user.released_username:
+            raise HTTPException(409, "Avvalgi login boshqa xodimga berilgan. Ishga qaytarishda yangi login belgilang.")
+        login_changed = username is not None and username != user.username
+        if not login_changed and password is None:
+            return user
+        if login_changed:
+            existing = await db.scalar(select(User.id).where(
+                User.username_key == canonical_username(username), User.id != user.id,
+            ))
+            if existing is not None:
+                raise HTTPException(409, "Bu login allaqachon band")
+            user.username = username
+        if password is not None:
+            user.hashed_password = await asyncio.to_thread(get_password_hash, password)
         user.tokens_valid_after = time.time()
 
-        await db.flush()
-        await db.commit()
-
-        # Audit log (parol hech qayerda log qilinmasin!)
-        await log_audit_event(
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            if login_changed and await db.scalar(select(User.id).where(User.username_key == canonical_username(username))):
+                raise HTTPException(409, "Bu login allaqachon band")
+            raise
+        audit = await log_audit_event(
             db=db,
             restaurant_id=user.restaurant_id or 1,
-            action="user_password_reset",
+            action="staff_credentials_updated" if login_changed else "user_password_reset",
             user=current_user,
             entity_type="user",
             entity_id=user.id,
-            details={"target_username": user.username},
+            details={"target_username": user.username, "password_changed": password is not None},
         )
+        if audit is None:
+            raise HTTPException(503, "Xodim o‘zgarishini tarixga saqlab bo‘lmadi")
         await db.commit()
+        revoke_user_tokens(user.id)
+        await notify_session_revoked(user)
+        return user
 
-        return {"message": "Parol muvaffaqiyatli yangilandi"}
+    async def purge_user(self, user_id: int, current_user: User):
+        from app.services.staff_history import retire_staff_account
+        db = self.db
+        await lock_rows(db, User, [user_id])
+        user = await db.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, 'Xodim topilmadi')
+        check_user_access(current_user, user)
+        await retire_staff_account(db, user, current_user)
+        await db.commit()
+        revoke_user_tokens(user_id)
+        await notify_session_revoked(user)
+        return {'message': 'Akkaunt o‘chirildi. Savdo va ish tarixi saqlandi.'}
 
     async def delete_user(self, user_id: int, current_user: User=None):
         """

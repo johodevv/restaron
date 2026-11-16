@@ -69,10 +69,25 @@ Migratsiya yo‘q. Backend va frontend birga yangilanadi. Eski idempotency javob
 receipt_id bo‘lmasa UI chekni arxivdan chiqarishni aytadi. Qaytarish: bosqich
 commitini revert qilish, baza qaytarilmaydi; saqlangan to‘lov/cheklar qoladi.
 
+## 3-bosqich — stol hisoblarini ko‘chirish va almashtirish
+
+- Bo‘sh stolga ko‘chirish, band stol hisobiga qo‘shish va ikkita band stolni almashtirish kartadan ochiladi.
+- Almashtirish bitta tranzaksiyada bajariladi. Buyurtma, ofitsiant va avans birga ko‘chadi. Eski chek va to‘lov yozuvlari saqlanadi.
+- Ko‘chirish va almashtirish eski chekni qayta yubormaydi. Keyingi qo‘shilgan taom cheki yangi stol nomi bilan chiqadi.
+- Serverdagi bitta ochiq hisob indeksiga mos ishlashi tekshirildi. 23 ta yakuniy backend testi va 91 ta frontend testi o‘tdi. Lokal brauzerda uchala amal, telefon o‘lchamidagi dialog va saqlangan summalar tekshirildi.
+
+## 4-bosqich — xodimning kirish ma’lumotlari va tarixi
+
+- Admin loginni ko‘rishi, o‘zgartirishi va yangi parol belgilashi mumkin. Parolni ko‘rsatish tugmasi joriy formadagi yangi parolga tegishli.
+- Vaqtincha nofaol qilish va bo‘shatish alohida amallar. Bo‘shatilgan ofitsiant, oshpaz yoki kassir akkaunti tasdiq bilan butunlay o‘chiriladi.
+- Ochiq stollar boshqa faol ofitsiantga topshiriladi. Ochiq olib ketish yoki yetkazish hisoblari o‘chirishdan avval kassada yakunlanadi.
+- Akkaunt o‘chirilganda buyurtmalar, avans, qarz harakati, smena va cheklar saqlanadi. Loginni qayta ishlatganda yangi xodimning ID raqami boshqacha bo‘ladi.
+- Hamkor hisobotlari uchun orderdagi tarixiy ism `waiter_name_snapshot`, tarixiy ID `historical_waiter_id`. O‘chirilgan xodimning hisob yozuvi `staff_history`da saqlanadi. Joriy va eski IDlar kerak bo‘lsa `COALESCE(historical_waiter_id, waiter_id)` ishlatiladi.
+- SQLite yangilanishi eski qarz va avans jadvallaridagi xodim bog‘lanishini bo‘sh qoldirishga ruxsat beradi. Sinovda jadval qatorlari, indekslar va tashqi kalitlar saqlandi. Choyxona kompyuterini yangilashdan avval baza zaxira nusxasi olinadi. O‘chirilgan akkauntni tiklash faqat o‘chirishdan oldingi zaxira orqali mumkin. PostgreSQL varianti uchun ish vaqtidagi sinov hali bajarilmagan.
+- Lokal backend tekshiruvlari 20 va 38 testdan iborat to‘plamlarda o‘tdi. Frontendda 91 ta test va build o‘tdi. Eski sun’iy bazadan ko‘chirilgan lokal serverda brauzer orqali login, parol, bo‘shatish, o‘chirish va qayta login ishlatish tekshirildi.
+
 ## Keyingi bosqichlar
 
-3. Kartadan ko‘chirish/qo‘shish; band stollarni o‘zaro atomar almashtirish.
-4. Xodim login/paroli, tarixni saqlagan holda o‘chirish va loginni qayta ishlatish.
 5. Printer vaqtlarini o‘lchash, uzatish va qayta urinish tekshiruvlari.
 6. Sherik ishlari bilan integratsiya, 30 ofitsiant va umumiy regressiya.
 

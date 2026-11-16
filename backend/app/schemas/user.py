@@ -61,6 +61,11 @@ class UserPasswordReset(BaseModel):
     new_password: Password = Field(..., min_length=8, max_length=100)
 
 
+class StaffCredentialsUpdate(BaseModel):
+    username: Username
+    new_password: Optional[Password] = Field(default=None, min_length=8, max_length=100)
+
+
 class UserResponse(UserBase):
     id: int
     is_active: bool

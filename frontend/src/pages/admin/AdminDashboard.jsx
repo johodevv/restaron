@@ -15,6 +15,7 @@ import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import TablesTab from './TablesTab';
 import StaffDismissDialog from '../../components/StaffDismissDialog';
 import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
+import StaffCredentialsDialog from '../../components/StaffCredentialsDialog';
 import { AdminPrimaryNavigation, AdminSectionNavigation } from '../../components/AdminNavigation';
 import { resolveQrBaseUrl } from '../../utils/tableDirectory';
 import { DebtsTab } from './DebtsTab';
@@ -133,6 +134,8 @@ export const AdminDashboard = () => {
   const [staffActionLoading, setStaffActionLoading] = useState(null);
   const [staffNotice, setStaffNotice] = useState(null);
   const [staffToDismiss, setStaffToDismiss] = useState(null);
+  const [staffPurge, setStaffPurge] = useState(false);
+  const [staffCredentials, setStaffCredentials] = useState(null);
   const [staffDismissError, setStaffDismissError] = useState('');
 
   // Booking Modal state
@@ -348,8 +351,9 @@ export const AdminDashboard = () => {
   };
 
   // Remove dismissed staff from the list while preserving their accounting history.
-  const handleDeleteStaff = (staffId) => {
+  const handleDeleteStaff = (staffId, permanent = false) => {
     setStaffDismissError('');
+    setStaffPurge(permanent);
     setStaffToDismiss(staff.find(person => person.id === staffId) || null);
   };
   const confirmDismissStaff = async () => {
@@ -358,12 +362,16 @@ export const AdminDashboard = () => {
     setStaffActionLoading(target.id);
     setStaffDismissError('');
     try {
-      await api.delete(`/users/${target.id}`);
-      setStaff(previous => previous.map(person => person.id === target.id ? { ...person, is_active: false, employment_status: 'dismissed' } : person));
+      await api.delete(`/users/${target.id}${staffPurge ? '/account' : ''}`);
+      setStaff(previous => staffPurge
+        ? previous.filter(person => person.id !== target.id)
+        : previous.map(person => person.id === target.id ? { ...person, is_active: false, employment_status: 'dismissed' } : person));
       setStaffToDismiss(null);
-      setStaffNotice({ type: 'success', message: `${target.full_name || target.username} bo‘shatildi. Ish tarixi saqlandi.` });
+      setStaffNotice({ type: 'success', message: staffPurge
+        ? 'Akkaunt o‘chirildi. Savdo va ish tarixi saqlandi.'
+        : `${target.full_name || target.username} bo‘shatildi. Ish tarixi saqlandi.` });
     } catch (err) {
-      setStaffDismissError(err.message || 'Xodimni bo‘shatib bo‘lmadi. Qayta urinib ko‘ring.');
+      setStaffDismissError(err.message || 'Amal bajarilmadi. Qayta urinib ko‘ring.');
     } finally { setStaffActionLoading(null); }
   };
 
@@ -1390,6 +1398,8 @@ export const AdminDashboard = () => {
                     </button>
                     {s.employment_status !== 'dismissed' && <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />Bo‘shatish</button>}
                     {s.employment_status === 'dismissed' && !s.released_username && <button type="button" onClick={() => selectLoginForNewStaff(s)} className="min-h-[48px] text-sm underline">Loginni yangi xodimga berish</button>}
+                    {s.employment_status !== 'dismissed' && <button type="button" onClick={() => setStaffCredentials(s)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-theme-border font-bold text-sm">Login va parol</button>}
+                    {s.employment_status === 'dismissed' && ['waiter', 'chef', 'cashier'].includes(s.role) && <button type="button" onClick={() => handleDeleteStaff(s.id, true)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-red-500/40 text-red-300 font-bold text-sm">Butunlay o‘chirish</button>}
                   </>}
                 </div>
               </div>
@@ -1975,7 +1985,12 @@ export const AdminDashboard = () => {
           loadAll();
         }}
       />
-      <StaffDismissDialog staff={staffToDismiss} busy={staffActionLoading !== null} error={staffDismissError} onClose={() => { if (staffActionLoading === null) setStaffToDismiss(null); }} onConfirm={confirmDismissStaff} />
+      <StaffDismissDialog staff={staffToDismiss} permanent={staffPurge} busy={staffActionLoading !== null} error={staffDismissError} onClose={() => { if (staffActionLoading === null) setStaffToDismiss(null); }} onConfirm={confirmDismissStaff} />
+      {staffCredentials && <StaffCredentialsDialog key={staffCredentials.id} person={staffCredentials} onClose={() => setStaffCredentials(null)} onSaved={updated => {
+        setStaff(previous => previous.map(person => person.id === updated.id ? updated : person));
+        setStaffCredentials(null);
+        setStaffNotice({ type: 'success', message: 'Kirish ma’lumotlari yangilandi.' });
+      }} />}
     </div>
   );
 };

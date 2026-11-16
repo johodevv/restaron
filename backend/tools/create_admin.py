@@ -20,9 +20,9 @@ if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
 from sqlalchemy import select
-from app.core.database import AsyncSessionLocal
+from app.core.database import write_session
 from app.core.security import get_password_hash
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, next_sqlite_user_id
 from app.models.restaurant import Restaurant
 
 
@@ -87,7 +87,7 @@ async def create_or_update_user():
         break
 
     # 5. DB ga yozish
-    async with AsyncSessionLocal() as db:
+    async with write_session() as db:
         res = await db.execute(select(User).where(User.username == username))
         existing_user = res.scalar_one_or_none()
 
@@ -110,6 +110,7 @@ async def create_or_update_user():
             print(f"\n✅ Foydalanuvchi '{username}' paroli va roli ({selected_role.value}) muvaffaqiyatli yangilandi!")
         else:
             new_user = User(
+                id=await next_sqlite_user_id(db),
                 username=username,
                 full_name=full_name,
                 hashed_password=hashed_pwd,

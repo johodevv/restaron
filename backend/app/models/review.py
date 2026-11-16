@@ -24,6 +24,7 @@ class Review(Base):
 
     # Ofitsiant bahosi (ixtiyoriy)
     waiter_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    historical_waiter_id = Column(Integer, nullable=True)
     service_rating = Column(Integer, nullable=True)       # 1-5 yulduz
     service_comment = Column(Text, nullable=True)
 

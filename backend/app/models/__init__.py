@@ -1,5 +1,5 @@
 from app.core.database import Base
-from app.models.user import User
+from app.models.user import StaffHistory, User
 from app.models.restaurant import Restaurant, RestaurantSettings
 from app.models.table import Table, TableZone
 from app.models.menu import Category, MenuItem

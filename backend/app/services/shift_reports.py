@@ -173,12 +173,12 @@ class ShiftReportService:
                 total_service_fee += o.service_fee_amount or 0.0
             total_waiter_earnings += o.waiter_share_amount or 0.0
 
-            if o.waiter_id:
-                w_id = o.waiter_id
+            w_id = o.historical_waiter_id or o.waiter_id
+            if w_id:
                 if w_id not in waiter_map:
                     waiter_map[w_id] = {
                         "waiter_id": w_id,
-                        "name": o.waiter.full_name if o.waiter else f"Ofitsiant #{w_id}",
+                        "name": o.waiter_name_snapshot or (o.waiter.full_name if o.waiter else f"Ofitsiant #{w_id}"),
                         "sales": 0.0,
                         "orders_count": 0,
                         "earning": 0.0,
@@ -402,12 +402,12 @@ class ShiftReportService:
                 total_service_fee += o.service_fee_amount or 0.0
             total_waiter_earnings += o.waiter_share_amount or 0.0
 
-            if o.waiter_id:
-                w_id = o.waiter_id
+            w_id = o.historical_waiter_id or o.waiter_id
+            if w_id:
                 if w_id not in waiter_map:
                     waiter_map[w_id] = {
                         "waiter_id": w_id,
-                        "name": o.waiter.full_name if o.waiter else f"Ofitsiant #{w_id}",
+                        "name": o.waiter_name_snapshot or (o.waiter.full_name if o.waiter else f"Ofitsiant #{w_id}"),
                         "sales": 0.0,
                         "orders_count": 0,
                         "earning": 0.0,

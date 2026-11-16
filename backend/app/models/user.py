@@ -4,10 +4,11 @@ Foydalanuvchilar modeli
 Rollar: developer, admin, waiter, chef
 """
 import enum
+import time
 from datetime import datetime
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Enum as SAEnum, ForeignKey, func, JSON, false, case
+    Enum as SAEnum, ForeignKey, func, JSON, false, case, select
 )
 from sqlalchemy.orm import relationship, validates
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -29,7 +30,7 @@ StaffStatusFilter = Literal["active", "paused", "dismissed", "all"]
 
 class User(Base):
     __tablename__ = "users"
-    tokens_valid_after = Column(Float, nullable=False, default=0)
+    tokens_valid_after = Column(Float, nullable=False, default=time.time)
     pos_favorites = Column(JSON, nullable=True)
     pos_menu_quantities = Column(Boolean, nullable=False, default=True)
 
@@ -77,3 +78,25 @@ class User(Base):
     def set_username_key(self, name, value):
         self.username_key = canonical_username(value)
         return value
+
+
+class StaffHistory(Base):
+    """Personnel identity retained for accounting after the login is deleted."""
+    __tablename__ = 'staff_history'
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    restaurant_id = Column(Integer, ForeignKey('restaurants.id'), nullable=True)
+    full_name = Column(String(100), nullable=False)
+    role = Column(SAEnum(UserRole), nullable=False)
+    deleted_at = Column(UTCDateTime(), nullable=False, server_default=func.now())
+
+
+async def next_sqlite_user_id(db):
+    """Old SQLite users tables can otherwise reuse the deleted largest ID."""
+    if db.bind.dialect.name != 'sqlite':
+        return None
+    latest = await db.execute(select(
+        select(func.max(User.id)).scalar_subquery(),
+        select(func.max(StaffHistory.id)).scalar_subquery(),
+    ))
+    return max((value or 0 for value in latest.one())) + 1

@@ -166,7 +166,11 @@ def _sync_schema_migrations(sync_conn):
     migrate_username_keys(sync_conn)
     migrations = {
         "idempotency_keys": [("request_hash", "VARCHAR(64)")],
-        "shift_reports": [("total_delivery_fee", "FLOAT NOT NULL DEFAULT 0")],
+        "shift_reports": [("total_delivery_fee", "FLOAT NOT NULL DEFAULT 0"),
+                          ("historical_cashier_id", "INTEGER")],
+        "reviews": [("historical_waiter_id", "INTEGER")],
+        "debt_payments": [("historical_user_id", "INTEGER")],
+        "deposit_movements": [("historical_user_id", "INTEGER")],
         "restaurant_settings": [
             ("delivery_fee_mode", "VARCHAR(12) NOT NULL DEFAULT 'none'"),
             ("delivery_fee_value", "FLOAT NOT NULL DEFAULT 0"),
@@ -214,6 +218,8 @@ def _sync_schema_migrations(sync_conn):
             ("show_on_landing", "BOOLEAN DEFAULT 1"),
         ],
         "orders": [
+            ("historical_waiter_id", "INTEGER"),
+            ("waiter_name_snapshot", "VARCHAR(100)"),
             ("delivery_fee_mode", "VARCHAR(12)"),
             ("service_fee_fixed", "FLOAT NOT NULL DEFAULT 0"),
             ("merged_into_order_id", "INTEGER"),
@@ -472,8 +478,12 @@ async def create_tables():
     """Barcha jadvallarni yaratish va mavjud jadvallarni yangilash"""
     import app.models  # noqa: F401
     async with engine.begin() as conn:
+        if is_sqlite:
+            await conn.execute(text('BEGIN IMMEDIATE'))
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_sync_schema_migrations)
+        from app.core.staff_history_migration import allow_historical_ledger_actors
+        await conn.run_sync(allow_historical_ledger_actors)
         await conn.run_sync(_sync_database_indexes)
         # Har safar server ishga tushganda bo'sh bo'lgan tasdiqlarni tiklash
         try:

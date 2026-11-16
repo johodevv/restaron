@@ -124,7 +124,9 @@ class OrderQueryService:
         # Ofitsiant faqat o'ziga tayinlangan yoki tayinlanmagan buyurtmalarni ko'rishi mumkin
         if current_user.role == UserRole.WAITER:
             query = query.where(
-                (Order.waiter_id == current_user.id) | (Order.waiter_id == None)
+                (Order.waiter_id == current_user.id) | (
+                    Order.waiter_id.is_(None) & Order.historical_waiter_id.is_(None)
+                )
             )
 
         query = query.order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
@@ -145,8 +147,8 @@ class OrderQueryService:
         summaries = []
         for order in orders:
             table_num = order.table.number if order.table else None
-            waiter_name = None
-            if order.waiter:
+            waiter_name = order.waiter_name_snapshot
+            if waiter_name is None and order.waiter:
                 waiter_name = order.waiter.full_name or order.waiter.username
 
             items_resp = []
@@ -259,8 +261,8 @@ class OrderQueryService:
                 stol_str = str(o.table_id)
 
             # Ofitsiant nomi
-            waiter_name = None
-            if o.waiter:
+            waiter_name = o.waiter_name_snapshot
+            if waiter_name is None and o.waiter:
                 waiter_name = o.waiter.full_name or o.waiter.username
 
             # Yoshini hisoblash

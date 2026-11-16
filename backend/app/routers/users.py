@@ -14,7 +14,7 @@ from app.core.audit import log_audit_event
 from app.core.transactions import lock_rows
 from app.models.user import User, UserRole, StaffStatusFilter
 from app.models.restaurant import Restaurant
-from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserPasswordReset
+from app.schemas.user import StaffCredentialsUpdate, UserCreate, UserUpdate, UserResponse, UserPasswordReset
 from app.core.usernames import canonical_username
 from sqlalchemy.exc import IntegrityError
 
@@ -102,6 +102,16 @@ async def update_user(
     return await StaffService(db).update_user(user_id=user_id, payload=payload, current_user=current_user)
 
 
+@router.patch("/{user_id}/credentials", response_model=UserResponse)
+async def update_staff_credentials(
+    user_id: int,
+    payload: StaffCredentialsUpdate,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer")),
+):
+    return await StaffService(db).update_credentials(user_id, payload, current_user)
+
+
 @router.patch("/{user_id}/password", summary="Foydalanuvchi parolini yangilash (Admin / Developer)")
 async def reset_user_password(
     user_id: int,
@@ -117,6 +127,15 @@ async def reset_user_password(
     - Audit: 'user_password_reset' (parol log qilinmaydi).
     """
     return await StaffService(db).reset_user_password(user_id=user_id, payload=payload, current_user=current_user)
+
+
+@router.delete("/{user_id}/account", summary="Bo‘shatilgan xodim akkauntini butunlay o‘chirish")
+async def purge_staff_account(
+    user_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer")),
+):
+    return await StaffService(db).purge_user(user_id, current_user)
 
 
 @router.delete("/{user_id}", summary="Xodimni nofaol qilish")

@@ -73,6 +73,7 @@ class ShiftReport(Base):
     id = Column(Integer, primary_key=True, index=True)
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)
     cashier_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    historical_cashier_id = Column(Integer, nullable=True)
 
     shift_number = Column(Integer, default=1)
     report_type = Column(String(20), default="z_report")  # "x_report" yoki "z_report"

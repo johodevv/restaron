@@ -210,7 +210,8 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
     t_room = _safe_get_rel(tbl, "room") if tbl else None
     wtr = _safe_get_rel(order, "waiter")
     w_name = waiter_name if waiter_name is not None else (
-        ((_safe_get_rel(wtr, "full_name") or _safe_get_rel(wtr, "username"))) if wtr else None
+        _safe_get_attr(order, 'waiter_name_snapshot')
+        or ((_safe_get_rel(wtr, "full_name") or _safe_get_rel(wtr, "username")) if wtr else None)
     )
 
     return OrderResponse(

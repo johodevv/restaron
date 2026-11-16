@@ -34,13 +34,14 @@ def queries(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_
     table_name = case((Table.number.is_not(None), func.trim(
         func.coalesce(func.nullif(Order.hall_name, ''), Table.room, '') + ' #' + cast(Table.number, String))),
         else_=func.coalesce(Order.order_type, 'Olib ketish'))
-    waiter_name = func.coalesce(func.nullif(User.full_name, ''), func.nullif(User.username, ''), '—')
+    waiter_name = func.coalesce(func.nullif(Order.waiter_name_snapshot, ''), func.nullif(User.full_name, ''), func.nullif(User.username, ''), '—')
+    historical_identity = func.coalesce(Order.historical_waiter_id, Order.waiter_id)
     filters = [Order.restaurant_id == restaurant_id, Order.is_paid == True,
         Order.status != OrderStatus.CANCELLED,
         func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
         func.coalesce(Order.closed_at, Order.created_at) < end_utc]
     if waiter_id:
-        filters.append(Order.waiter_id == waiter_id)
+        filters.append(historical_identity == waiter_id)
     lower = func.unicode_casefold if db.bind.dialect.name == 'sqlite' else func.lower
     def contains(expression, value):
         term = value.strip().casefold().replace('!', '!!').replace('%', '!%').replace('_', '!_')
@@ -62,7 +63,7 @@ def queries(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_
             ('waiter_share_amount', 'total_waiter_earnings'))])
     aggregate = joined(aggregate) if search.strip() or waiter_search.strip() else aggregate.where(*filters)
     details = joined(select(Order.id.label('order_id'), Order.order_number,
-        table_name.label('table_name'), waiter_name.label('waiter_name'), User.id.label('waiter_id'),
+        table_name.label('table_name'), waiter_name.label('waiter_name'), historical_identity.label('waiter_id'),
         Order.cash_amount, Order.card_amount, Order.click_amount, Order.debt_amount, Order.advance_amount,
         Order.created_at, Order.closed_at, Order.total, Order.waiter_share_amount.label('waiter_earning'),
         Order.status, Order.is_paid))
