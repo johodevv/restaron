@@ -19,6 +19,7 @@ import { ThermalReceiptModal } from '../../components/ThermalReceiptModal';
 import CheckoutModal from '../../components/CheckoutModal';
 import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import WaiterTablePicker from '../../components/WaiterTablePicker';
+import ReceiptPrintChoice from '../../components/ReceiptPrintChoice';
 import MenuCategories from '../../components/MenuCategories';
 import CounterOrderPicker from '../../components/CounterOrderPicker';
 import { counterOrderLabels, openCounterOrders } from '../../utils/counterOrders';
@@ -122,6 +123,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [selectedZone, setSelectedZone] = useState('');
   const [tableScope, setTableScope] = useState('zone');
   const [openingTableId, setOpeningTableId] = useState(null);
+  const [cardActionBusyId, setCardActionBusyId] = useState(null);
+  const cardActionLock = useRef(false);
+  const [receiptChoice, setReceiptChoice] = useState(null);
   const openingTableLock = useRef(false);
   const [showOccupiedTables, setShowOccupiedTables] = useState(adminOrderNavigation);
   const [transferZone, setTransferZone] = useState('');
@@ -1157,6 +1161,48 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     }
   };
 
+  const handleTableCardAction = async (table, action) => {
+    if (!isPrivileged || !canCheckout || cardActionLock.current || receiptChoice || mutationQueueRef.current.pending) return;
+    if (!table.active_order_id || !table.active_order_version) {
+      showToast(label('Stolda bitta ochiq hisob bo‘lishi kerak. Kassada tekshiring.'), 'warning');
+      return;
+    }
+    cardActionLock.current = true; setCardActionBusyId(table.id);
+    try {
+      if (action === 'checkout') {
+        const result = await api.post(`/orders/${table.active_order_id}/checkout`, {
+          payment_method: 'cash', print_receipt: false, expected_version: table.active_order_version,
+        }, { idempotent: true });
+        setReceiptChoice(result);
+        setTables(previous => previous.map(value => value.id === table.id ? {
+          ...value, status: 'available', is_occupied: false, active_order_id: null,
+          active_order_version: null, open_orders_count: 0, occupied_since: null,
+          open_bill_total: null, open_bill_due: null, serving_waiter_names: [],
+        } : value));
+        if (selectedTable?.id === table.id) {
+          activeOrderRef.current = null; setActiveOrder(null); setBrowsingTables(true);
+        }
+        loadInitialData();
+      } else if (action === 'print') {
+        const result = await api.post(`/orders/${table.active_order_id}/print-bill`, {}, { idempotent: true });
+        showToast(result.job_id ? label('Chek printer navbatiga qo‘shildi.') : result.print_error || label('Kassa printeri sozlanmagan.'), result.job_id ? 'info' : 'warning');
+      } else {
+        await openTable(table);
+        setShowTableBrowser(false);
+        setMergePreview(null); setTransferZone(table.room || ''); setTransferModalOpen(true);
+      }
+    } catch (error) {
+      showToast(error.message || label('Hisobni yangilab, qayta urining.'), 'urgent');
+      if (error.status === 409) loadInitialData();
+    } finally { cardActionLock.current = false; setCardActionBusyId(null); }
+  };
+  const tableCardActions = isPrivileged && canCheckout ? {
+    busyTableId: receiptChoice ? receiptChoice.order?.table_id : cardActionBusyId,
+    onCheckout: table => handleTableCardAction(table, 'checkout'),
+    onPrint: table => handleTableCardAction(table, 'print'),
+    onTransfer: table => handleTableCardAction(table, 'transfer'),
+  } : undefined;
+
   // Action: "Bordim" (Resolve waiter call)
   const handleResolveCall = async (callId) => {
     try {
@@ -1466,7 +1512,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       ) : useAdminOrderModes && browsingCounterOrders && orderType !== 'table' ? (
         <CounterOrderPicker orders={orders} type={orderType} label={label} loading={loading} openingOrderId={openingCounterOrderId} disabled={modeSwitchBusy} onCreate={createCounterOrder} onSelect={openCounterOrder} />
       ) : browsingTables && orderType === 'table' ? (
-        <WaiterTablePicker showOccupiedDuration occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
+        <WaiterTablePicker tableActions={tableCardActions} showOccupiedDuration occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
           userId={user?.role === 'waiter' ? user.id : undefined} scope={tableScope}
           onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
           headingActions={!isPrivileged && <div className="flex gap-2">
@@ -1875,7 +1921,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             <h2 id="pos-table-picker-title" className="text-xl font-bold">{label('Stol tanlash')}</h2>
             <button type="button" aria-label={label('Yopish')} onClick={() => setShowTableBrowser(false)} className="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800"><X size={22} /></button>
           </div>
-          <WaiterTablePicker showOccupiedDuration occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
+          <WaiterTablePicker tableActions={tableCardActions} showOccupiedDuration occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
             tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={table => {
             if (useAdminOrderModes && mutationQueueRef.current.pending) return;
             latestRequestIdRef.current += 1; selectionKeyRef.current = `table:${table.id}`;
@@ -2087,6 +2133,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           </div>
         </div>
       )}
+
+      {receiptChoice && <ReceiptPrintChoice receipt={receiptChoice} label={label} onClose={() => setReceiptChoice(null)}
+        onQueued={() => showToast(label('Chek printer navbatiga qo‘shildi.'), 'info')} />}
 
       {/* ─── Kassa To'lov Oynasi (CheckoutModal) — Faqat Admin/Kassir uchun ─── */}
       {canCheckout && (

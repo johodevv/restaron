@@ -12,8 +12,8 @@ Barcha sinovlar lokal, alohida sun’iy bazada; choyxona domeni ishlatilmaydi.
 - Printer belgisi: joriy hisob, hisob yopilmaydi.
 - Uchinchi belgi: ko‘chirish, qo‘shish yoki ikki band stolni almashtirish.
 - Xodim akkaunti o‘chirilganda uning ismi eski chek/hisobotlarda saqlanadi.
-  Ochiq hisobi bor xodimni o‘chirishdan oldin hisobni kimga topshirish
-  qoidasi hali kelishiladi; ochiq savdoni o‘chirib yuborish mumkin emas.
+  Ochiq hisobi bor xodimni o‘chirishdan oldin stollarini boshqa faol
+  ofitsiantga topshirish majburiyligi foydalanuvchi tomonidan tasdiqlandi.
 
 ## 1-bosqich: stol kartalari — bajarildi
 
@@ -42,9 +42,35 @@ Tekshiruv:
   qayta ochishda eski taymer/summa yo‘qligi, JavaScript xatolari 0.
 - Dalillar: `scratch/pos_cards_*` (lokal, GitHubga maxfiy sinov ma’lumotlari yuborilmaydi).
 
+## 2-bosqich: kartadagi amallar — bajarildi
+
+- Kartada sariq X, printer va ko‘chirish belgisi; bir-biriga ichma-ich button yo‘q.
+- X: `cash`, `print_receipt=false`, kartadagi `expected_version` bilan checkout.
+  Ikki bosish mahalliy qulf va saqlanadigan idempotency kaliti bilan himoyalangan.
+- To‘lovdan keyin faqat Ha/Yo‘q oyna. Ha aynan `receipt_id` bilan saqlangan yakuniy
+  chekni yuboradi; qayta hisoblab yangi chek/to‘lov yaratmaydi. Yo‘q yubormaydi.
+- Printer xatosi to‘lovni bekor qilmaydi; shu chekni qayta urinish mumkin.
+- Printer belgisi joriy hisobni chiqaradi, hisob ochiq qoladi.
+- Kassir yakuniy chekni o‘z restorani doirasida chiqarishi mumkin; ofitsiant
+  tez to‘lov va yakuniy arxiv chekini yubora olmaydi.
+- Sozlanmagan kassa printeri nomi taxmin qilinmaydi, aniq xato qaytariladi.
+- Uchinchi belgi mavjud ko‘chirish/qo‘shish oynasiga ulanadi. O‘zaro almashtirish
+  keyingi bosqich, hali bajarilgani aytilmaydi.
+
+Tekshiruv: yangi 6 ta tez to‘lov testi + oldingi 6 ta karta/vaqt testi (12 passed);
+47 ta mavjud checkout, audit, ruxsat, POS va chek sanasi regressiyasi;
+91 ta frontend testi va production build. Lokal Edge/Playwright: ikki marta X,
+naqd summa, joriy chek hisobni yopmasligi, Ha/Yo‘q, printer yo‘q holati va
+sozlama tuzatilgach qayta yuborish; kompyuter/telefon o‘lchamlari, JS xatolari 0.
+Qog‘oz chiqishi sinov qilinmagan — mahalliy worker/uzatish bloklangan.
+
+API o‘zgarishlari qo‘shimcha `active_order_version` va checkout `receipt_id`.
+Migratsiya yo‘q. Backend va frontend birga yangilanadi. Eski idempotency javobida
+receipt_id bo‘lmasa UI chekni arxivdan chiqarishni aytadi. Qaytarish: bosqich
+commitini revert qilish, baza qaytarilmaydi; saqlangan to‘lov/cheklar qoladi.
+
 ## Keyingi bosqichlar
 
-2. Kartada naqd tez yopish, yakuniy chek bo‘yicha Ha/Yo‘q va joriy hisob printer tugmasi.
 3. Kartadan ko‘chirish/qo‘shish; band stollarni o‘zaro atomar almashtirish.
 4. Xodim login/paroli, tarixni saqlagan holda o‘chirish va loginni qayta ishlatish.
 5. Printer vaqtlarini o‘lchash, uzatish va qayta urinish tekshiruvlari.

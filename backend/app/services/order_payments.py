@@ -575,6 +575,7 @@ class OrderPaymentService:
             "order_id": order.id,
             "order_number": order.order_number,
             "total": total,
+            "receipt_id": archive.id,
             "payment_method": order.payment_method,
             "cash_received": round(cash_in, 2),
             "change_amount": change_amount,

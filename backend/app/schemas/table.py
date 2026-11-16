@@ -55,6 +55,7 @@ class TableResponse(TableBase):
     status: TableStatus
     is_occupied: bool = False
     active_order_id: Optional[int] = None
+    active_order_version: Optional[int] = None
     open_orders_count: int = 0
     occupied_since: Optional[datetime] = None
     open_bill_total: Optional[float] = None

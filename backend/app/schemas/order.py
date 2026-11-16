@@ -228,6 +228,7 @@ class OrderCheckoutResponse(BaseModel):
     print_job_id: Optional[int]
     print_error: Optional[str]
     order_id: int
+    receipt_id: Optional[int] = None
     order_number: str
     total: float
     payment_method: str

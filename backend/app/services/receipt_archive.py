@@ -142,7 +142,9 @@ class ReceiptArchiveService:
         settings = set_res.scalar_one_or_none()
         popts = printer_options(settings)
 
-        target_printer = (printer_name or (getattr(settings, "printer_customer_name", None) if settings else None) or "XP-Q80A").strip()
+        target_printer = (printer_name or (getattr(settings, "printer_customer_name", None) if settings else None) or "").strip()
+        if not target_printer:
+            raise HTTPException(400, 'Kassa printeri sozlanmagan. To‘lov saqlangan; chekni arxivdan chiqarish mumkin.')
         if r.print_document:
             popts['print_document'] = r.print_document
 
