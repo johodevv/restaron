@@ -666,9 +666,17 @@ class TableAccountService:
         db = self.db
         return await merge_accounts(db, from_table_id, to_table_id, payload, user, idempotency)
 
-    async def transfer_table(self, from_table_id: int, to_table_id: int, current_user: User=None):
+    async def transfer_table(self, from_table_id: int, to_table_id: int, current_user: User=None,
+                             payload=None, idempotency: IdempotencyHandler=None):
         """Buyurtmalarni boshqa stolga ko'chirish va stollar holatini sinxronlash"""
         db = self.db
+        if idempotency is not None:
+            cached = await idempotency.get_cached_response(current_user.id)
+            if cached is not None:
+                return cached
+        initial_orders = await get_open_orders(db, from_table_id)
+        initial_ids = [order.id for order in initial_orders]
+        await lock_rows(db, Order, initial_ids)
         await lock_rows(db, Table, [from_table_id, to_table_id])
         if from_table_id == to_table_id:
             raise HTTPException(
@@ -707,6 +715,11 @@ class TableAccountService:
             )
         if len(active_orders) != 1:
             raise HTTPException(409, "Manba stolda bir nechta eski hisob bor; kassir tekshirishi kerak")
+        order = active_orders[0]
+        await db.refresh(order)
+        if [order.id] != initial_ids or (payload is not None and payload.source_order_id is not None and
+                (order.id, order.version) != (payload.source_order_id, payload.source_version)):
+            raise HTTPException(409, 'Ko‘chiriladigan hisob o‘zgargan. Stollarni yangilab qayta tekshiring')
 
         from app.core.table_assignment import owner_id, open_accounts
         source_waiter_id = owner_id(from_table, (await open_accounts(db, [from_table_id]))[from_table_id])
@@ -744,7 +757,7 @@ class TableAccountService:
         from_table.deposit_amount = 0.0
         from_table.reservation_note = None
 
-        await log_audit_event(
+        audit = await log_audit_event(
             db=db,
             restaurant_id=from_table.restaurant_id,
             action="table_transfer",
@@ -760,8 +773,17 @@ class TableAccountService:
                 "order_numbers": [o.order_number for o in active_orders],
             },
         )
+        if audit is None:
+            raise HTTPException(500, 'Ko‘chirish tarixi saqlanmadi; hisob o‘zgartirilmadi')
 
         await db.flush()
+        response = {
+            "success": True,
+            "message": f"Buyurtmalar Stol #{from_table.number} dan Stol #{to_table.number} ga muvaffaqiyatli ko'chirildi",
+            "transferred_orders_count": len(active_orders),
+        }
+        if idempotency is not None:
+            await idempotency.save_response(current_user.id, response)
         await db.commit()
 
         # WebSocket orqali stollar va buyurtmalar yangilanganini e'lon qilish
@@ -798,8 +820,4 @@ class TableAccountService:
                 },
             )
 
-        return {
-            "success": True,
-            "message": f"Buyurtmalar Stol #{from_table.number} dan Stol #{to_table.number} ga muvaffaqiyatli ko'chirildi",
-            "transferred_orders_count": len(active_orders),
-        }
+        return response

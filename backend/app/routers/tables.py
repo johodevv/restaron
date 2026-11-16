@@ -74,6 +74,8 @@ from app.services.table_zones import TableZoneService
 from app.services.table_access import TableAccessService
 from app.services.table_qr import TableQrService
 from app.services.table_accounts import TableAccountService
+from app.services.table_relocation import TableRelocationService
+from app.schemas.table import TableSwapRequest, TableTransferRequest
 
 router = APIRouter(prefix="/tables", tags=["🪑 Stollar"])
 
@@ -372,18 +374,37 @@ async def merge_table_accounts(from_table_id: int, to_table_id: int, payload: Me
     )
 
 
+@router.get('/{from_table_id}/swap-preview/{to_table_id}')
+async def preview_table_swap(from_table_id: int, to_table_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(require_role('admin', 'cashier', 'developer'))):
+    return await TableRelocationService(db).preview_swap(from_table_id, to_table_id, user)
+
+
+@router.post('/{from_table_id}/swap/{to_table_id}')
+async def swap_table_accounts(from_table_id: int, to_table_id: int, payload: TableSwapRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(require_role('admin', 'cashier', 'developer')),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler)):
+    return await TableRelocationService(db).swap_tables(from_table_id, to_table_id, payload, user, idempotency)
+
+
 @router.post("/{from_table_id}/transfer/{to_table_id}", summary="Stolni boshqa stolga ko'chirish (Transfer)")
 async def transfer_table(
     from_table_id: int,
     to_table_id: int,
+    payload: Optional[TableTransferRequest] = None,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+    idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     """Buyurtmalarni boshqa stolga ko'chirish va stollar holatini sinxronlash"""
     return await TableAccountService(db).transfer_table(
         from_table_id=from_table_id,
         to_table_id=to_table_id,
         current_user=current_user,
+        payload=payload,
+        idempotency=idempotency,
     )
 
 

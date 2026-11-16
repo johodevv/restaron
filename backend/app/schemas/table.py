@@ -1,7 +1,7 @@
 """
 Stol sxemalari (Pydantic)
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Optional
 from datetime import datetime
 from app.models.table import TableStatus
@@ -117,6 +117,24 @@ class TableAssignmentRequest(BaseModel):
 class TableCheckoutRequest(BaseModel):
     """Stolni yopishda to'lov turi (ko'rsatilmasa — naqd)"""
     payment_method: str = "cash"
+
+
+class TableSwapRequest(BaseModel):
+    source_order_id: int = Field(gt=0)
+    target_order_id: int = Field(gt=0)
+    source_version: int = Field(gt=0)
+    target_version: int = Field(gt=0)
+
+
+class TableTransferRequest(BaseModel):
+    source_order_id: Optional[int] = Field(default=None, gt=0)
+    source_version: Optional[int] = Field(default=None, gt=0)
+
+    @model_validator(mode='after')
+    def require_paired_snapshot(self):
+        if (self.source_order_id is None) != (self.source_version is None):
+            raise ValueError('Hisob raqami va versiyasini birga yuboring')
+        return self
 
 class RemoveBillItemsRequest(BaseModel):
     """Hisobdan taomni olib tashlash (mijoz qaytarib berdi)"""

@@ -179,8 +179,20 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   // Table transfer modal (Stolni ko'chirish — Aliposter 1.0.0.0 andozasi)
   const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [swapMode, setSwapMode] = useState(false);
   const [transferLoading, setTransferLoading] = useState(false);
   const [mergePreview, setMergePreview] = useState(null);
+  const transferSnapshotRef = useRef(null);
+  useEffect(() => {
+    if (!transferModalOpen) { setMergePreview(null); setSwapMode(false); }
+    else {
+      const order = activeOrder?.table_id === selectedTable?.id ? activeOrder : null;
+      transferSnapshotRef.current = {
+        source_order_id: order?.id ?? selectedTable?.active_order_id,
+        source_version: order?.version ?? selectedTable?.active_order_version,
+      };
+    }
+  }, [transferModalOpen]);
   const transferDialogRef = useDialogFocus(transferModalOpen, () => { if (!transferLoading) setTransferModalOpen(false); });
 
   // Bitta buyurtma uchun ketma-ket so'rovlar navbati va oxirgi so'rov id si
@@ -295,6 +307,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setTransferLoading(true);
     try {
       const target = tables.find(table => table.id === targetTableId);
+      if (swapMode) {
+        const preview = await api.get(`/tables/${selectedTable.id}/swap-preview/${targetTableId}`);
+        setMergePreview({ ...preview, action: 'swap', source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label), key: crypto.randomUUID() });
+        return;
+      }
       // Never decide from a stale table tile: the destination may have an account.
       const destinationOrders = await api.get(`/orders/table/${targetTableId}/active`);
       if (destinationOrders?.length) {
@@ -303,7 +320,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         setMergePreview({ ...preview, source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label), key: crypto.randomUUID?.() || `merge_${Date.now()}` });
         return;
       }
-      const res = await api.post(`/tables/${selectedTable.id}/transfer/${targetTableId}`);
+      const snapshot = transferSnapshotRef.current;
+      if (!snapshot?.source_order_id || !snapshot.source_version) throw new Error(label('Hisobni yangilab, qayta urining.'));
+      const res = await api.post(`/tables/${selectedTable.id}/transfer/${targetTableId}`, snapshot, { idempotent: true });
       showToast(res.message || "Buyurtma muvaffaqiyatli ko'chirildi! ✅", 'success');
       setTransferModalOpen(false);
       const dest = tables.find((t) => t.id === targetTableId);
@@ -328,16 +347,18 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setTransferLoading(true);
     try {
       const payload = Object.fromEntries(['source_order_id', 'target_order_id', 'source_version', 'target_version'].map(key => [key, mergePreview[key]]));
-      const result = await api.post(`/tables/${mergePreview.source_table_id}/merge/${mergePreview.target_table_id}`, payload,
+      const swapping = mergePreview.action === 'swap';
+      const result = await api.post(`/tables/${mergePreview.source_table_id}/${swapping ? 'swap' : 'merge'}/${mergePreview.target_table_id}`, payload,
         { idempotent: true, headers: { 'Idempotency-Key': mergePreview.key } });
       const target = tables.find(table => table.id === mergePreview.target_table_id);
       latestRequestIdRef.current += 1;
       selectionKeyRef.current = `table:${mergePreview.target_table_id}`;
       if (target) setSelectedTable(target);
-      activeOrderRef.current = result.order;
-      setActiveOrder(result.order);
+      activeOrderRef.current = result.order || null;
+      setActiveOrder(result.order || null);
+      if (swapping) await fetchTableActiveOrder(mergePreview.target_table_id);
       setTransferModalOpen(false); setMergePreview(null);
-      showToast(label('Hisoblar birlashtirildi'), 'success');
+      showToast(label(swapping ? 'Stollar almashtirildi' : 'Hisoblar birlashtirildi'), 'success');
       loadInitialData();
     } catch (error) {
       showToast(error.message, 'urgent');
@@ -1189,6 +1210,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       } else {
         await openTable(table);
         setShowTableBrowser(false);
+        setSwapMode(false);
         setMergePreview(null); setTransferZone(table.room || ''); setTransferModalOpen(true);
       }
     } catch (error) {
@@ -2155,7 +2177,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             <div className="flex items-center justify-between pb-2 border-b border-slate-800 mb-3">
               <div className="flex items-center gap-2">
                 <ArrowRightLeft className="w-4 h-4 text-amber-400" />
-                <h3 id="table-transfer-title" className="text-white font-extrabold text-sm sm:text-base">{label('Ko‘chirish / hisoblarni qo‘shish')}</h3>
+                <h3 id="table-transfer-title" className="text-white font-extrabold text-sm sm:text-base">{label('Ko‘chirish / qo‘shish / almashtirish')}</h3>
               </div>
               <button
                 type="button"
@@ -2168,7 +2190,18 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             </div>
 
             <p className="shrink-0 mb-3 font-semibold text-emerald-300">{tableDisplayName(selectedTable, label)}{activeOrder?.order_number ? ` · ${activeOrder.order_number}` : ''}</p>
-            {mergePreview ? <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4 text-slate-200">
+            {!mergePreview && isPrivileged && <div className="grid grid-cols-2 gap-2 mb-3 shrink-0">
+              <button type="button" disabled={transferLoading} aria-pressed={!swapMode} onClick={() => setSwapMode(false)} className={`min-h-[44px] rounded-xl text-sm px-2 ${!swapMode ? 'bg-emerald-700' : 'bg-slate-800'}`}>{label('Ko‘chirish / hisoblarni qo‘shish')}</button>
+              <button type="button" disabled={transferLoading} aria-pressed={swapMode} onClick={() => setSwapMode(true)} className={`min-h-[44px] rounded-xl text-sm px-2 ${swapMode ? 'bg-cyan-700' : 'bg-slate-800'}`}>{label('Ikki band stolni almashtirish')}</button>
+            </div>}
+            {mergePreview?.action === 'swap' ? <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
+              <p className="text-lg font-bold">{mergePreview.source_label} ↔ {mergePreview.target_label}</p>
+              <p>{mergePreview.source_number}: {mergePreview.source_total.toLocaleString('ru-RU')} {label("so'm")}</p>
+              <p>{mergePreview.target_number}: {mergePreview.target_total.toLocaleString('ru-RU')} {label("so'm")}</p>
+              <p className="text-sm text-slate-300">{label('Hisoblar, ofitsiantlar va avanslar o‘z stoli bilan almashadi. Summalar o‘zgarmaydi.')}</p>
+              <button type="button" disabled={transferLoading} onClick={handleMergeAccounts} className="w-full min-h-[48px] rounded-xl bg-cyan-700 font-bold disabled:opacity-40">{label(transferLoading ? 'Saqlanmoqda...' : 'Stollarni almashtirish')}</button>
+              <button type="button" disabled={transferLoading} onClick={() => setMergePreview(null)} className="w-full min-h-[44px] underline">{label('Boshqa stol tanlash')}</button>
+            </div> : mergePreview ? <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4 text-slate-200">
               <p className="font-bold text-base">{mergePreview.source_label} → {mergePreview.target_label}</p>
               <p className="text-xs text-slate-400">{mergePreview.source_number} → {mergePreview.target_number}</p>
               <p>{label('Qabul qiluvchi stolning xizmat foizi va ofitsianti qo‘llanadi.')}</p>
@@ -2183,9 +2216,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               <button type="button" disabled={transferLoading} onClick={handleMergeAccounts} className="w-full min-h-[48px] rounded-xl bg-emerald-700 font-bold disabled:opacity-40">{label(transferLoading ? 'Saqlanmoqda...' : 'Hisoblarni birlashtirish')}</button>
               <button type="button" disabled={transferLoading} onClick={() => setMergePreview(null)} className="w-full min-h-[44px] underline">{label('Boshqa stol tanlash')}</button>
             </div> : <>
-            <p className="text-sm text-slate-300 mb-3">{label('Bo‘sh stolga ko‘chiring yoki band stol hisobiga qo‘shing.')}</p>
+            <p className="text-sm text-slate-300 mb-3">{label(swapMode ? 'Almashtiriladigan band stolni tanlang.' : 'Bo‘sh stolga ko‘chiring yoki band stol hisobiga qo‘shing.')}</p>
 
-            <WaiterTablePicker tables={tables.filter(table => table.id !== selectedTable.id)} zone={transferZone} onZone={setTransferZone} label={label} loading={false} disabled={transferLoading} transfer onSelect={table => handleTransferTable(table.id)} />
+            <WaiterTablePicker tables={tables.filter(table => table.id !== selectedTable.id && (!swapMode || table.open_orders_count > 0))} zone={transferZone} onZone={setTransferZone} label={label} loading={false} disabled={transferLoading} transfer onSelect={table => handleTransferTable(table.id)} />
             </>}
 
             <div className="flex justify-end">

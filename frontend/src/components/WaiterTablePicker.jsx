@@ -51,7 +51,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
           <p className="text-sm text-slate-300 font-semibold">{label(currentTitle)} · {directory.matches.length} {label('ta stol')}</p>
         </div>
         <div className="overflow-y-auto overscroll-contain p-4 pt-2 min-h-0" data-testid="waiter-zone-tables">
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 160px), 1fr))' }}>
             {(zone || showingOccupied || scopedTitle) && directory.matches.map(table => {
               const busy = table.is_occupied || table.status === 'occupied';
               const maintenance = table.status === 'maintenance';
