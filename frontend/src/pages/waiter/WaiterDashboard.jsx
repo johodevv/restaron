@@ -309,7 +309,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       const target = tables.find(table => table.id === targetTableId);
       if (swapMode) {
         const preview = await api.get(`/tables/${selectedTable.id}/swap-preview/${targetTableId}`);
-        setMergePreview({ ...preview, action: 'swap', source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label), key: crypto.randomUUID() });
+        setMergePreview({ ...preview, action: 'swap', source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label) });
         return;
       }
       // Never decide from a stale table tile: the destination may have an account.
@@ -349,7 +349,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       const payload = Object.fromEntries(['source_order_id', 'target_order_id', 'source_version', 'target_version'].map(key => [key, mergePreview[key]]));
       const swapping = mergePreview.action === 'swap';
       const result = await api.post(`/tables/${mergePreview.source_table_id}/${swapping ? 'swap' : 'merge'}/${mergePreview.target_table_id}`, payload,
-        { idempotent: true, headers: { 'Idempotency-Key': mergePreview.key } });
+        { idempotent: true, headers: mergePreview.key ? { 'Idempotency-Key': mergePreview.key } : undefined });
       const target = tables.find(table => table.id === mergePreview.target_table_id);
       latestRequestIdRef.current += 1;
       selectionKeyRef.current = `table:${mergePreview.target_table_id}`;

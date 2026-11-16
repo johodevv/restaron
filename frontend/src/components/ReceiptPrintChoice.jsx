@@ -6,7 +6,6 @@ export default function ReceiptPrintChoice({ receipt, label, onClose, onQueued }
   const [printing, setPrinting] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
-  const key = useRef(crypto.randomUUID());
   const close = () => { if (!lock.current) onClose(); };
   const dialogRef = useDialogFocus(true, close);
   const print = async () => {
@@ -15,7 +14,7 @@ export default function ReceiptPrintChoice({ receipt, label, onClose, onQueued }
     try {
       if (!receipt.receipt_id) throw new Error(label('Chekni arxivdan chiqaring.'));
       const result = await api.post(`/orders/${receipt.order_id}/checkout-print`, { receipt_id: receipt.receipt_id },
-        { idempotent: true, headers: { 'Idempotency-Key': key.current } });
+        { idempotent: true });
       onQueued(result); onClose();
     } catch (error) { setError(error.message); }
     finally { lock.current = false; setPrinting(false); }

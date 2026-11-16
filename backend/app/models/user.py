@@ -4,7 +4,6 @@ Foydalanuvchilar modeli
 Rollar: developer, admin, waiter, chef
 """
 import enum
-import time
 from datetime import datetime
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
@@ -30,7 +29,7 @@ StaffStatusFilter = Literal["active", "paused", "dismissed", "all"]
 
 class User(Base):
     __tablename__ = "users"
-    tokens_valid_after = Column(Float, nullable=False, default=time.time)
+    tokens_valid_after = Column(Float, nullable=False, default=0)
     pos_favorites = Column(JSON, nullable=True)
     pos_menu_quantities = Column(Boolean, nullable=False, default=True)
 
