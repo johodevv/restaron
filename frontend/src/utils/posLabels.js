@@ -24,6 +24,8 @@ const labels = [
   ['Hisob (Chek)', 'Счёт (чек)', 'Bill'], ['Ofitsiant chaqirish', 'Позвать официанта', 'Call a waiter'],
   ['soat', 'ч', 'hr'], ['daq', 'мин', 'min'],
   ['Bandlik vaqti qayd etilmagan', 'Время занятия не записано', 'Occupied time not recorded'],
+  ['Ochildi', 'Открыт', 'Opened'], ['Ofitsiant', 'Официант', 'Waiter'],
+  ['Qoldiq', 'К оплате', 'Amount due'],
   ['Tanlandi', 'Выбрано', 'Selected'],
   ['Kategoriyalar', 'Категории', 'Categories'], ['Kategoriya tanlash', 'Выбрать категорию', 'Choose category'],
   ['Tez tanlov', 'Быстрый выбор', 'Quick picks'], ['Stollarim', 'Мои столы', 'My tables'],

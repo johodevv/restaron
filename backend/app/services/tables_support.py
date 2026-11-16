@@ -16,6 +16,7 @@ from app.models.order import Order, OrderStatus
 from app.schemas.table import TableResponse
 from app.websockets.manager import manager
 from app.core.disk_utils import ensure_disk_space
+from app.core.money import money_sum
 
 """
 Stollar API — QR kod generatsiya bilan
@@ -185,6 +186,14 @@ async def table_responses_with_accounts(db, tables):
         current = accounts[table.id]
         count = len(current)
         response.occupied_since = min((row[0].created_at for row in current if row[0].created_at), default=None)
+        # Reuse the account snapshot fetched for all tables; no per-card query
+        # or recalculation at today's menu prices, and no writes on GET.
+        if current:
+            response.open_bill_total = money_sum(row[0].total for row in current)
+            response.open_bill_due = max(0, money_sum([
+                response.open_bill_total, -(table.deposit_amount or 0),
+            ]))
+            response.serving_waiter_names = sorted({row[1] for row in current if row[1]})
         order_id = current[0][0].id if count == 1 else None
         response.assigned_waiter_id = owner_id(table, current)
         response.assigned_waiter_name = names.get(response.assigned_waiter_id)

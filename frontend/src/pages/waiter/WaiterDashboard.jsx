@@ -1466,7 +1466,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       ) : useAdminOrderModes && browsingCounterOrders && orderType !== 'table' ? (
         <CounterOrderPicker orders={orders} type={orderType} label={label} loading={loading} openingOrderId={openingCounterOrderId} disabled={modeSwitchBusy} onCreate={createCounterOrder} onSelect={openCounterOrder} />
       ) : browsingTables && orderType === 'table' ? (
-        <WaiterTablePicker showOccupiedDuration={isPrivileged} occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
+        <WaiterTablePicker showOccupiedDuration occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={mutationStatus.pending > 0}
           userId={user?.role === 'waiter' ? user.id : undefined} scope={tableScope}
           onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
           headingActions={!isPrivileged && <div className="flex gap-2">
@@ -1875,7 +1875,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             <h2 id="pos-table-picker-title" className="text-xl font-bold">{label('Stol tanlash')}</h2>
             <button type="button" aria-label={label('Yopish')} onClick={() => setShowTableBrowser(false)} className="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800"><X size={22} /></button>
           </div>
-          <WaiterTablePicker showOccupiedDuration={isPrivileged} occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
+          <WaiterTablePicker showOccupiedDuration occupiedOnly={showOccupiedTables} onOccupiedOnlyChange={useAdminOrderModes ? setShowOccupiedTables : undefined} disabled={useAdminOrderModes && mutationStatus.pending > 0}
             tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={table => {
             if (useAdminOrderModes && mutationQueueRef.current.pending) return;
             latestRequestIdRef.current += 1; selectionKeyRef.current = `table:${table.id}`;

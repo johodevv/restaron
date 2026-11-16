@@ -1,11 +1,23 @@
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect, useState } from 'react';
 import { tableDisplayName, tablePickerDirectory, tableWaiterId, tableZone } from '../utils/tableDirectory';
 import OccupiedDuration from './OccupiedDuration';
+import { occupiedStart } from '../utils/occupiedDuration';
 
 export default function WaiterTablePicker({ tables, zone, onZone, onSelect, label, loading, disabled = false, transfer = false, headingActions, occupiedOnly = false, onOccupiedOnlyChange, userId, scope = 'zone', onScopeChange, openingTableId, showOccupiedDuration = false }) {
   const showingOccupied = !!onOccupiedOnlyChange && occupiedOnly;
-  const timeBucket = Math.floor(Date.now()/15000);
-  const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId}), [tables, zone, showingOccupied, scope, userId, timeBucket]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    const timer = setInterval(update, 15000);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
+  const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId,now}), [tables, zone, showingOccupied, scope, userId, now]);
   const scopedTitle = scope === 'mine' ? 'Stollarim' : scope === 'available' ? 'Bo‘sh stollar' : scope === 'all' ? 'Barcha stollar' : null;
   const currentTitle = showingOccupied ? 'Band stollar' : scopedTitle || directory.zoneOptions.find(option => option.value === zone)?.label || 'Zonalar';
   useEffect(() => {
@@ -43,13 +55,21 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const busy = table.is_occupied || table.status === 'occupied';
               const maintenance = table.status === 'maintenance';
               const reserved = table.status === 'reserved';
-              const owner = tableWaiterId(table);
+              const owner = tableWaiterId(table, now);
               const blocked = userId != null && owner != null && owner !== userId;
+              const start = busy ? occupiedStart(table.occupied_since) : null;
+              const waiterName = owner != null && table.assigned_waiter_name
+                ? table.assigned_waiter_name : busy ? (table.serving_waiter_names || []).join(', ') : null;
               return <button type="button" key={table.id} data-table-id={table.id} disabled={maintenance || disabled || openingTableId != null} onClick={() => onSelect(table)} className={`min-h-[112px] p-4 rounded-2xl text-left border-2 active:scale-[.98] ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
                 <strong className="block break-words text-2xl text-white">{tableDisplayName(table, label)}</strong>
                 {(showingOccupied || transfer || scopedTitle) && !tableZone(table) && <span className="block mt-1 text-sm text-slate-300">{label('Zonasiz')}</span>}
-                {table.assigned_waiter_name && owner != null && <span className={`block mt-1 text-sm break-words ${blocked ? 'text-amber-200' : 'text-slate-300'}`}>{label(table.assigned_waiter_name)}</span>}
-                {showOccupiedDuration && busy && <OccupiedDuration since={table.occupied_since} label={label} />}
+                {waiterName && <span data-testid="table-waiter" className={`block mt-1 text-sm break-words ${blocked ? 'text-amber-200' : 'text-slate-300'}`}>{label('Ofitsiant')}: {label(waiterName)}</span>}
+                {showOccupiedDuration && busy && <>
+                  {start && <span data-testid="table-opened-at" className="block mt-2 text-xs text-slate-300">{label('Ochildi')}: {start}</span>}
+                  <OccupiedDuration since={table.occupied_since} label={label} now={now} />
+                </>}
+                {busy && table.open_bill_total != null && <span data-testid="table-bill-total" className="block mt-2 text-lg font-bold text-white tabular-nums">{label('Jami')}: {Number(table.open_bill_total).toLocaleString('ru-RU')} {label("so'm")}</span>}
+                {busy && table.open_bill_due != null && table.open_bill_due !== table.open_bill_total && <span data-testid="table-bill-due" className="block text-sm text-emerald-200">{label('Qoldiq')}: {Number(table.open_bill_due).toLocaleString('ru-RU')} {label("so'm")}</span>}
                 {openingTableId === table.id && <span role="status" className="block text-sm text-emerald-200">{label('Stol ochilmoqda...')}</span>}
                 <span className={`block mt-2 text-sm font-semibold ${busy ? 'text-red-300' : reserved ? 'text-amber-300' : 'text-emerald-300'}`}>{label(maintenance ? 'Ta’mirda' : busy ? (transfer ? 'Bandga qo‘shish' : 'Band') : reserved ? 'Bron qilingan' : "Bo'sh")}</span>
               </button>;

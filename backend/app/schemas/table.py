@@ -57,6 +57,9 @@ class TableResponse(TableBase):
     active_order_id: Optional[int] = None
     open_orders_count: int = 0
     occupied_since: Optional[datetime] = None
+    open_bill_total: Optional[float] = None
+    open_bill_due: Optional[float] = None
+    serving_waiter_names: list[str] = Field(default_factory=list)
     assigned_waiter_id: Optional[int] = None
     assigned_waiter_name: Optional[str] = None
     assignment_expires_at: Optional[datetime] = None
