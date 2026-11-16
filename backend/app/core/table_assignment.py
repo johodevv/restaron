@@ -145,6 +145,8 @@ async def enforce_waiter_access(request, db, user):
             return
         order = await db.scalar(select(Order).options(joinedload(Order.table)).where(Order.id == order_id))
         table_id = order.table_id if order else None
+        if order and order.historical_waiter_id is not None:
+            raise HTTPException(409, 'Bu tarixiy hisob boshqa xodimga tegishli')
         if order and not table_id and order.waiter_id not in (None, user.id):
             raise HTTPException(409, 'Buyurtma boshqa ofitsiantga biriktirilgan')
     if request.url.path.rstrip('/').endswith('/orders/waiter-create'):

@@ -112,6 +112,12 @@ async def test_purge_waits_for_handover_then_preserves_sale_actor_and_money(env,
     assert report.status_code == 200, report.text
     row = next(row for row in report.json()['rows'] if row['order_id'] == closed['id'])
     assert row['waiter_name'] == 'Audit waiter' and row['waiter_id'] == staff_id
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://local') as client:
+        token = create_access_token({'sub': str(transferred_to), 'role': 'waiter'})
+        history = await client.get(f"/api/v1/orders/{closed['id']}", headers={'Authorization': 'Bearer ' + token})
+        assert history.status_code == 409
     new = await req('POST', '/users/', {
         'username': f'audit-{rid}-waiter', 'password': 'Local-new-person-834', 'full_name': 'New person',
     })
