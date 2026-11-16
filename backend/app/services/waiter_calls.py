@@ -20,7 +20,7 @@ from app.services.orders_support import (
 
 
 class WaiterCallService:
-    def __init__(self, db: AsyncSession | None = None):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
     async def call_waiter(self, payload: CallWaiterRequest):

@@ -49,7 +49,7 @@ async def test_dismissal_keeps_paid_and_open_orders_and_revokes_sessions(env, mo
 @pytest.mark.parametrize('method', ['DELETE','PATCH'])
 async def test_failed_audit_does_not_partially_dismiss_or_revoke_employee(env, monkeypatch, method):
     from importlib import import_module
-    users = import_module('app.routers.users')
+    users = import_module('app.services.staff')
     rid, req, create = env
     token = create_access_token({'sub':str(rid+1), 'role':'waiter'})
     monkeypatch.setattr(users, 'log_audit_event', AsyncMock(return_value=None))

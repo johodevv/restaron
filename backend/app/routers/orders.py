@@ -60,7 +60,6 @@ from app.core.idempotency import IdempotencyHandler, get_idempotency_handler
 
 
 from app.services.orders_support import (
-    OrderServiceFeeRequest,
     UZ_TZ,
     logger,
     _bg_tasks,
@@ -78,6 +77,9 @@ from app.services.orders_support import (
     call_waiter_table_key,
     call_waiter_ip_key,
     _finish_table_calls,
+)
+from app.schemas.order import (
+    OrderServiceFeeRequest,
 )
 from app.services.order_creation import OrderCreationService
 from app.services.order_items import OrderItemService
@@ -130,7 +132,11 @@ async def waiter_create_order(
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     """Ofitsiant yoki kassir stol, olib ketish (s soboy) yoki yetkazish uchun buyurtma yaratadi"""
-    return await OrderCreationService(db).waiter_create_order(payload=payload, current_user=current_user, idempotency=idempotency)
+    return await OrderCreationService(db).waiter_create_order(
+        payload=payload,
+        current_user=current_user,
+        idempotency=idempotency,
+    )
 
 
 # ─── Ochiq stolga taom qo'shish (Dozakaz) ───────────────────────
@@ -143,7 +149,12 @@ async def waiter_add_items(
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     """Ofitsiant faol buyurtmaga qo'shimcha taomlar qo'shadi"""
-    return await OrderItemService(db).waiter_add_items(order_id=order_id, payload=payload, current_user=current_user, idempotency=idempotency)
+    return await OrderItemService(db).waiter_add_items(
+        order_id=order_id,
+        payload=payload,
+        current_user=current_user,
+        idempotency=idempotency,
+    )
 
 
 # ─── Taom sonini o'zgartirish [- 1 +] ──────────────────────────
@@ -156,7 +167,12 @@ async def update_item_quantity(
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
     # 1. Buyurtma qatorini qulflash (race condition oldini olish)
-    return await OrderItemService(db).update_item_quantity(order_id=order_id, item_id=item_id, payload=payload, current_user=current_user)
+    return await OrderItemService(db).update_item_quantity(
+        order_id=order_id,
+        item_id=item_id,
+        payload=payload,
+        current_user=current_user,
+    )
 
 
 # ─── Taom miqdorini nisbiy o'zgartirish (Delta) ───────────────────
@@ -170,7 +186,13 @@ async def update_item_delta(
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     """Taom sonini delta bo'yicha o'zgartirish (+1, -1 va h.k.). Agar natija <= 0 bo'lsa o'chiriladi."""
-    return await OrderItemService(db).update_item_delta(order_id=order_id, item_id=item_id, payload=payload, current_user=current_user, idempotency=idempotency)
+    return await OrderItemService(db).update_item_delta(
+        order_id=order_id,
+        item_id=item_id,
+        payload=payload,
+        current_user=current_user,
+        idempotency=idempotency,
+    )
 
 
 # ─── Tortilgan ANIQ og'irlikni kiritish (baliq 1.35 kg) ────────
@@ -189,7 +211,12 @@ async def update_item_weight(
     summa yoki og'irlikni tuzatadi. Summa berilsa og'irlik undan olinadi;
     faqat og'irlik berilsa summa hisoblanadi. Dona soni o'zgarmaydi.
     """
-    return await OrderItemService(db).update_item_weight(order_id=order_id, item_id=item_id, payload=payload, current_user=current_user)
+    return await OrderItemService(db).update_item_weight(
+        order_id=order_id,
+        item_id=item_id,
+        payload=payload,
+        current_user=current_user,
+    )
 
 
 # ─── O'lchanadigan taom hajmini belgilash (1.5 L / 1.4 kg) ─────
@@ -207,7 +234,12 @@ async def update_item_size(
     Bu oshxona begunogida va mijoz chekida ko'rinadi — shunda oshpaz
     qaysi hajmdagi ichimlik yoki necha kilogramm baliq kerakligini biladi.
     """
-    return await OrderItemService(db).update_item_size(order_id=order_id, item_id=item_id, payload=payload, current_user=current_user)
+    return await OrderItemService(db).update_item_size(
+        order_id=order_id,
+        item_id=item_id,
+        payload=payload,
+        current_user=current_user,
+    )
 
 
 # ─── Taomni buyurtmadan o'chirish ──────────────────────────────
@@ -240,7 +272,11 @@ async def print_order_bill(
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
     """Buyurtma hisob chekini (1-Printer: Mijoz cheki) chop etish"""
-    return await OrderPaymentService(db).print_order_bill(order_id=order_id, current_user=current_user, idempotency=idempotency)
+    return await OrderPaymentService(db).print_order_bill(
+        order_id=order_id,
+        current_user=current_user,
+        idempotency=idempotency,
+    )
 
 @router.post("/{order_id}/send-to-kitchen", summary="Oshxonaga yuborish (Xprinter Begunok)")
 async def send_to_kitchen(
@@ -249,7 +285,12 @@ async def send_to_kitchen(
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
 ):
-    return await OrderKitchenService(db).send_to_kitchen(order_id=order_id, reprint=reprint, current_user=current_user, idempotency=idempotency)
+    return await OrderKitchenService(db).send_to_kitchen(
+        order_id=order_id,
+        reprint=reprint,
+        current_user=current_user,
+        idempotency=idempotency,
+    )
 
 
 # ─── To'lov va Stolni yopish (К оплате — Kassa) ───────────────
@@ -270,7 +311,12 @@ async def checkout_order(
     5. ReceiptArchive ga 3 yilga saqlaydi
     6. WebSocket orqali barchaga hisob yopilganini e'lon qiladi
     """
-    return await OrderPaymentService(db).checkout_order(order_id=order_id, payload=payload, current_user=current_user, idempotency=idempotency)
+    return await OrderPaymentService(db).checkout_order(
+        order_id=order_id,
+        payload=payload,
+        current_user=current_user,
+        idempotency=idempotency,
+    )
 
 
 # ─── Ofitsiant chaqirish ────────────────────────────────────
@@ -348,7 +394,11 @@ async def get_table_active_orders(
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Mijoz yoki xodim ushbu stoldagi barcha faol (to'lanmagan) buyurtmalarni ko'radi"""
-    return await OrderQueryService(db).get_table_active_orders(table_id=table_id, qr_token=qr_token, current_user=current_user)
+    return await OrderQueryService(db).get_table_active_orders(
+        table_id=table_id,
+        qr_token=qr_token,
+        current_user=current_user,
+    )
 
 
 # ─── Buyurtmalar ro'yxati ─────────────────────────────────
@@ -367,7 +417,19 @@ async def list_orders(
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "cashier", "waiter", "chef", "developer")),
 ):
-    return await OrderQueryService(db).list_orders(restaurant_id=restaurant_id, status=status, table_id=table_id, order_type=order_type, active_only=active_only, ready_for_delivery=ready_for_delivery, search=search, limit=limit, offset=offset, include_items=include_items, current_user=current_user)
+    return await OrderQueryService(db).list_orders(
+        restaurant_id=restaurant_id,
+        status=status,
+        table_id=table_id,
+        order_type=order_type,
+        active_only=active_only,
+        ready_for_delivery=ready_for_delivery,
+        search=search,
+        limit=limit,
+        offset=offset,
+        include_items=include_items,
+        current_user=current_user,
+    )
 
 
 @router.get(
@@ -450,7 +512,12 @@ async def mark_item_prepared(
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("chef", "admin")),
 ):
-    return await OrderStatusService(db).mark_item_prepared(order_id=order_id, item_id=item_id, payload=payload, current_user=current_user)
+    return await OrderStatusService(db).mark_item_prepared(
+        order_id=order_id,
+        item_id=item_id,
+        payload=payload,
+        current_user=current_user,
+    )
 
 
 # ─── Ofitsiant chaqiruvini yakunlash ──────────────────────

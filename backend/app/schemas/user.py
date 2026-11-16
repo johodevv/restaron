@@ -93,3 +93,9 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+from typing import List
+
+class PosPreferencesUpdate(BaseModel):
+    favorite_menu_ids: Optional[List[int]] = Field(default=None, max_length=8)
+    menu_quantities: Optional[bool] = None

@@ -23,7 +23,7 @@ from app.services.orders_support import (
 
 
 class OrderKitchenService:
-    def __init__(self, db: AsyncSession | None = None):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
     async def send_to_kitchen(

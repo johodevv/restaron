@@ -47,7 +47,7 @@ async def test_misleading_filename_never_writes_html_and_compresses_off_loop(mon
     def compress(content, ext):
         assert threading.get_ident() != loop_thread
         return content, ext
-    monkeypatch.setattr(menu, 'compress_image_bytes', compress)
+    monkeypatch.setattr(importlib.import_module('app.services.menu_support'), 'compress_image_bytes', compress)
     upload = UploadFile(BytesIO(b'\xff\xd8\xfftest'), filename='receipt.html',
                         headers=Headers({'content-type':'image/jpeg'}))
     ext = menu.check_image_upload(upload)

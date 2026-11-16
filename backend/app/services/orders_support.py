@@ -23,11 +23,6 @@ To'liq WebSocket integratsiyasi va 'Yetkazib berdim' funksiyasi bilan
 """
 
 
-class OrderServiceFeeRequest(BaseModel):
-    percent: float = Field(ge=0, le=100, allow_inf_nan=False)
-    expected_version: int = Field(gt=0)
-
-
 UZ_TZ = timezone(timedelta(hours=5))
 
 

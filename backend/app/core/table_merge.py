@@ -19,7 +19,7 @@ class MergeAccountsRequest(BaseModel):
 
 
 async def read_merge(db, source_id, target_id, user):
-    from app.routers.orders import load_order_full
+    from app.services.orders_support import load_order_full
     if source_id == target_id:
         raise HTTPException(400, 'Bir stol hisobini o‘ziga qo‘shib bo‘lmaydi')
     tables = (await db.scalars(select(Table).where(Table.id.in_([source_id, target_id])))).all()
@@ -66,7 +66,7 @@ async def read_merge(db, source_id, target_id, user):
 
 
 async def merge_accounts(db, source_id, target_id, payload, user, idempotency):
-    from app.routers.orders import build_order_response, recalc_order_totals, _finish_table_calls
+    from app.services.orders_support import build_order_response, recalc_order_totals, _finish_table_calls
     from app.websockets.manager import manager
     cached = await idempotency.get_cached_response(user.id)
     if cached is not None:

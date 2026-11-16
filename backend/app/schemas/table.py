@@ -87,3 +87,38 @@ class TablePublic(BaseModel):
     current_pin: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+from typing import List
+
+class TableZoneCreate(BaseModel):
+    restaurant_id: int = 1
+    name: str
+
+class TableZoneUpdate(BaseModel):
+    name: Optional[str] = None
+    sort_order: Optional[int] = None
+
+class TableZoneResponse(BaseModel):
+    id: int
+    restaurant_id: int
+    name: str
+    sort_order: int = 0
+    tables_count: int = 0
+
+    model_config = {"from_attributes": True}
+
+class TableAssignmentRequest(BaseModel):
+    waiter_id: Optional[int] = Field(default=None, gt=0)
+
+class TableCheckoutRequest(BaseModel):
+    """Stolni yopishda to'lov turi (ko'rsatilmasa — naqd)"""
+    payment_method: str = "cash"
+
+class RemoveBillItemsRequest(BaseModel):
+    """Hisobdan taomni olib tashlash (mijoz qaytarib berdi)"""
+    order_item_ids: List[int] = Field(..., min_length=1)
+    quantity: Optional[int] = Field(default=None, ge=1)
+
+class TableServiceFeeRequest(BaseModel):
+    """Shu stol hisobidagi xizmat haqi foizini o'zgartirish"""
+    percent: float = Field(..., ge=0, le=100)

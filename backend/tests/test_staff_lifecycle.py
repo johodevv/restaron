@@ -88,7 +88,7 @@ async def test_login_reassignment_requires_same_restaurant_and_committed_audit(e
                'reuse_dismissed_user_id': outside_id, 'restaurant_id': rid+1}
     assert (await req('POST', '/users/', payload)).status_code == 409
     assert (await req('DELETE', f'/users/{rid+1}')).status_code == 200
-    monkeypatch.setattr(import_module('app.routers.users'), 'log_audit_event', AsyncMock(return_value=None))
+    monkeypatch.setattr(import_module('app.services.staff'), 'log_audit_event', AsyncMock(return_value=None))
     username = f'audit-{rid}-waiter'
     attempted = await req('POST', '/users/', {**payload, 'username': username, 'reuse_dismissed_user_id': rid+1})
     assert attempted.status_code == 503

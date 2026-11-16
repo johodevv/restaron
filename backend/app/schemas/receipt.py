@@ -71,3 +71,43 @@ class ShiftReportResponse(BaseModel):
     open_orders_count: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+from typing import Literal
+from app.core.receipt_styles import ReceiptAppearance, ReceiptDocument
+
+class DirectPrintRequest(BaseModel):
+    text: str = ""
+    printer_name: Optional[str] = None
+    cut_paper: bool = True
+    restaurant_id: int = 1
+    # Sinov cheki ham HAQIQIY sozlamalar bilan chiqishi kerak, aks holda
+    # admin shrift o'lchamini tanlab, natijasini ko'ra olmaydi.
+    font_size: Optional[str] = None
+    # True bo'lsa matn serverda HAQIQIY chek ko'rinishida tayyorlanadi:
+    # admin qog'ozda aynan mijozga beriladigan chekni ko'radi, shriftni
+    # shunga qarab tanlaydi.
+    sample_receipt: bool = False
+    # Admin sinov chekida harflar orasi va qatorlar oralig'ini ham
+    # saqlashdan oldin sinab ko'rishi uchun
+    char_spacing: Optional[int] = None
+    line_spacing: Optional[str] = None
+    print_document: Optional[ReceiptDocument] = None
+    sample_kind: Literal['customer', 'kitchen'] = 'customer'
+    receipt_style: Optional[Literal['dunyo', 'aliposter']] = None
+    appearance: Optional[ReceiptAppearance] = None
+
+class TemplatePreviewRequest(BaseModel):
+    kind: Literal['customer', 'kitchen'] = 'customer'
+    style: Literal['dunyo', 'aliposter'] = 'dunyo'
+    appearance: Optional[ReceiptAppearance] = None
+    paper_width: Literal[58, 80] = 80
+    restaurant_id: int = 1
+    header: str = 'Dunyo Choyxonasi'
+    footer: str = 'Tashrifingiz uchun rahmat!'
+
+class CodepageTestRequest(BaseModel):
+    printer_name: Optional[str] = None
+    codepages: Optional[List[int]] = None
+
+class PrinterTestPrintRequest(BaseModel):
+    printer: str

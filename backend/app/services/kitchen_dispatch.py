@@ -99,7 +99,13 @@ class KitchenDispatchService:
 
         return station_items_by_route
 
-    async def send_cancellation(self, order: Order, order_item: OrderItem, cancelled_qty: int, waiter_name: str):
+    async def send_cancellation(
+        self,
+        order: Order,
+        order_item: OrderItem,
+        cancelled_qty: int,
+        waiter_name: str,
+    ):
         routes = self.routes
         db, settings = self.db, self.settings
         totals = {}

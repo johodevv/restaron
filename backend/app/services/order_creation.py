@@ -35,7 +35,7 @@ from app.services.order_kitchen import OrderKitchenService
 
 
 class OrderCreationService:
-    def __init__(self, db: AsyncSession | None = None):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
     async def create_order(

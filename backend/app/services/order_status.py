@@ -24,7 +24,7 @@ from app.services.orders_support import (
 
 
 class OrderStatusService:
-    def __init__(self, db: AsyncSession | None = None):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
     async def deliver_order(

@@ -22,12 +22,14 @@ from app.core.printer_queue import enqueue_print_job, wake_printer_worker
 from app.websockets.manager import manager
 from app.core.idempotency import IdempotencyHandler
 from app.services.orders_support import (
-    OrderServiceFeeRequest,
     build_order_response,
     create_bg_task,
     load_order_full,
     logger,
     recalc_order_totals,
+)
+from app.schemas.order import (
+    OrderServiceFeeRequest,
 )
 
 
@@ -35,7 +37,7 @@ from app.services.order_kitchen import OrderKitchenService
 
 
 class OrderPaymentService:
-    def __init__(self, db: AsyncSession | None = None):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
     async def set_order_service_fee(
@@ -369,7 +371,7 @@ class OrderPaymentService:
                     abs(debt_obj.remaining_amount - order.debt_amount) > 0.01):
                 raise HTTPException(409, "Mavjud qarz ushbu hisobga mos emas. Nasiya yozuvini tekshiring")
             if not debt_obj:
-                from app.routers.debts import validate_debt_customer
+                from app.services.debts_support import validate_debt_customer
                 cust_name, cust_phone = validate_debt_customer(
                     payload.debt_customer_name or order.customer_name, payload.debt_customer_phone)
                 debt_obj = Debt(

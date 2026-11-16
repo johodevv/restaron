@@ -18,7 +18,7 @@ from app.services.orders_support import (
 
 
 class OrderQueryService:
-    def __init__(self, db: AsyncSession | None = None):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
     async def get_table_active_orders(

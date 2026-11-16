@@ -17,5 +17,3 @@ __all__ = [
     "menu", "orders", "stats", "notifications", "reviews", "ws",
     "debts", "receipts", "audit"
 ]
-
-
