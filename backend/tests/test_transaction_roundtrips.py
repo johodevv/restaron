@@ -115,7 +115,7 @@ async def test_three_station_tickets_share_one_flush_and_replay_once(env):
 
 
 async def test_failed_last_station_rolls_back_jobs_snapshots_and_replay_key(env, monkeypatch):
-    orders = importlib.import_module('app.routers.orders')
+    orders = importlib.import_module('app.services.order_kitchen')
     rid, req, create = env
     order = await create(items=[{'menu_item_id': identity, 'quantity': 1} for identity in (rid, rid+2, rid+3)])
     original = orders.enqueue_print_job

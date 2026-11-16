@@ -81,6 +81,8 @@ def anyio_backend():
 @pytest.fixture(autouse=True)
 async def isolate_test_schema(anyio_backend, manage_test_db, monkeypatch, tmp_path):
     """Each test owns an empty schema; fixtures cannot leak roles, settings or orders."""
+    from app.core import rate_limit
+    monkeypatch.setattr(rate_limit, 'rate_limiter_storage', rate_limit.InMemoryRateLimiter())
     from app.core.database import engine, Base
     import app.core.pdf_generator as pdf
     import app.core.maintenance as maintenance
