@@ -1,0 +1,13 @@
+--- a/backend/app/services/order_payments.py
++++ b/backend/app/services/order_payments.py
+@@ -400,6 +400,10 @@
+             order.is_paid = True
+             order.status = OrderStatus.PAID
+ 
++        # Same transaction: recipe stock is consumed only when checkout succeeds.
++        from app.services.inventory import InventoryService
++        await InventoryService(db).consume_checkout(order, current_user)
++
+         waiter_user = order.waiter or current_user
+         if waiter_user and waiter_user.commission_percent and waiter_user.commission_percent > 0:
+             order.waiter_share_percent = waiter_user.commission_percent

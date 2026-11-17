@@ -30,15 +30,15 @@ def report_scope(restaurant_id, waiter_id, current_user):
     return restaurant_id, waiter_id
 
 
-def queries(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_search=''):
+def queries(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_search='', strict_closed=False):
     table_name = case((Table.number.is_not(None), func.trim(
         func.coalesce(func.nullif(Order.hall_name, ''), Table.room, '') + ' #' + cast(Table.number, String))),
         else_=func.coalesce(Order.order_type, 'Olib ketish'))
     waiter_name = func.coalesce(func.nullif(User.full_name, ''), func.nullif(User.username, ''), '—')
     filters = [Order.restaurant_id == restaurant_id, Order.is_paid == True,
         Order.status != OrderStatus.CANCELLED,
-        func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
-        func.coalesce(Order.closed_at, Order.created_at) < end_utc]
+        (Order.closed_at if strict_closed else func.coalesce(Order.closed_at, Order.created_at)) >= start_utc,
+        (Order.closed_at if strict_closed else func.coalesce(Order.closed_at, Order.created_at)) < end_utc]
     if waiter_id:
         filters.append(Order.waiter_id == waiter_id)
     lower = func.unicode_casefold if db.bind.dialect.name == 'sqlite' else func.lower
@@ -81,9 +81,9 @@ def report_row(row):
 
 
 async def payment_page(db, restaurant_id, waiter_id, start_utc, end_utc,
-                       search='', waiter_search='', limit=50, before_id=None):
+                       search='', waiter_search='', limit=50, before_id=None, strict_closed=False):
     await ensure_sqlite_snapshot(db)
-    aggregate, details = queries(db, restaurant_id, waiter_id, start_utc, end_utc, search, waiter_search)
+    aggregate, details = queries(db, restaurant_id, waiter_id, start_utc, end_utc, search, waiter_search, strict_closed=strict_closed)
     totals = dict((await db.execute(aggregate)).one()._mapping)
     if before_id is not None:
         details = details.where(Order.id < before_id)
@@ -107,9 +107,9 @@ def csv_text(value):
     return value
 
 
-async def payment_csv(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_search=''):
+async def payment_csv(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_search='', strict_closed=False):
     await ensure_sqlite_snapshot(db)
-    aggregate, details = queries(db, restaurant_id, waiter_id, start_utc, end_utc, search, waiter_search)
+    aggregate, details = queries(db, restaurant_id, waiter_id, start_utc, end_utc, search, waiter_search, strict_closed=strict_closed)
     count = (await db.execute(aggregate)).one().orders_count
     if count > 100000:
         raise HTTPException(413, 'Eksport 100 000 chekdan oshmasin. Sana yoki qidiruvni toraytiring.')
