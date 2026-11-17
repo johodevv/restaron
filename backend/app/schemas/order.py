@@ -1,7 +1,7 @@
 """
 Buyurtma sxemalari (Pydantic)
 """
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, List, Literal, Any
 from datetime import datetime
 from app.models.order import OrderStatus, CallStatus, OrderType
@@ -65,6 +65,23 @@ class OrderCreate(BaseModel):
     items: List[OrderItemCreate] = Field(..., min_length=1, max_length=100)
 
 
+class DeliveryFeeOverride(BaseModel):
+    mode: Literal['none', 'percent', 'fixed']
+    value: float = Field(default=0, ge=0, le=10_000_000_000, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def validate_tariff(self):
+        if self.mode == 'percent' and self.value > 100:
+            raise ValueError('Dastavka foizi 0–100 oralig‘ida bo‘lsin')
+        if self.mode == 'none' and self.value != 0:
+            raise ValueError('Ustamasiz tarif qiymati 0 bo‘lsin')
+        return self
+
+
+class OrderDeliveryFeeRequest(DeliveryFeeOverride):
+    expected_version: int = Field(gt=0)
+
+
 class WaiterOrderCreate(BaseModel):
     """Ofitsiant yoki kassir yangi zakaz yaratishi (dine_in, takeaway, delivery)"""
     restaurant_id: int
@@ -78,6 +95,7 @@ class WaiterOrderCreate(BaseModel):
     receipt_note: Optional[str] = Field(default=None, max_length=500)      # Комент. к чеку
     items: List[OrderItemCreate] = Field(default_factory=list, max_length=100)
     draft: bool = False
+    delivery_fee: Optional[DeliveryFeeOverride] = None
     send_to_kitchen_immediately: bool = False
 
 
@@ -194,6 +212,7 @@ class OrderResponse(BaseModel):
     subtotal: float
     service_fee_percent: float = 12.0
     service_fee_fixed: float = 0.0
+    delivery_fee_mode: Optional[Literal['none', 'percent', 'fixed']] = None
     service_fee_amount: float = 0.0
     discount: float = 0.0
     total: float
@@ -267,6 +286,7 @@ class OrderSummary(BaseModel):
     service_fee_percent: float = 0
     service_fee_amount: float = 0
     service_fee_fixed: float = 0
+    delivery_fee_mode: Optional[Literal['none', 'percent', 'fixed']] = None
     discount: float = 0
     advance_amount: float = 0
     items_count: int

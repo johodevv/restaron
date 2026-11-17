@@ -63,6 +63,7 @@ class MenuItemBase(BaseModel):
     is_stop_list: bool = False
     is_featured: bool = False
     show_price: bool = True
+    show_on_customer_menu: bool = True
     prep_time_minutes: int = 15
     calories: Optional[int] = None
     weight_grams: Optional[int] = None
@@ -92,6 +93,7 @@ class MenuItemUpdate(BaseModel):
     is_stop_list: Optional[bool] = None
     is_featured: Optional[bool] = None
     show_price: Optional[bool] = None
+    show_on_customer_menu: Optional[bool] = None
     prep_time_minutes: Optional[int] = None
     calories: Optional[int] = None
     weight_grams: Optional[int] = None

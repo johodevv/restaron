@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { Search, X, Plus, Settings2, QrCode, Users, MapPin, ChevronRight, Receipt, CreditCard, Calendar, Printer, Copy, Check, Download, ExternalLink, Trash2, Lock, RefreshCw } from 'lucide-react';
 import api, { BASE_URL } from '../../utils/api';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
-import { tableDirectory, tableStatus, tableZone, normalizeQrBaseUrl, qrAddressKind } from '../../utils/tableDirectory';
+import { tableDirectory, tableDisplayName, tableStatus, tableZone, normalizeQrBaseUrl, qrAddressKind } from '../../utils/tableDirectory';
+import { useLanguage } from '../../context/LanguageContext';
+import { posLabel } from '../../utils/posLabels';
 import './TablesTab.css';
 import OccupiedDuration from '../../components/OccupiedDuration';
 
@@ -53,6 +55,8 @@ function Dialog({ title, onClose, children, wide = false }) {
 }
 
 export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanInfo, loading, error, ordersRevision, onQrBaseUrlChange, onRefresh, onCheckout, onPrintBill, onBook }) {
+  const { lang } = useLanguage();
+  const displayName = table => tableDisplayName(table, text => posLabel(text, lang));
   const [query, setQuery] = useState('');
   const [zone, setZone] = useState('');
   const [status, setStatus] = useState('');
@@ -160,7 +164,7 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
   const occupyTable = async table => {
     if (busyRef.current) return;
     setPendingTableId(table.id);
-    try { await run(() => api.patch(`/tables/${table.id}/status`, { status: 'occupied' }), `Stol #${table.number} band qilindi.`); }
+    try { await run(() => api.patch(`/tables/${table.id}/status`, { status: 'occupied' }), `${displayName(table)} band qilindi.`); }
     finally { setPendingTableId(null); }
   };
   const qrLink = qrTable ? `${qrBaseUrl}/?table=${encodeURIComponent(qrTable.qr_token)}` : '';
@@ -206,8 +210,8 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
       {!zone && <h3 className="flex items-center gap-2 text-sm font-bold text-slate-100"><MapPin size={16} className="text-slate-400"/>{group.label}<span className="text-xs font-normal text-slate-400">{group.items.length} ta stol</span></h3>}
       <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
         {group.items.map(table => { const info = statusInfo(table); const state = tableStatus(table); return <article key={table.id} data-testid={`table-card-${table.id}`} data-status={state} className="table-card min-w-0 flex flex-col rounded-2xl border overflow-hidden">
-          <button className="w-full text-left px-3.5 pt-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-primary" onClick={() => { setNotice(null); setSelectedId(table.id); }} aria-label={`Stol #${table.number}, ${tableZone(table) || 'Zonasiz'}, ${info.label}. Amallarni ochish`}>
-            <div className="flex items-center justify-between gap-2"><span className="text-2xl font-extrabold text-slate-100 tabular-nums">Stol #{table.number}</span><span className={`inline-flex px-2 py-1 rounded-md border text-xs font-semibold ${info.color} ${info.badge}`}>{info.label}</span></div>
+          <button className="w-full text-left px-3.5 pt-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-primary" onClick={() => { setNotice(null); setSelectedId(table.id); }} aria-label={`${displayName(table)}, ${info.label}. Amallarni ochish`}>
+            <div className="flex items-center justify-between gap-2"><span className="text-2xl font-extrabold text-slate-100 tabular-nums">{displayName(table)}</span><span className={`inline-flex px-2 py-1 rounded-md border text-xs font-semibold ${info.color} ${info.badge}`}>{info.label}</span></div>
             <div className="text-xs text-slate-400 truncate mt-1">{table.name && !/^stol\s*#?\d+$/i.test(table.name) ? table.name : tableZone(table) || 'Zonasiz'}</div>
             <div className="inline-flex items-center gap-1.5 text-xs text-slate-400 mt-2"><Users size={14}/>{table.capacity} kishilik</div>
             {state === 'occupied' && <OccupiedDuration since={table.occupied_since} />}
@@ -219,14 +223,14 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
               <button className={`${button} w-full text-slate-200`} disabled={busy} onClick={() => onBook(table)}><Calendar size={17}/>Bron qilish</button>
             </> : <button className={`${button} w-full text-slate-100`} disabled={busy} onClick={() => { setNotice(null); setSelectedId(table.id); }}>{state === 'occupied' ? <Receipt size={17}/> : state === 'reserved' ? <Calendar size={17}/> : <Settings2 size={17}/>}{state === 'occupied' ? 'Hisob va to‘lov' : state === 'reserved' ? 'Bron tafsilotlari' : 'Stolni boshqarish'}</button>}
           </div>
-          <div className="table-card-footer grid grid-cols-2 border-t border-slate-600/70 mt-auto"><button onClick={() => openQr(table)} aria-label={`Stol #${table.number}, ${tableZone(table) || 'Zonasiz'} QR kodi`} className="min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs text-slate-400"><QrCode size={15}/>QR kod</button><button onClick={() => { setNotice(null); setSelectedId(table.id); }} className="min-h-[44px] inline-flex items-center justify-center gap-1 text-xs text-slate-400 border-l border-slate-600/70">Tafsilotlar<ChevronRight size={14}/></button></div>
+          <div className="table-card-footer grid grid-cols-2 border-t border-slate-600/70 mt-auto"><button onClick={() => openQr(table)} aria-label={`${displayName(table)} QR kodi`} className="min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs text-slate-400"><QrCode size={15}/>QR kod</button><button onClick={() => { setNotice(null); setSelectedId(table.id); }} className="min-h-[44px] inline-flex items-center justify-center gap-1 text-xs text-slate-400 border-l border-slate-600/70">Tafsilotlar<ChevronRight size={14}/></button></div>
         </article>; })}
       </div>
     </section>)}
       </div>
     </div>
 
-    {selected && <Dialog title={`Stol #${selected.number}`} onClose={() => { if (!busy) setSelectedId(null); }}>
+    {selected && <Dialog title={displayName(selected)} onClose={() => { if (!busy) setSelectedId(null); }}>
       <div className="rounded-xl border border-slate-600 p-3 mb-4 space-y-2">
         <label htmlFor="table-assigned-waiter" className="block text-sm font-semibold text-slate-100">Mas’ul ofitsiant</label>
         <select id="table-assigned-waiter" className={field} value={assignmentValue} disabled={busy || assignmentLoading || !!assignmentError} onChange={event => setAssignmentValue(event.target.value)}>
@@ -257,20 +261,20 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
       <details className="mt-5 border-t border-slate-600 pt-3"><summary className="text-sm text-slate-400 cursor-pointer min-h-[44px] flex items-center">Qo‘shimcha amallar</summary><div className="space-y-3 pt-2">
         <label className="block text-sm text-slate-400">Stol holati<select className={`${field} mt-2`} value={selected.status} disabled={busy || hasOpen || Number(selected.deposit_amount) > 0} onChange={event => { const value = event.target.value; if (window.confirm('Stol holatini o‘zgartirasizmi?')) run(() => api.patch(`/tables/${selected.id}/status`, { status: value }), 'Stol holati saqlandi.'); }}>{Object.entries(statuses).filter(([key]) => key !== 'reserved').map(([key, info]) => <option key={key} value={key}>{info.label}</option>)}{selected.status === 'reserved' && <option value="reserved">Bron</option>}</select></label>
         {!directQrAccess && selected.is_unlocked && <button className={`${button} w-full`} disabled={busy} onClick={() => { if (window.confirm('Mijoz kirishini qayta qulflaysizmi? QR kod o‘zgarmaydi.')) run(() => api.post(`/tables/${selected.id}/lock`, {}), 'Mijoz kirishi qulflandi.'); }}><Lock size={16}/>Mijoz kirishini qayta qulflash</button>}
-        <button className={`${button} w-full text-rose-300`} disabled={busy || hasOpen || selected.status !== 'available' || Number(selected.deposit_amount) > 0} onClick={() => { if (window.confirm(`Stol #${selected.number} ni o‘chirasizmi? Uning bosilgan QR kodi ishlamay qoladi.`)) run(() => api.delete(`/tables/${selected.id}`), 'Stol o‘chirildi.', true); }}><Trash2 size={16}/>Stolni o‘chirish</button>
+        <button className={`${button} w-full text-rose-300`} disabled={busy || hasOpen || selected.status !== 'available' || Number(selected.deposit_amount) > 0} onClick={() => { if (window.confirm(`${displayName(selected)} ni o‘chirasizmi? Uning bosilgan QR kodi ishlamay qoladi.`)) run(() => api.delete(`/tables/${selected.id}`), 'Stol o‘chirildi.', true); }}><Trash2 size={16}/>Stolni o‘chirish</button>
       </div></details>
     </Dialog>}
 
-    {qrTable && <Dialog title={`Stol #${qrTable.number} — QR`} onClose={() => setQrTable(null)}>
+    {qrTable && <Dialog title={`${displayName(qrTable)} — QR`} onClose={() => setQrTable(null)}>
       {notice?.error && <p role="alert" className="text-sm text-rose-300 mb-3">{notice.text}</p>}
       <style>{`@media print { body > * { display: none !important; } body > .table-qr-print { display: block !important; } .table-qr-print { position: static !important; background: white !important; color: black !important; } }`}</style>
-      <div className="rounded-2xl bg-white text-black p-5 text-center" data-testid="qr-preview"><h3 className="text-2xl font-bold">Stol #{qrTable.number}</h3><p className="text-sm text-zinc-600 mt-1">{tableZone(qrTable) || 'Menyu'}</p><img src={qrImage} alt={`Stol #${qrTable.number} QR kodi`} onLoad={() => setQrReady(true)} onError={() => { setQrError(true); setQrReady(false); }} className="w-56 h-56 max-w-full mx-auto my-3 object-contain"/>{qrError ? <p role="alert" className="text-sm text-red-700">QR rasm yuklanmadi. Server bilan aloqani tekshiring.</p> : !qrReady ? <p className="text-sm text-zinc-500">QR yuklanmoqda…</p> : <p className="text-sm font-medium">Menyuni ochish uchun skanerlang</p>}</div>
+      <div className="rounded-2xl bg-white text-black p-5 text-center" data-testid="qr-preview"><h3 className="text-2xl font-bold">{displayName(qrTable)}</h3><img src={qrImage} alt={`${displayName(qrTable)} QR kodi`} onLoad={() => setQrReady(true)} onError={() => { setQrError(true); setQrReady(false); }} className="w-56 h-56 max-w-full mx-auto my-3 object-contain"/>{qrError ? <p role="alert" className="text-sm text-red-700">QR rasm yuklanmadi. Server bilan aloqani tekshiring.</p> : !qrReady ? <p className="text-sm text-zinc-500">QR yuklanmoqda…</p> : <p className="text-sm font-medium">Menyuni ochish uchun skanerlang</p>}</div>
       {addressKind !== 'public' && <p className="text-xs text-amber-200 mt-3">{addressKind === 'loopback' ? 'Bu manzil faqat shu kompyuterda ochiladi. Sozlamalarda telefonlar uchun domenni tanlang.' : addressKind === 'temporary' ? 'Vaqtinchalik tunnel manzili o‘zgarsa, bosilgan QR ishlamay qoladi.' : 'Bu manzil shu Wi-Fi ichida ishlaydi. Server IP manzili o‘zgarmasligi kerak.'}</p>}
       <label className="block text-xs text-slate-400 mt-4">Stol havolasi<input readOnly value={qrLink} className={`${field} mt-1 text-xs`} onFocus={event => event.target.select()}/></label>
-      <div className="grid grid-cols-2 gap-2 mt-3"><button className={button} onClick={copyQrLink}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Nusxalandi' : 'Havolani nusxalash'}</button><a className={button} href={qrImage} download={`Stol_${qrTable.number}_QR.png`} aria-disabled={!qrReady} onClick={event => { if (!qrReady) event.preventDefault(); }}><Download size={16}/>PNG yuklash</a></div>
+      <div className="grid grid-cols-2 gap-2 mt-3"><button className={button} onClick={copyQrLink}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Nusxalandi' : 'Havolani nusxalash'}</button><a className={button} href={qrImage} download={`${displayName(qrTable).replace(/\s+/g, '_')}_QR.png`} aria-disabled={!qrReady} onClick={event => { if (!qrReady) event.preventDefault(); }}><Download size={16}/>PNG yuklash</a></div>
       <button className={`${primary} w-full mt-2`} disabled={!qrReady} onClick={() => window.print()}><Printer size={17}/>QR kodni chop etish</button>
       <a className={`${button} w-full mt-2 text-slate-400`} href={qrLink} target="_blank" rel="noreferrer"><ExternalLink size={16}/>Menyuni ochish</a>
-      {createPortal(<div className="table-qr-print hidden"><h1>Stol #{qrTable.number}</h1><p>{tableZone(qrTable)}</p><img src={qrImage} alt="QR" style={{ width: '65mm', height: '65mm' }}/><p>Menyuni ochish uchun skanerlang</p></div>, document.body)}
+      {createPortal(<div className="table-qr-print hidden"><h1>{displayName(qrTable)}</h1><img src={qrImage} alt="QR" style={{ width: '65mm', height: '65mm' }}/><p>Menyuni ochish uchun skanerlang</p></div>, document.body)}
     </Dialog>}
 
     {modal === 'create' && <Dialog title="Stol qo‘shish" onClose={() => { if (!busy) setModal(null); }}><form className="space-y-4" onSubmit={event => { event.preventDefault(); run(() => api.post('/tables/', { restaurant_id: restaurantId, number: Number(newTable.number), room: newTable.room || null, capacity: Number(newTable.capacity) }), 'Yangi stol qo‘shildi.', true); }}>

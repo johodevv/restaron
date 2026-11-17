@@ -54,7 +54,8 @@ async def test_cards_do_not_include_closed_cancelled_or_other_restaurant_account
         table.status = 'occupied'  # A manual marker is not evidence of a bill or start time.
         await db.commit()
     card = (await req('GET', f'/tables/{rid}')).json()
-    assert card['is_occupied'] is True
+    assert card['is_occupied'] is False
+    assert card['status'] == 'available'
     assert card['open_bill_total'] is None
     assert card['open_bill_due'] is None
     assert card['occupied_since'] is None

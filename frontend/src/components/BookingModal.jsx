@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import api from '../utils/api';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useLanguage } from '../context/LanguageContext';
+import { tableDisplayName } from '../utils/tableDirectory';
+import { posLabel } from '../utils/posLabels';
 
 const localBookingDate = () => {
   const date = new Date();
@@ -34,6 +37,8 @@ export const BookingModal = ({
   onBookingConfirmed,
   appearance = 'default',
 }) => {
+  const { lang } = useLanguage();
+  const displayName = table => tableDisplayName(table, text => posLabel(text, lang));
   const [selectedTableId, setSelectedTableId] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -132,7 +137,7 @@ export const BookingModal = ({
                 <span>Stol Bron Qilish (Rezervatsiya)</span>
               </h3>
               <p className="text-[11px] sm:text-xs text-theme-muted">
-                {currentTable ? `Stol #${currentTable.number} (${currentTable.room || 'Zal'})` : 'Stol tanlang'}
+                {currentTable ? displayName(currentTable) : 'Stol tanlang'}
               </p>
             </div>
           </div>
@@ -176,7 +181,7 @@ export const BookingModal = ({
             >
               {tables.map((t) => (
                 <option key={t.id} value={t.id}>
-                  Stol #{t.number} — {t.room || 'Asosiy zal'} ({t.capacity || 4} kishilik) [{t.status === 'occupied' ? 'Band' : t.status === 'reserved' ? 'Bron' : "Bo'sh"}]
+                  {displayName(t)} ({t.capacity || 4} kishilik) [{t.status === 'occupied' ? 'Band' : t.status === 'reserved' ? 'Bron' : "Bo'sh"}]
                 </option>
               ))}
             </select>

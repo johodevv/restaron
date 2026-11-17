@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../utils/api';
 import { preloadImages, collectImageUrls } from '../../utils/preloadImages';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { tableDisplayName } from '../../utils/tableDirectory';
+import { posLabel } from '../../utils/posLabels';
 import {
   Search,
   Clock,
@@ -10,7 +12,6 @@ import {
   BellRing,
   Sparkles,
   Utensils,
-  Receipt,
   Image as ImageIcon,
   Info,
   X,
@@ -21,10 +22,9 @@ export const CustomerMenu = ({
   restaurantId = 1,
   tableInfo,
   onOpenCallWaiter,
-  onOpenBill,
   onReturnToLanding,
 }) => {
-  const { t, getLocalizedName, getLocalizedDesc } = useLanguage();
+  const { lang, getLocalizedName, getLocalizedDesc } = useLanguage();
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,44 +32,51 @@ export const CustomerMenu = ({
   const [loadError, setLoadError] = useState('');
   const [activeItemDetail, setActiveItemDetail] = useState(null);
   const { addEventListener } = useWebSocket();
+  const menuRequest = useRef(0);
 
-  const fetchMenu = async () => {
+  const fetchMenu = useCallback(async () => {
+    const request = ++menuRequest.current;
     try {
       setLoadError('');
-      const data = await api.get(`/menu/full/${restaurantId}`);
+      const data = await api.get(`/menu/customer/${restaurantId}`);
+      if (request !== menuRequest.current) return;
       // Mijozga faqat admin yoqib qo'ygan taomlar ko'rsatiladi.
       // O'chirilgan (is_available=false) taom umuman chiqmaydi.
       // Taomi yo'q kategoriya ham ko'rsatilmaydi — mijoz bo'sh bo'limga
       // bosib, "nega hech narsa yo'q" deb o'ylamasligi uchun.
       const withItems = (Array.isArray(data) ? data : [])
+        .filter(c => c.show_on_landing !== false)
         .map((c) => ({
           ...c,
-          items: (c.items || []).filter((it) => it.is_available !== false),
+          items: (c.items || []).filter(it => it.is_available !== false && !it.is_stop_list && it.show_on_customer_menu !== false),
         }))
         .filter((c) => c.items.length > 0);
       setCategories(withItems);
       // Barcha kategoriyalarning rasmlarini fonda oldindan yuklaymiz —
       // bo'limni almashtirganda rasm kutilmaydi, darhol chiqadi.
       preloadImages(collectImageUrls(withItems.slice(0, 1)).slice(0, 8));
-      if (withItems.length > 0 && !selectedCatId) {
-        setSelectedCatId(withItems[0].id);
-      }
+      setSelectedCatId(previous => withItems.some(category => category.id === previous) ? previous : withItems[0]?.id ?? null);
+      setActiveItemDetail(previous => previous ? withItems.flatMap(category => category.items).find(item => item.id === previous.id) ?? null : null);
     } catch (err) {
-      setLoadError(err.message || 'Menyuni yuklab bo‘lmadi');
+      if (request === menuRequest.current) setLoadError(err.message || 'Menyuni yuklab bo‘lmadi');
     } finally {
-      setLoading(false);
+      if (request === menuRequest.current) setLoading(false);
     }
-  };
+  }, [restaurantId]);
 
   useEffect(() => {
     fetchMenu();
-  }, [restaurantId]);
-
-  // Real-time stop-list yangilanishi
-  useEffect(() => {
-    const unsub = addEventListener('stop_list_updated', () => { fetchMenu(); });
-    return () => unsub();
-  }, [addEventListener]);
+    const unsubscribe = addEventListener('menu_updated', fetchMenu);
+    const onVisible = () => { if (!document.hidden) fetchMenu(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      menuRequest.current++;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [fetchMenu, addEventListener]);
 
   const activeCategory = categories.find((c) => c.id === selectedCatId);
   const allItems = categories.flatMap((c) => c.items || []);
@@ -94,7 +101,7 @@ export const CustomerMenu = ({
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
-                    Stol #{tableInfo?.number || 1} {tableInfo?.room ? `(${tableInfo.room})` : ''}
+                    {tableDisplayName(tableInfo, text => posLabel(text, lang))}
                   </span>
                 </div>
                 {onReturnToLanding && (
@@ -116,16 +123,6 @@ export const CustomerMenu = ({
 
             {/* Quick table actions */}
             <div className="flex flex-wrap items-center gap-2.5">
-              {onOpenBill && (
-                <button
-                  onClick={onOpenBill}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-white text-xs font-bold transition-all shadow-md active:scale-95"
-                >
-                  <Receipt className="w-4 h-4 text-amber-400" />
-                  <span>Hisob (Chek)</span>
-                </button>
-              )}
-
               {onOpenCallWaiter && (
                 <button
                   onClick={onOpenCallWaiter}
@@ -327,15 +324,6 @@ export const CustomerMenu = ({
             </button>
           )}
 
-          {onOpenBill && (
-            <button
-              onClick={onOpenBill}
-              className="py-3.5 px-4 rounded-2xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-white text-xs font-bold shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
-            >
-              <Receipt className="w-4 h-4 text-amber-400" />
-              <span>Hisob</span>
-            </button>
-          )}
         </div>
       </div>
 

@@ -8,7 +8,8 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 from app.core.money import money, money_sum
 from app.services.order_pricing import line_total
-from app.core.order_fees import initial_fees, order_fee_amount
+from app.core.order_fees import initial_fees, order_fee_amount, delivery_fee_values
+from app.services.item_history import category_history
 from app.core.database import release_committed_writer, serialized_sqlite_writer
 from app.core.transactions import lock_rows
 from app.models.order import Order, OrderItem, OrderStatus
@@ -175,7 +176,8 @@ class OrderCreationService:
                         order_item = OrderItem(
                             order_id=existing_order.id,
                             menu_item_id=item_data.menu_item_id,
-                    name_snapshot=menu_item.name,
+                            name_snapshot=menu_item.name,
+                            **await category_history(db, menu_item),
                             quantity=item_data.quantity,
                             unit_price=menu_item.price,
                             total_price=tot_price,
@@ -293,7 +295,8 @@ class OrderCreationService:
             order_item = OrderItem(
                 order_id=order.id,
                 menu_item_id=item_data.menu_item_id,
-                    name_snapshot=menu_item.name,
+                name_snapshot=menu_item.name,
+                **await category_history(db, menu_item),
                 quantity=item_data.quantity,
                 unit_price=menu_item.price,
                 total_price=total_price,
@@ -420,6 +423,11 @@ class OrderCreationService:
         table_id = payload.table_id
         hall_name = payload.hall_name
         norm_order_type = payload.order_type or "dine_in"
+        if payload.delivery_fee is not None:
+            if current_user.role not in (UserRole.ADMIN, UserRole.CASHIER, UserRole.DEVELOPER):
+                raise HTTPException(403, 'Dastavka ustamasini admin yoki kassir belgilaydi')
+            if norm_order_type != 'delivery':
+                raise HTTPException(422, 'Bu ustama faqat dastavka buyurtmasiga tegishli')
         if norm_order_type == "table":
             norm_order_type = "dine_in"
         if table_id and norm_order_type != "dine_in":
@@ -508,6 +516,10 @@ class OrderCreationService:
         set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == restaurant_id))
         settings = set_res.scalar_one_or_none()
         service_fee_pct, fixed = initial_fees(norm_order_type, settings)
+        delivery_mode = getattr(settings, 'delivery_fee_mode', 'none') if norm_order_type == 'delivery' else None
+        if payload.delivery_fee is not None:
+            delivery_mode = payload.delivery_fee.mode
+            service_fee_pct, fixed = delivery_fee_values(delivery_mode, payload.delivery_fee.value)
 
         # Buyurtma raqami: avval TMP berib flush qilamiz, so'ng DB ID orqali noyob raqam (1.5.4)
         tmp_order_number = f"#TMP-{uuid.uuid4().hex[:6]}"
@@ -533,7 +545,7 @@ class OrderCreationService:
             receipt_note=payload.receipt_note,
             service_fee_percent=service_fee_pct,
             service_fee_fixed=fixed,
-            delivery_fee_mode=(getattr(settings, "delivery_fee_mode", "none") if norm_order_type == "delivery" else None),
+            delivery_fee_mode=delivery_mode,
             status=OrderStatus.PENDING,
         )
         # 3. Order qo'shilgandagi flush IntegrityError bersa (unikal indeks poygasi):
@@ -626,7 +638,8 @@ class OrderCreationService:
             order_item = OrderItem(
                 order_id=order.id,
                 menu_item_id=item_data.menu_item_id,
-                    name_snapshot=menu_item.name,
+                name_snapshot=menu_item.name,
+                **await category_history(db, menu_item),
                 quantity=item_data.quantity,
                 unit_price=menu_item.price,
                 total_price=tot_price,

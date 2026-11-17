@@ -202,9 +202,11 @@ async def table_responses_with_accounts(db, tables):
         response.open_orders_count = count
         response.active_order_id = order_id if count == 1 else None
         response.active_order_version = current[0][0].version if count == 1 else None
-        response.is_occupied = count > 0 or table.status == TableStatus.OCCUPIED
+        response.is_occupied = count > 0
         if count and table.status == TableStatus.AVAILABLE:
             response.status = TableStatus.OCCUPIED
+        elif not count and table.status == TableStatus.OCCUPIED:
+            response.status = TableStatus.AVAILABLE
         responses.append(response)
     return responses
 

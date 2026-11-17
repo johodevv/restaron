@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.core.money import money, money_sum
 from app.services.order_pricing import order_fee_percent, missing_weight_items
-from app.core.order_fees import order_fee_amount
+from app.core.order_fees import order_fee_amount, delivery_fee_values
 from app.core.database import release_committed_writer
 from app.core.transactions import lock_rows
 from app.models.order import Order, OrderStatus
@@ -30,6 +30,7 @@ from app.services.orders_support import (
 )
 from app.schemas.order import (
     OrderServiceFeeRequest,
+    OrderDeliveryFeeRequest,
 )
 
 
@@ -39,6 +40,41 @@ from app.services.order_kitchen import OrderKitchenService
 class OrderPaymentService:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def set_order_delivery_fee(self, order_id: int, payload: OrderDeliveryFeeRequest, user: User):
+        from app.core.audit import log_audit_event
+
+        db = self.db
+        await lock_rows(db, Order, [order_id])
+        order = await load_order_full(db, order_id)
+        if order is None:
+            raise HTTPException(404, 'Buyurtma topilmadi')
+        if order.order_type != 'delivery':
+            raise HTTPException(422, 'Bu ustama faqat dastavka buyurtmasiga tegishli')
+        if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
+            raise HTTPException(409, 'Yopilgan hisobning ustamasini o‘zgartirib bo‘lmaydi')
+        if order.version != payload.expected_version:
+            raise HTTPException(409, 'Hisob o‘zgargan. Yangilangan hisobni tekshirib qayta saqlang')
+        before = dict(mode=order.delivery_fee_mode, percent=order.service_fee_percent,
+                      fixed=order.service_fee_fixed, total=order.total)
+        order.delivery_fee_mode = payload.mode
+        order.service_fee_percent, order.service_fee_fixed = delivery_fee_values(payload.mode, payload.value)
+        await recalc_order_totals(db, order)
+        if order.total < 0:
+            raise HTTPException(409, 'Yangi jami chegirmadan kam; avval chegirmani tekshiring')
+        await db.flush()
+        audit = await log_audit_event(db, order.restaurant_id, 'order_delivery_fee_changed', user=user,
+            entity_type='order', entity_id=order.id,
+            details=dict(before=before, after=dict(mode=order.delivery_fee_mode,
+                percent=order.service_fee_percent, fixed=order.service_fee_fixed, total=order.total)))
+        if audit is None:
+            raise HTTPException(500, 'O‘zgarish tarixi saqlanmadi; ustama o‘zgartirilmadi')
+        result = build_order_response(order)
+        await db.commit()
+        release_committed_writer(db)
+        await manager.broadcast_to_restaurant(order.restaurant_id, dict(
+            type='order_updated', order_id=order.id, order=result.model_dump(mode='json')))
+        return result
 
     async def set_order_service_fee(
         self,
@@ -400,6 +436,10 @@ class OrderPaymentService:
             order.is_paid = True
             order.status = OrderStatus.PAID
 
+        if settings and settings.inventory_checkout_policy in ('warn', 'block'):
+            from app.services.inventory import apply_checkout_inventory
+            await apply_checkout_inventory(db, order, current_user, settings.inventory_checkout_policy)
+
         waiter_user = order.waiter or current_user
         if waiter_user and waiter_user.commission_percent and waiter_user.commission_percent > 0:
             order.waiter_share_percent = waiter_user.commission_percent
@@ -454,6 +494,7 @@ class OrderPaymentService:
         items_for_receipt = [
             {
                 "name": it.name_snapshot or (it.menu_item.name if it.menu_item else "Taom"),
+                "category_name": it.category_name_snapshot,
                 "quantity": it.quantity,
                 "unit_price": it.unit_price,
                 "total_price": it.total_price,

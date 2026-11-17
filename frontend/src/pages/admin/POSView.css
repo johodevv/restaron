@@ -1,7 +1,9 @@
 /* Only the administrator/cashier editor opts into this desktop layout. */
 .admin-shell .admin-pos-workspace {
-  /* The outer main scrolls the admin page; the editor keeps its own panes. */
-  height: max(560px, calc(100dvh - 100px));
+  /* Fill the space left by the actual header, including its mobile second row. */
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 
 @media (min-width: 1024px) {

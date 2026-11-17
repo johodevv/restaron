@@ -80,6 +80,7 @@ from app.services.orders_support import (
 )
 from app.schemas.order import (
     OrderServiceFeeRequest,
+    OrderDeliveryFeeRequest,
 )
 from app.services.order_creation import OrderCreationService
 from app.services.order_items import OrderItemService
@@ -97,6 +98,13 @@ async def set_order_service_fee(order_id: int, payload: OrderServiceFeeRequest,
     db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(require_role('admin', 'cashier', 'developer'))):
     return await OrderPaymentService(db).set_order_service_fee(order_id=order_id, payload=payload, user=user)
+
+
+@router.patch('/{order_id}/delivery-fee', response_model=OrderResponse)
+async def set_order_delivery_fee(order_id: int, payload: OrderDeliveryFeeRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(require_role('admin', 'cashier', 'developer'))):
+    return await OrderPaymentService(db).set_order_delivery_fee(order_id, payload, user)
 
 
 # ─── Fon vazifalarini kuzatish (Garbage collection'dan himoya) ───────

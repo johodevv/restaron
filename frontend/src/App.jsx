@@ -8,14 +8,10 @@ import api from './utils/api';
 // Components
 import Navbar from './components/Navbar';
 import ToastContainer from './components/ToastContainer';
-import BillModal from './components/BillModal';
 
 // Lazy-loaded Pages (Admin, Waiter, Customer, Kitchen/POS)
 const CustomerMenu = lazy(() => import('./pages/customer/CustomerMenu'));
-const CartDrawer = lazy(() => import('./pages/customer/CartDrawer'));
 const CallWaiterModal = lazy(() => import('./pages/customer/CallWaiterModal'));
-const OrderTracker = lazy(() => import('./pages/customer/OrderTracker'));
-const ReviewModal = lazy(() => import('./pages/customer/ReviewModal'));
 const WaiterDashboard = lazy(() => import('./pages/waiter/WaiterDashboard'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const DeveloperDashboard = lazy(() => import('./pages/developer/DeveloperDashboard'));
@@ -32,9 +28,7 @@ const PageLoader = () => (
 
 export const App = () => {
   const { user, isWaiter, isChef, isAdmin, isCashier, isDev, loading: authLoading } = useAuth();
-  const [currentView, setCurrentView] = useState('menu'); // 'menu' | 'tracker' | 'login'
-  const [activeOrderId, setActiveOrderId] = useState(null);
-  const [reviewOrder, setReviewOrder] = useState(null);
+  const [currentView, setCurrentView] = useState('menu'); // 'menu' | 'login'
   const [waiterOrderOpen, setWaiterOrderOpen] = useState(false);
 
   // Table information from QR token in URL
@@ -43,10 +37,7 @@ export const App = () => {
   const [loadingTable, setLoadingTable] = useState(true);
 
   // Modals & Drawers
-  const [cartOpen, setCartOpen] = useState(false);
   const [callWaiterOpen, setCallWaiterOpen] = useState(false);
-  const [billOpen, setBillOpen] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
 
   useEffect(() => {
     // Auth yuklanayotgan bo'lsa kutamiz
@@ -68,12 +59,10 @@ export const App = () => {
     const timeout = setTimeout(() => setLoadingTable(false), 8000);
 
     const resolveTable = async () => {
-      let currentTable = null;
       if (qrToken) {
         try {
           const tableData = await api.get(`/tables/scan/${qrToken}`);
-          currentTable = tableData;
-          setTableInfo(tableData);
+          setTableInfo({ ...tableData, qr_token: qrToken });
           // Ruxsatsiz to'g'ridan-to'g'ri kirish (direct access)
           setTableUnlocked(tableData.is_unlocked !== false);
         } catch (e) {
@@ -87,22 +76,6 @@ export const App = () => {
         setTableUnlocked(false);
       }
 
-      // Check active orders specifically for THIS table
-      if (currentTable?.id) {
-        try {
-          const qrParam = currentTable?.qr_token ? `?qr_token=${encodeURIComponent(currentTable.qr_token)}` : '';
-          const activeOrders = await api.get(`/orders/table/${currentTable.id}/active${qrParam}`);
-          if (activeOrders && activeOrders.length > 0) {
-            setActiveOrderId(activeOrders[0].id);
-          } else {
-            setActiveOrderId(null);
-          }
-        } catch (err) {
-          console.warn('Faol buyurtmalarni yuklab bo\'lmadi:', err);
-          setActiveOrderId(null);
-        }
-      }
-
       clearTimeout(timeout);
       setLoadingTable(false);
     };
@@ -111,47 +84,12 @@ export const App = () => {
     return () => clearTimeout(timeout);
   }, [authLoading, user]);
 
-  const handleSelectTable = async (table) => {
-    setTableInfo(table);
-    setTableUnlocked(true);
-    const url = new URL(window.location);
-    url.searchParams.set('table', table.qr_token || table.number);
-    window.history.pushState({}, '', url);
-
-    if (table?.id) {
-      try {
-        const qrParam = table?.qr_token ? `?qr_token=${encodeURIComponent(table.qr_token)}` : '';
-        const activeOrders = await api.get(`/orders/table/${table.id}/active${qrParam}`);
-        if (activeOrders && activeOrders.length > 0) {
-          setActiveOrderId(activeOrders[0].id);
-        } else {
-          setActiveOrderId(null);
-        }
-      } catch (err) {
-        setActiveOrderId(null);
-      }
-    }
-    setCurrentView('menu');
-  };
-
   const handleReturnToLanding = () => {
     setTableInfo(null);
     const url = new URL(window.location);
     url.searchParams.delete('table');
     window.history.pushState({}, '', url);
     setCurrentView('menu');
-  };
-
-  const handleOrderCreated = (order) => {
-    if (order && order.id) {
-      setActiveOrderId(order.id);
-      setCurrentView('tracker');
-    }
-  };
-
-  const handleOpenReview = (order) => {
-    setReviewOrder(order);
-    setReviewOpen(true);
   };
 
   const restaurantId = user?.restaurant_id || tableInfo?.restaurant_id || 1;
@@ -229,7 +167,6 @@ export const App = () => {
             <div>
               <Suspense fallback={<PageLoader />}>
                 <DunyoLanding
-                  onSelectTable={handleSelectTable}
                   onOpenLogin={() => setCurrentView('login')}
                 />
               </Suspense>
@@ -250,69 +187,34 @@ export const App = () => {
                   <div>
                     <Navbar
                       tableInfo={tableInfo}
-                      onOpenCart={() => setCartOpen(true)}
                       onOpenCallWaiter={() => setCallWaiterOpen(true)}
-                      onOpenBill={() => setBillOpen(true)}
                       currentView={currentView}
                       onNavigate={(view) => {
                         if (view === 'landing') handleReturnToLanding();
                         else setCurrentView(view);
                       }}
                       onReturnToLanding={handleReturnToLanding}
-                      activeOrderId={activeOrderId}
                     />
 
                     <main>
-                      {currentView === 'tracker' && activeOrderId ? (
-                        <OrderTracker
-                          orderId={activeOrderId}
-                          qrToken={tableInfo?.qr_token}
-                          onOpenReview={handleOpenReview}
-                          onOpenBill={() => setBillOpen(true)}
-                          onBackToMenu={() => setCurrentView('menu')}
-                        />
-                      ) : (
-                        <CustomerMenu
-                          restaurantId={restaurantId}
-                          tableInfo={tableInfo}
-                          onOpenCart={() => setCartOpen(true)}
-                          onOpenCallWaiter={() => setCallWaiterOpen(true)}
-                          onOpenBill={() => setBillOpen(true)}
-                          onReturnToLanding={handleReturnToLanding}
-                        />
-                      )}
+                      <CustomerMenu
+                        restaurantId={restaurantId}
+                        tableInfo={tableInfo}
+                        onOpenCallWaiter={() => setCallWaiterOpen(true)}
+                        onReturnToLanding={handleReturnToLanding}
+                      />
                     </main>
 
                     {/* Customer Modals */}
-                    <CartDrawer
-                      isOpen={cartOpen}
-                      onClose={() => setCartOpen(false)}
-                      tableId={tableInfo?.id}
-                      onOrderCreated={handleOrderCreated}
-                    />
-
                     <CallWaiterModal
                       isOpen={callWaiterOpen}
                       onClose={() => setCallWaiterOpen(false)}
                       tableId={tableInfo?.id}
                       tableNumber={tableInfo?.number}
+                      tableInfo={tableInfo}
+                      qrToken={tableInfo?.qr_token}
                     />
 
-                    <BillModal
-                      isOpen={billOpen}
-                      onClose={() => setBillOpen(false)}
-                      tableId={tableInfo?.id}
-                      tableNumber={tableInfo?.number}
-                      qrToken={tableInfo?.qr_token}
-                      isStaff={false}
-                    />
-
-                    <ReviewModal
-                      qrToken={tableInfo?.qr_token}
-                      isOpen={reviewOpen}
-                      onClose={() => setReviewOpen(false)}
-                      order={reviewOrder}
-                    />
                   </div>
                 )}
               </Suspense>

@@ -100,7 +100,7 @@ async def test_price_snapshot_weight_and_history(env):
     assert result['subtotal']==20000
     await req('DELETE',f'/menu/items/{rid}')
     assert len((await req('GET',f"/orders/{o['id']}")).json()['items'])==1
-    assert (await req('GET',f'/menu/full/{rid}',role=None)).json()[0]['items'][0]['id']!=rid
+    assert (await req('GET',f'/menu/full/{rid}',role='waiter')).json()[0]['items'][0]['id']!=rid
     w=await create([{'menu_item_id':rid+2,'quantity':1}],rid+1)
     await req('PATCH',f"/orders/{w['id']}/items/{w['items'][0]['id']}/weight",{'price':100000})
     r=await req('POST',f"/orders/{w['id']}/add-items",{'items':[{'menu_item_id':rid+2,'quantity':1}]})

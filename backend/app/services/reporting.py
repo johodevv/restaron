@@ -271,12 +271,18 @@ class ReportingService:
         end_date: Optional[str] = None,
         staff_status: StaffStatusFilter = 'active',
         current_user: User = None,
+        from_at: Optional[str] = None,
+        to_at: Optional[str] = None,
     ):
         """Ofitsiantlarning aniq savdosi, xizmat haqi va daromadlari tahlili (bitta SQL query bilan)"""
         db = self.db
         if current_user.role != UserRole.DEVELOPER:
             restaurant_id = current_user.restaurant_id
-        s_date, e_date, start_utc, end_utc = _report_date_bounds(start_date, end_date)
+        if from_at is not None or to_at is not None:
+            from app.services.reporting_periods import report_period
+            start_utc, end_utc = report_period(from_at=from_at, to_at=to_at)
+        else:
+            _, _, start_utc, end_utc = _report_date_bounds(start_date, end_date)
 
         query = (
             select(
@@ -314,6 +320,10 @@ class ReportingService:
         res = await db.execute(query)
 
         kpi_list = []
+        from app.models.audit_log import AuditLog
+        cancellation_counts=dict((await db.execute(select(AuditLog.user_id,func.count(AuditLog.id)).where(
+            AuditLog.restaurant_id==restaurant_id,AuditLog.created_at>=start_utc,AuditLog.created_at<end_utc,
+            AuditLog.action.in_(['delete_kitchen_item','cancel_kitchen_item_qty'])).group_by(AuditLog.user_id))).all())
         for row in res.all():
             kpi_list.append({
                 "waiter_id": row[0],
@@ -326,6 +336,7 @@ class ReportingService:
                 "total_delivery_fee": float(row.total_delivery_fee or 0.0),
                 "earned_share": float(row[7] or 0.0),
                 "employment_status": row.employment_status,
+                "cancellation_events": int(cancellation_counts.get(row[0],0)),
             })
 
         return kpi_list

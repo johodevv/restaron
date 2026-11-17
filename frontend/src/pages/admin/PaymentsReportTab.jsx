@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
-import { tashkentDate, reportDateRange } from '../../utils/reportDates';
-import { paymentQuery } from '../../utils/paymentQueries';
+import ReportWorkspace from './reports/ReportWorkspace';
+import {useReportPeriod} from './reports/ReportPeriodContext';
+import PeriodFilter from './reports/PeriodFilter';
+import { periodRange, periodQuery } from './reports/periods';
+
 import {
   FileSpreadsheet,
   Printer,
@@ -19,23 +22,25 @@ import {
 } from 'lucide-react';
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
 
-export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
+const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [reportError, setReportError] = useState(null);
   const reportRequest = useRef(0);
-  const [startDate, setStartDate] = useState(() => tashkentDate());
-  const [endDate, setEndDate] = useState(() => tashkentDate());
+  const period=useReportPeriod();
+  const range=period.range;
+  const startDate = range.from.slice(0,10);
+  const endDate = range.to.slice(0,10);
   const [filterWaiter, setFilterWaiter] = useState('');
   const [searchTable, setSearchTable] = useState('');
   const [appliedFilters, setAppliedFilters] = useState({ table: '', waiter: '' });
   const [paging, setPaging] = useState({ key: null, cursors: [null], index: 0 });
   const [exporting, setExporting] = useState(false);
-  const queryKey = JSON.stringify([restaurantId, startDate, endDate, appliedFilters.table, appliedFilters.waiter]);
+  const queryKey = JSON.stringify([restaurantId, range.from, range.to, appliedFilters.table, appliedFilters.waiter]);
   const page = paging.key === queryKey ? paging.index : 0;
   const cursor = paging.key === queryKey ? paging.cursors[page] : null;
   const filtersPending = searchTable !== appliedFilters.table || filterWaiter !== appliedFilters.waiter;
-  const queryValues = { restaurantId, startDate, endDate, search: appliedFilters.table,
+  const queryValues = { restaurantId, range, search: appliedFilters.table,
     waiterSearch: appliedFilters.waiter, beforeId: cursor };
   useEffect(() => {
     const timer = setTimeout(() => setAppliedFilters({ table: searchTable, waiter: filterWaiter }), 300);
@@ -56,7 +61,7 @@ export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
     setReportError(null);
     try {
       const data = await api.get(
-        `/stats/payments-report?${paymentQuery(queryValues)}`
+        `/stats/payments-period-report?${periodQuery(queryValues)}`
       );
       if (request === reportRequest.current) setReportData(data);
     } catch (err) {
@@ -72,13 +77,13 @@ export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
   useEffect(() => {
     fetchReport();
     return () => { reportRequest.current++; };
-  }, [queryKey, cursor]);
+  }, [queryKey, cursor, period.revision]);
 
   const exportCsv = async () => {
     if (exporting || loading || filtersPending) return;
     setExporting(true);
     try {
-      const csv = await api.getText(`/stats/payments-export?${paymentQuery(queryValues, true)}`, { timeoutMs: 60000 });
+      const csv = await api.getText(`/stats/payments-period-export?${periodQuery(queryValues, true)}`, { timeoutMs: 60000 });
       const url = URL.createObjectURL(new Blob(['\uFEFF' + csv.replace(/^\uFEFF/, '')], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url; link.download = `RestAron-tolovlar-${startDate}-${endDate}.csv`;
@@ -87,13 +92,6 @@ export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
     } catch (error) {
       alert(error.message || 'Eksportni yuklab bo‘lmadi');
     } finally { setExporting(false); }
-  };
-
-  // Set preset dates
-  const handlePresetDate = (type) => {
-    const range = reportDateRange(type);
-    setStartDate(range.start);
-    setEndDate(range.end);
   };
 
   // Generate X-Report or Z-Report
@@ -156,6 +154,7 @@ export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
   return (
     <div className="space-y-6 animate-fade-in">
       {reportError && <div role="alert" className="p-4 rounded-xl bg-red-500/10 text-red-300">{reportError}</div>}
+      {reportData?.period?.warnings?.map(warning => <p key={warning} role="status" className="p-3 rounded-xl bg-amber-900/30 text-amber-200">{warning} ({reportData.period.missing_closed_at_count})</p>)}
       {/* Header bar matching Photo 3 "Отчет по оплатам" */}
       <div className="p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface/85 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div>
@@ -211,50 +210,7 @@ export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
 
       {/* Date Filter & Presets */}
       <div className="p-4 rounded-2xl bg-black/40 border border-theme-border/70 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 text-xs text-theme-muted font-semibold">
-            <Calendar className="w-4 h-4 text-theme-primary" />
-            <span>Davr:</span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs font-mono focus:outline-none focus:border-theme-primary"
-            />
-            <span className="text-theme-muted text-xs">—</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs font-mono focus:outline-none focus:border-theme-primary"
-            />
-          </div>
-
-          {/* Quick preset buttons */}
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => handlePresetDate('today')}
-              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-zinc-300 font-medium"
-            >
-              Bugun
-            </button>
-            <button
-              onClick={() => handlePresetDate('yesterday')}
-              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-zinc-300 font-medium"
-            >
-              Kecha
-            </button>
-            <button
-              onClick={() => handlePresetDate('this_month')}
-              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-zinc-300 font-medium"
-            >
-              Shu oy
-            </button>
-          </div>
-        </div>
+        {!period.shared&&<PeriodFilter range={range} onChange={period.setPeriod} />}
 
         {/* Table & Waiter quick search */}
         <div className="flex items-center gap-2.5">
@@ -501,6 +457,18 @@ export const PaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
       />
     </div>
   );
+};
+
+export const PaymentsReportTab = ({ restaurantId, canViewArchive = false, initialKind }) => {
+  const [section, setSection] = useState('reports');
+  return <div className="space-y-5 text-white">
+    <nav aria-label="Hisobot ko‘rinishi" className="flex gap-3 flex-wrap">
+      {[['reports','Batafsil hisobotlar'],['payments','Batafsil kassa']].map(([key,label]) =>
+        <button key={key} aria-pressed={section===key} onClick={()=>setSection(key)} className={`px-4 py-2 rounded border ${section===key?'border-theme-primary text-theme-primary':'border-theme-border'}`}>{label}</button>)}
+    </nav>
+    {section==='reports' && <ReportWorkspace initialKind={initialKind} restaurantId={restaurantId} canSave={canViewArchive} />}
+    {section==='payments' && <LegacyPaymentsReportTab restaurantId={restaurantId} canViewArchive={canViewArchive} />}
+  </div>;
 };
 
 export default PaymentsReportTab;

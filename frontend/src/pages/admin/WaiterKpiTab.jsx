@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
+import {useReportPeriod} from './reports/ReportPeriodContext';
+import PeriodFilter from './reports/PeriodFilter';
+import ReportWorkspace from './reports/ReportWorkspace';
 import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
 import { tashkentDate, reportDateRange } from '../../utils/reportDates';
 import {
@@ -21,8 +24,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
   const [loading, setLoading] = useState(true);
   const [reportError, setReportError] = useState(null);
   const reportRequest = useRef(0);
-  const [startDate, setStartDate] = useState(() => reportDateRange('this_month').start);
-  const [endDate, setEndDate] = useState(() => tashkentDate());
+  const period=useReportPeriod();
 
   const fetchKpi = async () => {
     const request = ++reportRequest.current;
@@ -30,7 +32,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
     setReportError(null);
     try {
       const data = await api.get(
-        `/stats/waiter-kpi-detail?restaurant_id=${restaurantId}&start_date=${startDate}&end_date=${endDate}&staff_status=${staffStatus}`
+        `/stats/waiter-kpi-detail?${new URLSearchParams({restaurant_id:restaurantId,from_at:period.range.from,to_at:period.range.to,staff_status:staffStatus})}`
       );
       if (request === reportRequest.current) setWaiterList(data || []);
     } catch (err) {
@@ -46,7 +48,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
   useEffect(() => {
     fetchKpi();
     return () => { reportRequest.current++; };
-  }, [restaurantId, startDate, endDate, staffStatus]);
+  }, [restaurantId, period.range.from, period.range.to, period.revision, staffStatus]);
 
   // Aggregate totals
   const totalSalesAll = waiterList.reduce((acc, w) => acc + (w.total_sales || 0), 0);
@@ -83,51 +85,8 @@ export const WaiterKpiTab = ({ restaurantId }) => {
         </button>
       </div>
 
-      {/* Date Range Selector */}
-      <div className="p-4 rounded-2xl bg-black/40 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
-        <StaffStatusFilter value={staffStatus} onChange={setStaffStatus} />
-        <div className="flex flex-wrap items-center gap-2.5 text-xs text-theme-muted font-semibold">
-          <Calendar className="w-4 h-4 text-theme-primary" />
-          <span>Hisobot davri:</span>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs font-mono focus:outline-none focus:border-theme-primary"
-          />
-          <span>—</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs font-mono focus:outline-none focus:border-theme-primary"
-          />
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => {
-              const d = tashkentDate();
-              setStartDate(d);
-              setEndDate(d);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 font-semibold"
-          >
-            Bugun
-          </button>
-          <button
-            onClick={() => {
-              const range = reportDateRange('this_month');
-              setStartDate(range.start);
-              setEndDate(range.end);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 font-semibold"
-          >
-            Shu oy
-          </button>
-        </div>
-      </div>
-
+      {!period.shared&&<PeriodFilter range={period.range} onChange={period.setPeriod}/>}
+      <StaffStatusFilter value={staffStatus} onChange={setStaffStatus} />
       {/* Metric Cards */}
       {!reportError && <>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -151,11 +110,11 @@ export const WaiterKpiTab = ({ restaurantId }) => {
             <Coins className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xs text-theme-muted font-bold uppercase">To'langan Komissiya / Choychaqa</div>
+            <div className="text-xs text-theme-muted font-bold uppercase">Hisoblangan ofitsiant ulushi</div>
             <div className="text-xl font-black text-purple-300 font-mono mt-0.5">
               {totalCommissionsAll.toLocaleString()} so'm
             </div>
-            <div className="text-[11px] text-theme-muted mt-0.5">Xodimlarning sof ulushi</div>
+            <div className="text-[11px] text-theme-muted mt-0.5">Yopilgan savdolarda qayd etilgan ulush</div>
           </div>
         </div>
 
@@ -164,7 +123,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
             <Award className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xs text-theme-muted font-bold uppercase">Oyning Eng Faol Xodimi</div>
+            <div className="text-xs text-theme-muted font-bold uppercase">Tanlangan davr yetakchisi</div>
             <div className="text-lg font-black text-amber-300 mt-0.5 truncate max-w-[200px]">
               {sortedWaiters[0] ? (sortedWaiters[0].full_name || sortedWaiters[0].username) : '—'}
             </div>
@@ -244,6 +203,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
                     </div>
                   </div>
 
+                  <p className="text-xs text-amber-200 mt-3">Bekor qilish hodisalari: {w.cancellation_events??'Qayd etilmagan'}</p>
                   <div className="p-3 rounded-2xl bg-black/40 border border-theme-border/60 mt-3 space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-theme-muted">Keltirilgan Tushum:</span>
@@ -282,6 +242,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
         )}
       </div>
       </>}
+      <details className="p-3 rounded-xl border border-theme-border"><summary className="min-h-[44px] cursor-pointer font-semibold">Tarixiy xodimlar savdosi va tegishli cheklar</summary><p className="text-sm text-theme-muted mb-3">Savdoda qayd etilgan ism saqlanadi. Bu jadval o‘chirilgan akkauntlar hamda boshqa rollardagi xodimlar savdosini ham qamrab oladi.</p><ReportWorkspace fixedKind="employees" restaurantId={restaurantId} canSave={false}/></details>
     </div>
   );
 };

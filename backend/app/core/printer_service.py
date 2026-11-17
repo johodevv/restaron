@@ -1127,11 +1127,14 @@ def check_lan_printer_status(host_or_ip: str, default_port: int = 9100, timeout:
 
     target_disp = f"{host}:{port}"
 
+    s = None
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(timeout)
         s.connect((host, port))
     except (socket.timeout, TimeoutError):
+        if s is not None:
+            s.close()
         return {
             "transport": "lan",
             "state": "offline",
@@ -1139,6 +1142,8 @@ def check_lan_printer_status(host_or_ip: str, default_port: int = 9100, timeout:
             "error": f"Printerga ulanib bo'lmadi ({target_disp})",
         }
     except Exception as e:
+        if s is not None:
+            s.close()
         return {
             "transport": "lan",
             "state": "offline",
@@ -1406,7 +1411,8 @@ def print_to_network_printer(
             pass
 
     # 1. LAN real-time status tekshiruvi
-    status = check_lan_printer_status(host, port)
+    from app.core.config import settings as app_settings
+    status = check_lan_printer_status(host, port, timeout=app_settings.LAN_PRINT_STATUS_TIMEOUT)
     if status["state"] in ("offline", "paper_out", "cover_open", "error"):
         err_msg = status.get("error") or status.get("detail")
         logger.warning(f"Tarmoq printeri ({host}:{port}) holat xatosi: {err_msg}")
@@ -1417,6 +1423,7 @@ def print_to_network_printer(
 
     # 2. Chop etish
     delivery_started = False
+    s = None
     try:
         payload = build_escpos_payload(raw_text, cut_paper=cut_paper,
                                        codepage=codepage, font_size=font_size,
@@ -1427,7 +1434,6 @@ def print_to_network_printer(
         s.connect((host, port))
         delivery_started = True
         s.sendall(payload)
-        s.close()
 
         return {
             "success": True,
@@ -1441,6 +1447,9 @@ def print_to_network_printer(
             "error": f"Printerga ulanib bo'lmadi ({host}:{port})",
             "delivery_unknown": delivery_started,
         }
+    finally:
+        if s is not None:
+            s.close()
 
 
 def print_to_windows_printer(

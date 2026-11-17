@@ -37,10 +37,16 @@ class ReceiptArchiveService:
         limit: int = 50,
         offset: int = 0,
         current_user: User = None,
+        from_at: Optional[str] = None,
+        to_at: Optional[str] = None,
     ):
         """Arxivdagi cheklarni qidirish va filtrlash"""
         db = self.db
         query = select(ReceiptArchive).where(ReceiptArchive.restaurant_id == restaurant_id)
+        if from_at is not None or to_at is not None:
+            from app.services.reporting_periods import report_period
+            start, end = report_period(from_at=from_at, to_at=to_at)
+            query = query.where(ReceiptArchive.created_at >= start, ReceiptArchive.created_at < end)
 
         if from_day and to_day and from_day > to_day:
             raise HTTPException(422, 'Boshlanish sanasi tugash sanasidan katta bo‘lmasin')

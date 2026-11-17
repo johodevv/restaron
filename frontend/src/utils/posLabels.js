@@ -1,13 +1,20 @@
 import { latinToCyrillic } from '../context/LanguageContext';
 
 const labels = [
+  ['Batafsil hisobotlar', 'Подробные отчёты', 'Detailed reports'],
+  ['Hisobot bo‘limlari', 'Разделы отчётов', 'Report sections'],
+  ['Dastavka ustamasi', 'Доплата за доставку', 'Delivery surcharge'],
+  ['Ustamani o‘zgartirish', 'Изменить доплату', 'Change surcharge'],
+  ['Ustamasiz', 'Без доплаты', 'No surcharge'], ['Tanlangan ustama', 'Выбранная доплата', 'Selected surcharge'],
+  ['Foiz', 'Процент', 'Percentage'], ['Qat’iy summa', 'Фиксированная сумма', 'Fixed amount'],
+  ['Summa (so‘m)', 'Сумма (сум)', 'Amount (UZS)'], ['Faqat shu mijoz uchun', 'Только для этого клиента', 'Only for this customer'],
   ['Buyurtma olish', 'Приём заказов', 'Take orders'],
   ['Stollar va QR', 'Столы и QR', 'Tables and QR', 'Столлар ва QR'],
   ['Boshqaruv', 'Управление', 'Management'], ['Asosiy boshqaruv', 'Главное меню', 'Main navigation'],
   ['Boshqaruv bo‘limlari', 'Разделы управления', 'Management sections'],
   ['Savdo va hisob', 'Продажи и расчёты', 'Sales and accounts'], ['Xulosa', 'Сводка', 'Overview'],
   ['Cheklar arxivi', 'Архив чеков', 'Receipt archive'], ['Taom bekor qilishlar', 'Отмены блюд', 'Dish cancellations'],
-  ['Qarzlar', 'Долги', 'Debts'], ['Kassa hisoboti', 'Кассовый отчёт', 'Cash register report'],
+  ['Qarzlar', 'Долги', 'Debts'], ['Kassa hisoboti', 'Кассовый отчёт', 'Cash register report'], ['Hisobotlar', 'Отчёты', 'Reports'],
   ['Restoran', 'Ресторан', 'Restaurant'], ['Menyu va taomlar', 'Меню и блюда', 'Menu and dishes'],
   ['Xodimlar', 'Сотрудники', 'Staff'], ['Ofitsiantlar KPI', 'KPI официантов', 'Waiter KPI', 'Официантлар KPI'],
   ['Baholar', 'Отзывы', 'Reviews'], ['Sozlash', 'Настройки', 'Settings'],

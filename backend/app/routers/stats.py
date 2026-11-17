@@ -33,6 +33,9 @@ from app.services.network_info import NetworkInfoService
 from app.services.reporting import ReportingService
 from app.services.server_status import ServerStatusService
 
+from app.services.report_catalog import ReportCatalogService, CATALOG
+from app.schemas.reporting import SnapshotCreate, ShiftCashCount
+
 router = APIRouter(prefix="/stats", tags=["📊 Statistika"])
 
 
@@ -150,6 +153,8 @@ async def get_waiter_kpi_detail(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     staff_status: StaffStatusFilter = "active",
+    from_at: Optional[str] = None,
+    to_at: Optional[str] = None,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
@@ -159,6 +164,7 @@ async def get_waiter_kpi_detail(
         start_date=start_date,
         end_date=end_date,
         staff_status=staff_status,
+        from_at=from_at, to_at=to_at,
         current_user=current_user,
     )
 
@@ -173,3 +179,124 @@ async def get_server_health(
 @router.get("/request-timings", summary="Bounded API timing diagnostics")
 async def request_timings(current_user: User = Depends(require_role("developer"))):
     return await ServerStatusService().request_timings(current_user=current_user)
+
+
+@router.get('/payments-period-report', summary='Sana-soat bo‘yicha to‘lov hisoboti')
+async def payments_period_report(
+    restaurant_id: int, preset: Optional[str] = None,
+    from_at: Optional[str] = None, to_at: Optional[str] = None,
+    waiter_id: Optional[int] = None, search: str = Query('', max_length=100),
+    waiter_search: str = Query('', max_length=100),
+    limit: int = Query(50, ge=1, le=200), before_id: Optional[int] = Query(None, gt=0),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role('admin', 'cashier', 'developer', 'waiter')),
+):
+    from app.services.reporting_periods import PeriodPaymentsService
+    return await PeriodPaymentsService(db).read(restaurant_id, current_user, preset,
+        from_at, to_at, waiter_id, search, waiter_search, limit, before_id)
+
+
+@router.get('/payments-period-export', summary='Sana-soat filtri bilan CSV')
+async def payments_period_export(
+    restaurant_id: int, preset: Optional[str] = None,
+    from_at: Optional[str] = None, to_at: Optional[str] = None,
+    waiter_id: Optional[int] = None, search: str = Query('', max_length=100),
+    waiter_search: str = Query('', max_length=100),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role('admin', 'cashier', 'developer', 'waiter')),
+):
+    from app.services.reporting_periods import PeriodPaymentsService
+    return await PeriodPaymentsService(db).read(restaurant_id, current_user, preset,
+        from_at, to_at, waiter_id, search, waiter_search, exporting=True)
+
+
+@router.get('/report-catalog')
+async def report_catalog(current_user: User = Depends(require_role('admin','cashier','developer'))):
+    return [{'type':key,'title':title} for key,title in CATALOG]
+
+
+@router.get('/report-overview')
+async def report_overview(restaurant_id: int, from_at: str, to_at: str,
+    compare_from: Optional[str] = None, compare_to: Optional[str] = None,
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    return await ReportCatalogService(db).dashboard(restaurant_id,current_user,from_at,to_at,compare_from,compare_to)
+
+
+@router.post('/shifts/{shift_id}/cash-count')
+async def count_shift_cash(shift_id: int, payload: ShiftCashCount,
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    return await ReportCatalogService(db).count_shift(shift_id,payload,current_user)
+
+
+@router.get('/reports/{report_type}')
+async def read_catalog_report(report_type: str, restaurant_id: int,
+    from_at: str, to_at: str, sort: str = '-sales_amount',
+    offset: int = Query(0,ge=0), limit: int = Query(100,ge=1,le=200),
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
+    return {**result,'rows':result['rows'][offset:offset+limit],
+        'pagination':{'offset':offset,'limit':limit,'total':len(result['rows'])}}
+
+
+@router.get('/reports/{report_type}/export')
+async def export_catalog_report(report_type: str, restaurant_id: int,
+    from_at: str, to_at: str, format: str = 'csv', sort: str = '-sales_amount',
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    import asyncio
+    from app.services.report_exports import export_report
+    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
+    return await asyncio.to_thread(export_report,result,format)
+
+
+@router.post('/report-snapshots',status_code=201)
+async def create_report_snapshot(payload: SnapshotCreate,
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','developer'))):
+    return await ReportCatalogService(db).save(payload,current_user)
+
+
+@router.get('/report-snapshots')
+async def list_report_snapshots(restaurant_id: int,
+    offset: int = Query(0,ge=0),limit: int = Query(50,ge=1,le=100),
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    from app.models.report_snapshot import ReportSnapshot
+    from app.services.report_catalog import scope
+    query=select(ReportSnapshot).where(ReportSnapshot.restaurant_id==scope(current_user,restaurant_id))
+    if current_user.role not in ('admin','developer'):
+        query=query.where(ReportSnapshot.report_type.notin_(['ingredients','receipts','ingredient-movements']))
+    records=await db.scalars(query.order_by(ReportSnapshot.id.desc()).offset(offset).limit(limit))
+    return [{'id':r.id,'report_type':r.report_type,'created_at':r.created_at,
+        'created_by':r.created_by_name,'supersedes_id':r.supersedes_id} for r in records]
+
+
+@router.get('/report-snapshots/{snapshot_id}')
+async def read_report_snapshot(snapshot_id: int,
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    return await ReportCatalogService(db).reopen(snapshot_id,current_user)
+
+
+@router.get('/report-snapshots/{snapshot_id}/export')
+async def export_report_snapshot(snapshot_id: int,format: str = 'csv',
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    import asyncio
+    from app.services.report_exports import export_report
+    saved=await ReportCatalogService(db).reopen(snapshot_id,current_user)
+    return await asyncio.to_thread(export_report,saved['result'],format)
+
+
+from app.routers.inventory_reports import router as inventory_reports_router
+router.include_router(inventory_reports_router)
+
+
+@router.get('/report-orders/{order_id}')
+async def report_order_detail(order_id: int,
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    return await ReportCatalogService(db).order_detail(order_id,current_user)

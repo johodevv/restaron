@@ -559,6 +559,7 @@ class TableAccountService:
                 dish_name = it.name_snapshot or (it.menu_item.name if it.menu_item else "Таом")
                 items_for_receipt.append({
                     "name": dish_name,
+                    "category_name": it.category_name_snapshot,
                     "quantity": it.quantity,
                     "unit_price": it.unit_price,
                     "total_price": it.total_price,

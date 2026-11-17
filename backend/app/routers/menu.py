@@ -3,7 +3,7 @@ import uuid
 import asyncio
 from pathlib import Path
 import aiofiles
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete
 from sqlalchemy.orm import selectinload, with_loader_criteria
@@ -14,7 +14,7 @@ from app.core.rate_limit import RateLimiter
 from app.core.image_utils import compress_image_bytes
 from app.core.disk_utils import safe_write_upload
 from app.core.kitchen_stations import menu_station, validated_menu_station
-from app.core.security import require_role
+from app.core.security import require_role, get_optional_current_user
 from app.core.config import settings
 from app.models.menu import Category, MenuItem
 from app.models.order import OrderItem
@@ -36,6 +36,7 @@ from app.services.menu_support import (
     _remove_upload_file,
 )
 from app.services.menu import MenuService
+from app.websockets.manager import manager
 
 router = APIRouter(prefix="/menu", tags=["🍽️ Menyu"])
 
@@ -59,8 +60,9 @@ async def create_category(
 async def list_categories(
     restaurant_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
 ):
-    return await MenuService(db).list_categories(restaurant_id=restaurant_id)
+    return await MenuService(db).list_categories(restaurant_id=restaurant_id,customer_only=current_user is None)
 
 
 @router.get("/categories/{category_id}", response_model=CategoryWithItems,
@@ -68,15 +70,24 @@ async def list_categories(
 async def get_category_with_items(
     category_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
 ):
-    return await MenuService(db).get_category_with_items(category_id=category_id)
+    return await MenuService(db).get_category_with_items(category_id=category_id,customer_only=current_user is None)
 
 
 @router.get("/full/{restaurant_id}", response_model=List[CategoryWithItems],
-            summary="To'liq menyu (QR sahifasi uchun)")
-async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db, scope="function")):
-    """Mijoz QR orqali kirganida to'liq menyuni oladi (auth kerak emas)"""
+            summary="Xodimlar uchun to‘liq menyu")
+async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: Optional[User] = Depends(get_optional_current_user)):
+    if current_user is None:
+        return await MenuService(db).get_customer_menu(restaurant_id)
     return await MenuService(db).get_full_menu(restaurant_id=restaurant_id)
+
+
+@router.get("/customer/{restaurant_id}", response_model=List[CategoryWithItems],
+            summary="Mijozlarga ko‘rsatiladigan bosh sahifa va QR menyusi")
+async def get_customer_menu(restaurant_id: int, db: AsyncSession = Depends(get_db, scope="function")):
+    return await MenuService(db).get_customer_menu(restaurant_id)
 
 
 @router.patch("/categories/{category_id}", response_model=CategoryResponse,
@@ -84,10 +95,13 @@ async def get_full_menu(restaurant_id: int, db: AsyncSession = Depends(get_db, s
 async def update_category(
     category_id: int,
     payload: CategoryUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
-    return await MenuService(db).update_category(category_id=category_id, payload=payload, current_user=current_user)
+    category = await MenuService(db).update_category(category_id=category_id, payload=payload, current_user=current_user)
+    background_tasks.add_task(manager.broadcast_menu_updated, category.restaurant_id)
+    return category
 
 
 @router.delete("/categories/{category_id}", status_code=204, summary="Kategoriyani o'chirish")
@@ -137,10 +151,14 @@ async def upload_item_image(
 async def update_menu_item(
     item_id: int,
     payload: MenuItemUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("admin", "developer")),
 ):
-    return await MenuService(db).update_menu_item(item_id=item_id, payload=payload, current_user=current_user)
+    item = await MenuService(db).update_menu_item(item_id=item_id, payload=payload, current_user=current_user)
+    restaurant_id = await db.scalar(select(Category.restaurant_id).where(Category.id == item.category_id))
+    background_tasks.add_task(manager.broadcast_menu_updated, restaurant_id)
+    return item
 
 
 @router.delete("/items/{item_id}", status_code=204, summary="Taomni o'chirish")

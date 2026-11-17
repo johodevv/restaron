@@ -5,7 +5,7 @@ Buyurtmalar va Buyurtma Elementlari modellari
 import enum
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func, JSON, Enum as SAEnum
+    Text, ForeignKey, func, JSON, Enum as SAEnum, Index
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -38,6 +38,7 @@ class CallStatus(str, enum.Enum):
 
 class Order(Base):
     __tablename__ = "orders"
+    __table_args__ = (Index('ix_orders_restaurant_paid_closed','restaurant_id','is_paid','closed_at'),)
     version = Column(Integer, nullable=False, default=1)
     __mapper_args__ = {'version_id_col': version}
 
@@ -119,6 +120,7 @@ class OrderItem(Base):
     order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
     menu_item_id = Column(Integer, ForeignKey("menu_items.id"), nullable=False)
     name_snapshot = Column(String(200), nullable=True)
+    category_name_snapshot = Column(String(200), nullable=True)
     kitchen_dispatches = Column(JSON, nullable=True)
 
     quantity = Column(Integer, nullable=False, default=1)

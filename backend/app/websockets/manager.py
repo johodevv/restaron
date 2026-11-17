@@ -334,6 +334,12 @@ class ConnectionManager:
         # bypass staff ownership rules. Guest text/title is not a staff payload.
         await self._broadcast_to_sockets(target_sockets, safe_message, table_payload=True)
 
+    async def broadcast_menu_updated(self, restaurant_id: int):
+        """Refresh public menus without sending staff, order or price payloads."""
+        async with self._lock:
+            sockets = list(self._restaurant_connections.get(restaurant_id, set()))
+        await self._broadcast_to_sockets(sockets, {"type": "menu_updated"})
+
     async def broadcast_to_restaurant(self, restaurant_id: int, message: dict):
         """Restorandagi barcha xodimlarga tarqatish (guest larga HECH QACHON yuborilmaydi)"""
         target_sockets: List[WebSocket] = []

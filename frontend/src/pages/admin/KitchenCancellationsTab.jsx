@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import api from '../../utils/api';
 import { useWebSocket } from '../../context/WebSocketContext';
+import {useReportPeriod} from './reports/ReportPeriodContext';
 
 const pageSize = 20;
 export default function KitchenCancellationsTab({ restaurantId }) {
   const { addEventListener } = useWebSocket();
+  const period=useReportPeriod();
   const [rows, setRows] = useState([]);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -13,12 +15,13 @@ export default function KitchenCancellationsTab({ restaurantId }) {
   useEffect(() => {
     let disposed = false;
     setLoading(true); setError('');
-    api.get(`/audit-logs/kitchen-cancellations?restaurant_id=${restaurantId}&limit=${pageSize}&offset=${offset}`)
+    api.get(`/audit-logs/kitchen-cancellations?${new URLSearchParams({restaurant_id:restaurantId,limit:pageSize,offset,...(period.shared?{from_at:period.range.from,to_at:period.range.to}:{})})}`)
       .then(data => { if (!disposed) setRows(data); })
       .catch(failure => { if (!disposed) setError(failure.message); })
       .finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; };
-  }, [restaurantId, offset, revision]);
+  }, [restaurantId, offset, revision, period.range.from,period.range.to,period.revision]);
+  useEffect(()=>setOffset(0),[period.range.from,period.range.to]);
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
     const unsubscribe = addEventListener('kitchen_item_cancelled', refresh);

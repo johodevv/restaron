@@ -4,7 +4,7 @@ Menyu: Kategoriyalar va Taomlar modellari
 """
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func
+    Text, ForeignKey, func, true
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -29,7 +29,7 @@ class Category(Base):
     # YANGI kategoriya sukut bo'yicha YASHIRIN bo'ladi — admin o'zi
     # "Bosh sahifa" tugmasi bilan yoqadi. Shunday qilib "sigaret" kabi
     # ichki kategoriyalar mijoz sahifasida o'zidan chiqib ketmaydi.
-    # QR orqali ochilgan mijoz menyusida barcha kategoriyalar chiqaveradi.
+    # Shu tanlov bosh sahifa va QR orqali ochilgan mijoz menyusiga tegishli.
     show_on_landing = Column(Boolean, default=False, nullable=False)
 
     created_at = Column(UTCDateTime(), server_default=func.now())
@@ -73,6 +73,7 @@ class MenuItem(Base):
     is_deleted = Column(Boolean, default=False, nullable=False)
     is_featured = Column(Boolean, default=False)      # Eng mashhur
     show_price = Column(Boolean, default=True)        # Narxni ko'rsatish (admin sozlamasi)
+    show_on_customer_menu = Column(Boolean, default=True, server_default=true(), nullable=False)
 
     # Taom ma'lumotlari
     prep_time_minutes = Column(Integer, default=15)   # Tayyorlash vaqti (minut)

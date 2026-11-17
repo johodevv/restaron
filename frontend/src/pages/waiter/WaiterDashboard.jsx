@@ -148,6 +148,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [orderReadError, setOrderReadError] = useState(null);
   const [feeEditor, setFeeEditor] = useState(null);
   const [feeValue, setFeeValue] = useState('');
+  const [feeMode, setFeeMode] = useState('none');
+  const [draftDeliveryFee, setDraftDeliveryFee] = useState(null);
   const [feeError, setFeeError] = useState('');
   const [savingFee, setSavingFee] = useState(false);
   const feeSaveLock = useRef(false);
@@ -273,16 +275,51 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setFeeEditor(null); setFeeError('');
   }, [selectionKey]);
 
+  const openAccountFee = async () => {
+    if (modeSwitchBusy || mutationQueueRef.current.pending) return;
+    const order = activeOrderRef.current;
+    const delivery = orderType === 'delivery';
+    const scope = selectionKeyRef.current;
+    let tariff = draftDeliveryFee;
+    if (delivery && !order && !tariff) {
+      setSavingFee(true);
+      try {
+        const restaurant = await api.get(`/restaurants/${restaurantId}`);
+        if (selectionKeyRef.current !== scope) return;
+        tariff = { mode: restaurant.settings?.delivery_fee_mode || 'none', value: restaurant.settings?.delivery_fee_value || 0 };
+      } catch (error) {
+        showToast(error.message || 'Dastavka tarifini yuklab bo‘lmadi', 'urgent');
+        return;
+      } finally { setSavingFee(false); }
+    }
+    if (delivery) {
+      const mode = order?.delivery_fee_mode || tariff?.mode || 'none';
+      setFeeMode(mode);
+      setFeeValue(String(order ? (mode === 'fixed' ? order.service_fee_fixed : order.service_fee_percent) ?? 0 : tariff?.value ?? 0));
+    } else setFeeValue(String(order?.service_fee_percent ?? 0));
+    setFeeEditor({ id: order?.id, version: order?.version, delivery });
+    setFeeError('');
+  };
+
   const saveAccountFee = async event => {
     event.preventDefault();
     if (!feeEditor || feeSaveLock.current || mutationQueueRef.current.pending) return;
-    const text = feeValue.trim().replace(',', '.');
-    const percent = Number(text);
-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(text) || percent > 100) { setFeeError('0–100 oralig‘ida foiz kiriting.'); return; }
+    const text = feeEditor.delivery && feeMode === 'none' ? '0' : feeValue.trim().replace(',', '.');
+    const value = Number(text);
+    const fixed = feeEditor.delivery && feeMode === 'fixed';
+    const limit = fixed ? 10_000_000_000 : 100;
+    if (!/^\d+(\.\d{1,2})?$/.test(text) || !Number.isFinite(value) || value > limit) {
+      setFeeError(fixed ? '0–10 000 000 000 oralig‘ida summa kiriting.' : '0–100 oralig‘ida foiz kiriting.'); return;
+    }
+    if (feeEditor.delivery && !feeEditor.id) {
+      setDraftDeliveryFee({ mode: feeMode, value }); setFeeEditor(null); setFeeError(''); return;
+    }
     feeSaveLock.current = true; setSavingFee(true); setFeeError('');
     const scope = selectionKeyRef.current;
     try {
-      const fresh = await api.patch(`/orders/${feeEditor.id}/service-fee`, { percent, expected_version: feeEditor.version });
+      const endpoint = feeEditor.delivery ? 'delivery-fee' : 'service-fee';
+      const payload = feeEditor.delivery ? { mode: feeMode, value } : { percent: value };
+      const fresh = await api.patch(`/orders/${feeEditor.id}/${endpoint}`, { ...payload, expected_version: feeEditor.version });
       if (selectionKeyRef.current === scope) {
         const next = latestOrder(activeOrderRef.current, fresh);
         activeOrderRef.current = next; setActiveOrder(next); setFeeEditor(null);
@@ -294,7 +331,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           const fresh = await api.get(`/orders/${feeEditor.id}`);
           if (selectionKeyRef.current === scope) {
             activeOrderRef.current = fresh; setActiveOrder(fresh);
-            setFeeEditor({ id: fresh.id, version: fresh.version });
+            setFeeEditor(previous => ({ ...previous, id: fresh.id, version: fresh.version }));
           }
         } catch (_) { /* Keep the error and editor visible for a deliberate retry. */ }
       }
@@ -429,6 +466,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setOrderLoading(false);
     setOrderReadError(null);
     setCustomerName(''); setCustomerPhone(''); setDeliveryAddress('');
+    setDraftDeliveryFee(null);
     setOrderSearch(''); setKitchenNote(''); setKitchenSendSuccess(false);
     setMobileTab('menu');
     setShowTableBrowser(false); setShowOrderPicker(false); setCustomerDetailsOpen(false);
@@ -445,6 +483,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     activeOrderRef.current = null;
     setActiveOrder(null); setOrderLoading(false); setOrderReadError(null);
     setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setKitchenNote('');
+    setDraftDeliveryFee(null);
     setKitchenSendSuccess(false); setMobileTab('menu');
     setBrowsingCounterOrders(false); setCustomerDetailsOpen(true);
   };
@@ -462,6 +501,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         loadInitialData(); return;
       }
       activeOrderRef.current = fresh;
+      setDraftDeliveryFee(null);
       setActiveOrder(fresh); setOrderLoading(false); setOrderReadError(null);
       setCustomerName(fresh.customer_name || ''); setCustomerPhone(fresh.customer_phone || '');
       setDeliveryAddress(fresh.delivery_address || ''); setKitchenNote(fresh.kitchen_note || '');
@@ -903,6 +943,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       context.customer_name = customerName.trim() || (orderType === 'takeaway' ? 'Olib ketish mijoz' : 'Dastavka mijoz');
       context.customer_phone = customerPhone.trim() || null;
       if (orderType === 'delivery') context.delivery_address = deliveryAddress.trim() || 'Manzil';
+      if (orderType === 'delivery' && draftDeliveryFee) context.delivery_fee = draftDeliveryFee;
     }
     queueIntent({ kind: 'add', menu: menuItem, quantity: 1, context });
   };
@@ -1566,7 +1607,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               {!useAdminOrderModes && showModeSwitch && canCheckout && <select aria-label={label('Buyurtma turi')} value={orderType} onChange={event => {
                 const next = event.target.value;
                 if (next === orderType) return;
-                setOrderType(next); setActiveOrder(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setOrderSearch('');
+                setOrderType(next); setActiveOrder(null); setDraftDeliveryFee(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setOrderSearch('');
                 if (next === 'table' && selectedTable) fetchTableActiveOrder(selectedTable);
               }} className="w-[100px] min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 px-1 text-xs font-bold shrink-0">
                 <option value="table">{label('Stolda')}</option><option value="takeaway" lang="ru">{counterOrderLabels.takeaway}</option><option value="delivery" lang="ru">{counterOrderLabels.delivery}</option>
@@ -1736,15 +1777,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               )}
             </div>
 
-            <div data-testid="pos-order-footer" className={`${canCheckout ? 'pos-payment-footer ' : ''}px-3 py-2 bg-slate-950 border-t border-slate-700 shrink-0 space-y-2`}>
+            <div data-testid="pos-order-footer" className={`${canCheckout ? 'pos-payment-footer ' : ''}px-3 py-2 bg-slate-950 border-t border-slate-700 shrink-0 space-y-2 max-h-[60dvh] overflow-y-auto overscroll-contain`}>
               {kitchenSendSuccess && <p role="status" className="text-xs text-emerald-300 truncate">{label('✅ Buyurtma oshxona navbatiga qabul qilindi')}</p>}
               {(activeOrder?.items || []).some(i => i.is_weighted && !isPriced(i)) && <p className="text-xs text-red-300">{label('Narxi kiritilmagan taom bor:')} {(activeOrder?.items || []).filter(i => i.is_weighted && !isPriced(i)).length}</p>}
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] text-slate-400 truncate">{label('Taomlar:')} {(activeOrder?.subtotal || 0).toLocaleString('uz-UZ')}</p>
                   <p aria-label={label('Jami hisob:')} className="text-lg sm:text-xl leading-6 font-bold font-mono text-emerald-400 whitespace-nowrap">{(activeOrder?.total || 0).toLocaleString('uz-UZ')} <span className="text-[10px] font-normal text-slate-400">{label("so'm")}</span></p>
-                  <p className="text-[10px] text-slate-400 truncate">{label(activeOrder?.order_type === 'delivery' ? 'Dastavka' : 'Xizmat')}{!!activeOrder?.service_fee_percent && ` (${activeOrder.service_fee_percent}%)`}: {(activeOrder?.service_fee_amount || 0).toLocaleString('uz-UZ')}</p>
-                  {useAdminOrderModes && activeOrder && ['dine_in', 'table'].includes(activeOrder.order_type) && <button type="button" disabled={activeOrder.is_paid || modeSwitchBusy || !!activeOrder.integrity_warning} onClick={() => { setFeeEditor({ id: activeOrder.id, version: activeOrder.version }); setFeeValue(String(activeOrder.service_fee_percent ?? 0)); setFeeError(''); }} className="min-h-[32px] text-xs text-emerald-300 underline disabled:opacity-40">{label('Foizni o‘zgartirish')}</button>}
+                  <p className="text-[10px] text-slate-400 truncate">{label(orderType === 'delivery' ? 'Dastavka' : 'Xizmat')}{!!activeOrder?.service_fee_percent && ` (${activeOrder.service_fee_percent}%)`}: {(activeOrder?.service_fee_amount || 0).toLocaleString('uz-UZ')}</p>
+                  {orderType === 'delivery' && !activeOrder && draftDeliveryFee && <p className="text-xs text-emerald-200">{draftDeliveryFee.mode === 'none' ? label('Ustamasiz') : `${label('Tanlangan ustama')}: ${draftDeliveryFee.value.toLocaleString('uz-UZ')}${draftDeliveryFee.mode === 'percent' ? '%' : ` ${label("so'm")}`}`}</p>}
+                  {useAdminOrderModes && (orderType === 'delivery' || (activeOrder && ['dine_in', 'table'].includes(activeOrder.order_type))) && <button type="button" disabled={activeOrder?.is_paid || modeSwitchBusy || !!activeOrder?.integrity_warning} onClick={openAccountFee} className="min-h-[44px] text-xs text-emerald-300 underline disabled:opacity-40">{label(orderType === 'delivery' ? 'Ustamani o‘zgartirish' : 'Foizni o‘zgartirish')}</button>}
                 </div>
                 <button onClick={() => handleSendToKitchen(false)} disabled={!activeOrder || sendingToKitchen || Boolean(activeOrder.integrity_warning)} className="pos-kitchen-action shrink-0 min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-35 flex items-center justify-center gap-1">
                   <Send size={18} /><span>{sendingToKitchen ? label('Tasdiqlanmoqda...') : label('Buyurtmani tasdiqlash')}</span>
@@ -1762,7 +1804,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 }} disabled={!activeOrder || !activeOrder.items?.length || Boolean(activeOrder.integrity_warning)} className="shrink-0 min-h-[48px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-35 flex items-center justify-center gap-1"><CreditCard size={18} />{label("To'lov")}</button>}
               </div>
               {useAdminOrderModes && feeEditor && <form onSubmit={saveAccountFee} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-600 p-2 text-xs">
-                <label>{label('Xizmat haqi (%)')}<input aria-label={label('Xizmat haqi (%)')} inputMode="decimal" value={feeValue} disabled={savingFee} onChange={e => setFeeValue(e.target.value)} className="ml-2 w-20 min-h-[44px] px-2 rounded-lg bg-slate-800 border border-slate-600 text-base" /></label>
+                {feeEditor.delivery && <label>{label('Dastavka ustamasi')}<select aria-label={label('Dastavka ustamasi')} value={feeMode} disabled={savingFee} onChange={event => setFeeMode(event.target.value)} className="ml-2 min-h-[44px] px-2 rounded-lg bg-slate-800 border border-slate-600">
+                  <option value="none">{label('Ustamasiz')}</option><option value="percent">{label('Foiz')}</option><option value="fixed">{label('Qat’iy summa')}</option>
+                </select></label>}
+                {(!feeEditor.delivery || feeMode !== 'none') && <label>{label(feeEditor.delivery && feeMode === 'fixed' ? 'Summa (so‘m)' : 'Xizmat haqi (%)')}<input aria-label={label(feeEditor.delivery && feeMode === 'fixed' ? 'Summa (so‘m)' : 'Xizmat haqi (%)')} inputMode="decimal" value={feeValue} disabled={savingFee} onChange={e => setFeeValue(e.target.value)} className="ml-2 w-28 min-h-[44px] px-2 rounded-lg bg-slate-800 border border-slate-600 text-base" /></label>}
+                {feeEditor.delivery && <p className="w-full text-slate-300">{label('Faqat shu mijoz uchun')}</p>}
                 <button type="submit" disabled={modeSwitchBusy} className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold disabled:opacity-40">{label(savingFee ? 'Saqlanmoqda...' : 'Saqlash')}</button>
                 <button type="button" disabled={savingFee} onClick={() => setFeeEditor(null)} className="min-h-[44px] px-3">{label('Bekor qilish')}</button>
                 {feeError && <p role="alert" className="w-full text-red-300">{feeError}</p>}
@@ -1921,7 +1967,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           <div className="p-4 border-b border-slate-800 shrink-0">
             <div className="flex justify-between items-center mb-3"><h2 id="pos-order-picker-title" className="font-bold text-lg">{label('Buyurtma tanlash')}</h2><button aria-label={label('Yopish')} onClick={() => setShowOrderPicker(false)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-slate-800"><X size={22} /></button></div>
             <input aria-label={label('Buyurtma qidirish')} placeholder={label('Raqam, ism yoki telefon...')} value={orderSearch} onChange={event => setOrderSearch(event.target.value)} className="w-full h-12 rounded-xl px-3 bg-slate-900 border border-slate-700" />
-            <button onClick={async () => { const scope = selectionKey; await orderQueueRef.current.catch(() => {}); if (selectionKeyRef.current !== scope) return; latestRequestIdRef.current += 1; setActiveOrder(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setShowOrderPicker(false); setCustomerDetailsOpen(true); }} className="mt-3 w-full min-h-[48px] rounded-xl bg-emerald-600 font-bold">{label('+ Yangi zakaz')}</button>
+            <button onClick={async () => { const scope = selectionKey; await orderQueueRef.current.catch(() => {}); if (selectionKeyRef.current !== scope) return; latestRequestIdRef.current += 1; setActiveOrder(null); setDraftDeliveryFee(null); setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setShowOrderPicker(false); setCustomerDetailsOpen(true); }} className="mt-3 w-full min-h-[48px] rounded-xl bg-emerald-600 font-bold">{label('+ Yangi zakaz')}</button>
           </div>
           <div className="p-3 space-y-2 overflow-y-auto min-h-0" data-testid="pos-open-orders">
             {orders.filter(order => order.order_type === orderType && !order.is_paid && !['cancelled', 'completed'].includes(order.status) && `${order.order_number} ${order.customer_name || ''} ${order.customer_phone || ''}`.toLowerCase().includes(orderSearch.trim().toLowerCase())).map(order => <button key={order.id} onClick={async () => {

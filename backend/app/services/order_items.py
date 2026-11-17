@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.services.order_pricing import line_total
+from app.services.item_history import category_history
 from app.core.database import release_committed_writer
 from app.core.transactions import lock_rows
 from app.core.kitchen_permissions import kitchen_sent_quantity, require_kitchen_item_editor
@@ -97,6 +98,7 @@ class OrderItemService:
                     order_id=order.id,
                     menu_item_id=item_data.menu_item_id,
                     name_snapshot=menu_item.name,
+                    **await category_history(db, menu_item),
                     quantity=item_data.quantity,
                     unit_price=menu_item.price,
                     total_price=tot_price,

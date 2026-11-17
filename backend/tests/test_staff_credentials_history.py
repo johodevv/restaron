@@ -122,6 +122,26 @@ async def test_purge_waits_for_handover_then_preserves_sale_actor_and_money(env,
         'username': f'audit-{rid}-waiter', 'password': 'Local-new-person-834', 'full_name': 'New person',
     })
     assert new.status_code == 201 and new.json()['id'] != staff_id
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(hours=1)).isoformat().replace('+00:00', 'Z')
+    end = (now + timedelta(minutes=1)).isoformat().replace('+00:00', 'Z')
+    params = f'restaurant_id={rid}&from_at={start}&to_at={end}'
+    for use_archive in (True, False):
+        if not use_archive:
+            # Legacy installation still has recorded order identity and name.
+            async with AsyncSessionLocal() as db:
+                archive = await db.scalar(select(ReceiptArchive).where(
+                    ReceiptArchive.order_id == closed['id'], ReceiptArchive.receipt_type == 'final_bill'))
+                await db.delete(archive)
+                await db.commit()
+        result = await req('GET', '/stats/reports/employees?' + params)
+        assert result.status_code == 200, result.text
+        row = next(row for row in result.json()['rows'] if closed['id'] in row['order_ids'])
+        assert row['identity'] == staff_id and row['name'] == 'Audit waiter'
+        assert row['sales_amount'] == '11000.00'
+        detail = await req('GET', f"/stats/report-orders/{closed['id']}")
+        assert detail.status_code == 200 and detail.json()['employee'] == 'Audit waiter'
 
 
 def test_legacy_ledger_migration_preserves_rows_constraints_and_indexes(tmp_path):

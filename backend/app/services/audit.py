@@ -16,14 +16,19 @@ class AuditService:
         limit: int = None,
         offset: int = None,
         current_user: User = None,
+        from_at: Optional[str] = None, to_at: Optional[str] = None,
     ):
         db = self.db
         if current_user.role != 'developer' and current_user.restaurant_id != restaurant_id:
             raise HTTPException(404, 'Restoran topilmadi')
-        rows = await db.scalars(select(AuditLog).where(
+        query=select(AuditLog).where(
             AuditLog.restaurant_id == restaurant_id, AuditLog.user_role == 'waiter',
             AuditLog.action.in_(['delete_kitchen_item', 'cancel_kitchen_item_qty']))
-            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(offset).limit(limit))
+        if from_at is not None or to_at is not None:
+            from app.services.reporting_periods import report_period
+            start,end=report_period(from_at=from_at,to_at=to_at)
+            query=query.where(AuditLog.created_at>=start,AuditLog.created_at<end)
+        rows = await db.scalars(query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(offset).limit(limit))
         return rows.all()
 
     async def list_audit_logs(

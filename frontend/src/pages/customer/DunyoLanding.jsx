@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import api from '../../utils/api';
 import { preloadImages, collectImageUrls } from '../../utils/preloadImages';
+import { useWebSocket } from '../../context/WebSocketContext';
 
 export const DunyoLanding = ({ onOpenLogin }) => {
   const [menuGroups, setMenuGroups] = useState([]);
@@ -19,37 +20,50 @@ export const DunyoLanding = ({ onOpenLogin }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDish, setSelectedDish] = useState(null);
   const [loadingDishes, setLoadingDishes] = useState(true);
+  const { addEventListener } = useWebSocket();
 
   useEffect(() => {
+    let request = 0;
     const fetchDishes = async () => {
+      const generation = ++request;
       try {
-        const categories = await api.get('/menu/full/1');
+        const categories = await api.get('/menu/customer/1');
+        if (generation !== request) return;
         if (Array.isArray(categories)) {
           const groups = categories
             .filter((c) => c.show_on_landing !== false)
             .map((c) => ({
               ...c,
               items: (c.items || []).filter(
-                (it) => it.is_available !== false && !it.is_stop_list
+                (it) => it.is_available !== false && !it.is_stop_list && it.show_on_customer_menu !== false
               ),
             }))
             .filter((c) => c.items.length > 0);
 
           setMenuGroups(groups);
           // Sayt ochilganda 1-kategoriya avtomatik tanlanadi (hech qanday "Barchasi" yo'q)
-          if (groups.length > 0) {
-            setActiveCatId(groups[0].id);
-          }
+          setActiveCatId(previous => groups.some(category => category.id === previous) ? previous : groups[0]?.id ?? null);
+          setSelectedDish(previous => previous ? groups.flatMap(category => category.items).find(item => item.id === previous.id) ?? null : null);
           preloadImages(collectImageUrls(groups.slice(0, 1)).slice(0, 8));
         }
       } catch (err) {
         console.warn('Menyuni yuklashda xatolik:', err);
       } finally {
-        setLoadingDishes(false);
+        if (generation === request) setLoadingDishes(false);
       }
     };
     fetchDishes();
-  }, []);
+    const unsubscribe = addEventListener('menu_updated', fetchDishes);
+    const onVisible = () => { if (!document.hidden) fetchDishes(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      request++;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [addEventListener]);
 
   // Barcha taomlar yassi ro'yxati (faqat qidiruv uchun ishlatiladi)
   const allDishes = useMemo(() => {

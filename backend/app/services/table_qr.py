@@ -55,8 +55,7 @@ class TableQrService:
         direct_access = getattr(settings, "direct_qr_access", True) if settings else True
 
         needs_broadcast = False
-        if not table.is_unlocked or table.status == TableStatus.AVAILABLE or table.status == "available":
-            table.status = TableStatus.OCCUPIED
+        if not table.is_unlocked:
             if direct_access:
                 table.is_unlocked = True
             else:
@@ -81,19 +80,6 @@ class TableQrService:
                     "message": f"🔔 Stol #{table.number} ga yangi mijoz keldi! Tasdiqlash kodi: {table.current_pin}",
                 },
             )
-            await manager.broadcast_to_roles(
-                table.restaurant_id,
-                ["admin", "waiter"],
-                {
-                    "type": "table_status_updated",
-                    "table_id": table.id,
-                    "table_number": table.number,
-                    "status": TableStatus.OCCUPIED.value,
-                    "new_status": TableStatus.OCCUPIED.value,
-                    "message": f"Stol #{table.number} band qilindi",
-                },
-            )
-
         res = TablePublic.model_validate(table)
         # PIN mijozga qaytarilmaydi — faqat ofitsiant POS / WebSocket orqali ko'radi
         res.pin = None

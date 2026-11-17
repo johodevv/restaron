@@ -239,6 +239,7 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
         subtotal=_safe_get_attr(order, "subtotal", 0.0),
         service_fee_percent=order_fee_percent(order),
         service_fee_fixed=_safe_get_attr(order, "service_fee_fixed", 0.0),
+        delivery_fee_mode=_safe_get_attr(order, "delivery_fee_mode"),
         service_fee_amount=_safe_get_attr(order, "service_fee_amount", 0.0),
         discount=_safe_get_attr(order, "discount", 0.0),
         total=_safe_get_attr(order, "total", 0.0),

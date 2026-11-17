@@ -2,13 +2,17 @@
 from app.core.money import money, money_sum, percent
 
 
+def delivery_fee_values(mode, value):
+    return (value if mode == 'percent' else 0, money(value) if mode == 'fixed' else 0)
+
+
 def initial_fees(order_type, settings):
     if order_type == "takeaway":
         return 0.0, 0.0
     if order_type == "delivery":
         mode = getattr(settings, "delivery_fee_mode", "none")
         value = getattr(settings, "delivery_fee_value", 0) or 0
-        return (value if mode == "percent" else 0, money(value) if mode == "fixed" else 0)
+        return delivery_fee_values(mode, value)
     rate = getattr(settings, "service_fee_percent", None)
     return (12.0 if rate is None else rate), 0.0
 

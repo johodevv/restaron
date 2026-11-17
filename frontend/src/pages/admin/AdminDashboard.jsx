@@ -16,7 +16,7 @@ import TablesTab from './TablesTab';
 import StaffDismissDialog from '../../components/StaffDismissDialog';
 import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
 import StaffCredentialsDialog from '../../components/StaffCredentialsDialog';
-import { AdminPrimaryNavigation, AdminSectionNavigation } from '../../components/AdminNavigation';
+import { AdminPrimaryNavigation, AdminSectionNavigation, isManagementTab, isReportTab } from '../../components/AdminNavigation';
 import { resolveQrBaseUrl } from '../../utils/tableDirectory';
 import { DebtsTab } from './DebtsTab';
 import { ReceiptsArchiveTab } from './ReceiptsArchiveTab';
@@ -24,6 +24,9 @@ import { PaymentsReportTab } from './PaymentsReportTab';
 import { WaiterKpiTab } from './WaiterKpiTab';
 import { RestaurantSettingsTab } from './RestaurantSettingsTab';
 import KitchenCancellationsTab from './KitchenCancellationsTab';
+import { ReportPeriodProvider, ReportPeriodBar } from './reports/ReportPeriodContext';
+import ReportOverview from './reports/ReportOverview';
+import ReportWorkspace from './reports/ReportWorkspace';
 const POSView = React.lazy(() => import('./POSView'));
 import BookingModal from '../../components/BookingModal';
 import {
@@ -34,7 +37,6 @@ import {
   Table as TableIcon,
   Users,
   Settings,
-  Star,
   Plus,
   Trash2,
   Edit2,
@@ -97,6 +99,7 @@ export const AdminDashboard = () => {
   const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
   useEffect(() => {
+    if (tab === 'reviews') setTab('payments');
     if (tab === 'receipts' && user?.role !== 'admin') setTab('pos');
   }, [tab, user?.role]);
   const visibleTabRef = useRef(tab);
@@ -104,12 +107,12 @@ export const AdminDashboard = () => {
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
   useEffect(() => {
     panelRef.current?.closest('main')?.scrollTo({ top: 0 });
+    panelRef.current?.querySelector('.admin-page-content')?.scrollTo({ top: 0, left: 0 });
   }, [tab]);
 
   const restaurantId = user?.restaurant_id || 1;
 
   // State
-  const [stats, setStats] = useState(null);
   const [categories, setCategories] = useState([]);
   const [tables, setTables] = useState([]);
   const [tablesError, setTablesError] = useState('');
@@ -117,7 +120,6 @@ export const AdminDashboard = () => {
   const [staffStatus, setStaffStatus] = useState('active');
   const visibleStaff = staff.filter(person => staffStatus === 'all' || person.employment_status === staffStatus);
   const [waiterCalls, setWaiterCalls] = useState([]);
-  const [reviews, setReviews] = useState([]);
   const [recentOrders, setRecentOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -187,6 +189,7 @@ export const AdminDashboard = () => {
   const [dishImageFile, setDishImageFile] = useState(null);
   const [dishIsFeatured, setDishIsFeatured] = useState(false);
   const [dishIsAvailable, setDishIsAvailable] = useState(true);
+  const [dishShowOnCustomerMenu, setDishShowOnCustomerMenu] = useState(true);
   const [savingDish, setSavingDish] = useState(false);
 
   const categoryDialogRef = useDialogFocus(showCategoryModal, () => setShowCategoryModal(false));
@@ -215,8 +218,7 @@ export const AdminDashboard = () => {
 
   const loadAll = async () => {
     try {
-      const [statsData, menuData, tablesData, staffData, callsData, reviewsData, lanData, zonesData, ordersData] = await Promise.all([
-        (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
+      const [menuData, tablesData, staffData, callsData, lanData, zonesData, ordersData] = await Promise.all([
         api.get(`/menu/full/${restaurantId}`).catch(() => []),
         api.get(`/tables/?restaurant_id=${restaurantId}`).catch(error => { setTablesError(error.message); return null; }),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/users/?restaurant_id=${restaurantId}`)).catch(error => {
@@ -224,19 +226,16 @@ export const AdminDashboard = () => {
           return null;
         }),
         (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => []),
-        (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/reviews/?restaurant_id=${restaurantId}`)).catch(() => []),
         (user?.role === 'cashier' ? Promise.resolve(null) : api.get('/stats/lan-info')).catch(() => null),
         api.get(`/tables/zones?restaurant_id=${restaurantId}`).catch(() => []),
         api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300`).catch(() => []),
       ]);
 
-      setStats(statsData);
       setCategories(menuData || []);
       if (tablesData !== null) { setTables(tablesData || []); setTablesError(''); }
       setZones(zonesData || []);
       if (staffData) setStaff(staffData);
       setWaiterCalls(callsData || []);
-      setReviews(reviewsData || []);
       setRecentOrders(ordersData || []);
 
       if (lanData) {
@@ -260,16 +259,14 @@ export const AdminDashboard = () => {
       // The POS child owns its own snapshot. Only these parent views use this data.
       if (!['overview', 'tables'].includes(visibleTabRef.current)) return;
       try {
-        const [tablesData, ordersData, statsData, callsData] = await Promise.all([
+        const [tablesData, ordersData, callsData] = await Promise.all([
           api.get(`/tables/?restaurant_id=${restaurantId}`).catch(() => null),
           api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300`).catch(() => null),
-          (user?.role === 'cashier' ? Promise.resolve(null) : api.get(`/stats/dashboard?restaurant_id=${restaurantId}`)).catch(() => null),
-          (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => null),
+            (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => null),
         ]);
         if (refresh.disposed) return;
         if (tablesData) setTables(tablesData);
         if (ordersData) setRecentOrders(ordersData);
-        if (statsData) setStats(statsData);
         if (callsData) setWaiterCalls(callsData);
       } catch (err) {
         console.error('Lightweight refresh error:', err);
@@ -527,6 +524,17 @@ export const AdminDashboard = () => {
     }
   };
 
+  const handleToggleCustomerMenu = async (item) => {
+    try {
+      await api.patch(`/menu/items/${item.id}`, {
+        show_on_customer_menu: item.show_on_customer_menu === false,
+      });
+      loadAll();
+    } catch (error) {
+      alert(error.message || 'Mijoz menyusi tanlovini saqlab bo‘lmadi');
+    }
+  };
+
   const handleDeleteCategory = async (catId, catName) => {
     if (!window.confirm(`"${catName}" kategoriyasini o'chirishni xohlaysizmi? Ichidagi barcha taomlar ham o'chiriladi!`)) return;
     try {
@@ -555,6 +563,7 @@ export const AdminDashboard = () => {
     setDishImageFile(null);
     setDishIsFeatured(false);
     setDishIsAvailable(true);
+    setDishShowOnCustomerMenu(true);
     setShowDishModal(true);
   };
 
@@ -575,6 +584,7 @@ export const AdminDashboard = () => {
     setDishImageFile(null);
     setDishIsFeatured(Boolean(dish.is_featured));
     setDishIsAvailable(Boolean(dish.is_available));
+    setDishShowOnCustomerMenu(dish.show_on_customer_menu !== false);
     setShowDishModal(true);
   };
 
@@ -606,6 +616,7 @@ export const AdminDashboard = () => {
           image_url: dishImageUrl.trim() || undefined,
           is_featured: dishIsFeatured,
           is_available: dishIsAvailable,
+          show_on_customer_menu: dishShowOnCustomerMenu,
         });
         savedDishId = updated.id;
       } else {
@@ -625,6 +636,7 @@ export const AdminDashboard = () => {
           image_url: dishImageUrl.trim() || undefined,
           is_featured: dishIsFeatured,
           is_available: dishIsAvailable,
+          show_on_customer_menu: dishShowOnCustomerMenu,
         });
         savedDishId = created.id;
       }
@@ -756,7 +768,7 @@ export const AdminDashboard = () => {
   };
 
   return (
-    <div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full min-h-full flex flex-col gap-1 py-1' : 'w-full py-2 pb-24 space-y-4'}`}>
+    <ReportPeriodProvider><div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full h-full min-h-0 flex flex-col gap-1 py-1' : isReportTab(tab) ? 'admin-reports-shell w-full h-full min-h-0 flex flex-col gap-3 py-2 overflow-hidden' : 'w-full py-2 pb-24 space-y-4'}`}>
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
       {tab !== 'pos' && <PrinterStatusBanner />}
       {kitchenCancellation && user?.role !== 'cashier' && <div role="alert" className="p-3 rounded-xl border border-amber-500 bg-amber-950 text-amber-100 flex flex-wrap items-center gap-3">
@@ -769,8 +781,8 @@ export const AdminDashboard = () => {
         setTab(next);
       }} role={user?.role} onRefresh={loadAll} />
 
-      {/* Internet URL Status Banner — Faqat POS bo'lmagan sahifalarda chiqadi */}
-      {tab !== 'pos' && tab !== 'tables' && lanInfo && (
+      {/* Connection details belong with restaurant configuration. */}
+      {tab === 'settings' && lanInfo && (
         <details className="admin-connection-details"><summary>Ulanish manzili</summary>
         <div className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-semibold shadow-lg ${
           lanInfo.mode === 'internet'
@@ -861,13 +873,15 @@ export const AdminDashboard = () => {
         </div>
       )}
 
-      <div className={`admin-work-area ${!['pos', 'tables'].includes(tab) ? 'with-sections' : ''}`}>
+      <div className={`admin-work-area ${isManagementTab(tab) ? 'with-sections' : isReportTab(tab) ? 'with-report-sections' : ''}`}>
         <AdminSectionNavigation tab={tab} onNavigate={setTab} role={user?.role} />
         <section className="admin-page-content" aria-label="Tanlangan bo‘lim">
+        {isReportTab(tab) && <ReportPeriodBar />}
       {tab === 'kitchen_cancellations' && user?.role !== 'cashier' && <KitchenCancellationsTab restaurantId={restaurantId} />}
       {/* TAB 1: OVERVIEW */}
       {tab === 'overview' && (
         <div className="space-y-6">
+          <ReportOverview restaurantId={restaurantId} onReport={() => setTab('payments')} />
           {/* Active Guest Verification Alerts (Ofitsiant/Admin tasdiqlashi kerak) */}
           {tables.filter(t => !t.is_unlocked && t.current_pin).length > 0 && (
             <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl bg-amber-500/15 border-2 border-amber-500/50 shadow-xl shadow-amber-500/10 space-y-3 animate-fade-in w-full overflow-x-hidden">
@@ -947,57 +961,6 @@ export const AdminDashboard = () => {
             </div>
           )}
 
-          {/* Quick Stats Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80">
-              <span className="text-xs text-theme-muted font-medium">Bugungi to‘langan savdo:</span>
-              <div className="text-2xl font-black text-white mt-1">
-                {(stats?.today?.total_revenue || stats?.today_revenue || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">so'm</span>
-              </div>
-              <p className="text-xs text-theme-muted mt-2">Ochiq hisoblar: {(stats?.today?.open_accounts_total ?? 0).toLocaleString()} so‘m</p>
-              <p className="text-xs text-theme-muted mt-1">Bugungi naqd harakat: {(stats?.today?.cash_in_drawer ?? 0).toLocaleString()} so‘m</p>
-            </div>
-
-            <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80">
-              <span className="text-xs text-theme-muted font-medium">Bugungi Buyurtmalar:</span>
-              <div className="text-2xl font-black text-emerald-400 mt-1">
-                {stats?.today?.orders_count || stats?.today_orders || 0} ta
-              </div>
-            </div>
-
-            <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80">
-              <span className="text-xs text-theme-muted font-medium">Jami Stollar:</span>
-              <div className="text-2xl font-black text-white mt-1">
-                {tables.length} ta
-              </div>
-            </div>
-
-            <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80">
-              <span className="text-xs text-theme-muted font-medium">Faol Xodimlar:</span>
-              <div className="text-2xl font-black text-amber-400 mt-1">
-                {staff.filter(person => person.is_active).length} nafar
-              </div>
-            </div>
-          </div>
-
-          {/* Realtime instructions */}
-          <div className="p-6 rounded-3xl glass-card border border-theme-border bg-black/20 text-xs text-theme-muted space-y-3">
-            <h4 className="font-bold text-white text-sm flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-theme-primary" />
-              <span>Real-time boshqaruv va QR kod imkoniyatlari:</span>
-            </h4>
-            <ul className="space-y-2 list-disc list-inside">
-              <li>
-                <strong className="text-white">Stollarni bo'shatish:</strong> "Stollar & QR Kodlar" bo'limida har bir stol uchun "Stolni bo'shatish" tugmasini bosing yoki uning holatini o'zgartiring.
-              </li>
-              <li>
-                <strong className="text-white">Telefonda QR skanerlash:</strong> "Stollar & QR Kodlar" bo'limida server IP manzilini tekshiring — telefoningiz ham shu Wi-Fi ga ulangan bo'lsa, QR kod to'g'ridan-to'g'ri ochiladi.
-              </li>
-              <li>
-                <strong className="text-white">Menyu & Taomlar:</strong> Taomlarni qo'shish, rasmlarini yuklash, narxlarini o'zgartirish va yangi kategoriyalar ochish "Menyu & Taomlar" bo'limida amalga oshiriladi.
-              </li>
-            </ul>
-          </div>
         </div>
       )}
 
@@ -1097,11 +1060,13 @@ export const AdminDashboard = () => {
                       </button>
 
                       <button
+                        aria-label={`Mijoz menyusida kategoriya: ${cat.name}`}
+                        aria-pressed={cat.show_on_landing !== false}
                         onClick={() => handleToggleLanding(cat)}
                         title={
                           cat.show_on_landing !== false
-                            ? "Bosh sahifada KO'RINADI — yashirish uchun bosing"
-                            : 'Bosh sahifada yashirilgan — ko\'rsatish uchun bosing'
+                            ? "Mijoz menyusida KO'RINADI — yashirish uchun bosing"
+                            : 'Mijoz menyusida yashirilgan — ko\'rsatish uchun bosing'
                         }
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 ${
                           cat.show_on_landing !== false
@@ -1112,8 +1077,8 @@ export const AdminDashboard = () => {
                         <span>{cat.show_on_landing !== false ? '👁' : '🚫'}</span>
                         <span className="hidden sm:inline">
                           {cat.show_on_landing !== false
-                            ? 'Bosh menyuda'
-                            : "Bosh menyuda yo'q"}
+                            ? 'Mijoz menyusida'
+                            : 'Mijoz menyusida yo‘q'}
                         </span>
                       </button>
 
@@ -1147,6 +1112,7 @@ export const AdminDashboard = () => {
                         return (
                           <div
                             key={item.id}
+                            data-menu-item-id={item.id}
                             className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
                               item.is_available
                                 ? 'border-theme-border/70 bg-black/25 hover:border-theme-primary/50'
@@ -1244,7 +1210,7 @@ export const AdminDashboard = () => {
                             </div>
 
                             {/* Actions row */}
-                            <div className="flex items-center justify-between pt-2.5 border-t border-theme-border/50 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-theme-border/50 text-xs">
                               <button
                                 onClick={() => handleToggleDishAvailability(item)}
                                 className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 ${
@@ -1257,6 +1223,12 @@ export const AdminDashboard = () => {
                                 <span>{!item.is_stop_list && item.is_available ? '✅ Mavjud' : '⛔ Stop-List (Tugagan)'}</span>
                               </button>
 
+                              <button type="button"
+                                aria-label={`Mijoz menyusida taom: ${item.name}`}
+                                aria-pressed={item.show_on_customer_menu !== false}
+                                onClick={() => handleToggleCustomerMenu(item)}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${item.show_on_customer_menu !== false ? 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30' : 'bg-slate-700 text-slate-300 border-slate-600'}`}
+                              >{item.show_on_customer_menu !== false ? 'Mijoz menyusida' : 'Mijoz menyusida yo‘q'}</button>
                               <div className="flex items-center gap-1.5">
                                 <button
                                   onClick={() => handleOpenEditDish(item)}
@@ -1472,7 +1444,7 @@ export const AdminDashboard = () => {
 
       {/* TAB: DEBTS / NASIYA DAFTARI */}
       {tab === 'debts' && (
-        <DebtsTab restaurantId={restaurantId} />
+        <div className="space-y-6"><ReportWorkspace fixedKind="debts" restaurantId={restaurantId} canSave={user?.role==='admin'} /><details className="border border-theme-border rounded-xl p-3"><summary className="min-h-[44px] cursor-pointer">Joriy qarz daftari va qarz qabul qilish — barcha kunlar</summary><DebtsTab restaurantId={restaurantId} /></details></div>
       )}
 
       {/* TAB: RECEIPTS ARCHIVE */}
@@ -1488,55 +1460,6 @@ export const AdminDashboard = () => {
       {/* TAB: WAITER KPI */}
       {tab === 'waiter_kpi' && (
         <WaiterKpiTab restaurantId={restaurantId} />
-      )}
-
-      {/* TAB 6: REVIEWS */}
-      {tab === 'reviews' && (
-        <div className="space-y-4">
-          <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-            Mijozlarning Baholari va Fikrlari ({reviews.length})
-          </h3>
-
-          {reviews.length === 0 ? (
-            <div className="p-12 text-center rounded-3xl glass-card border border-theme-border text-theme-muted">
-              <Star className="w-12 h-12 mx-auto mb-3 opacity-30 text-amber-400" />
-              <p className="text-base font-semibold">Hozircha baholar yo'q</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {reviews.map((r) => (
-                <div
-                  key={r.id}
-                  className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/75 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-white">
-                      {r.customer_name || 'Mijoz'}
-                    </span>
-                    <span className="text-[10px] text-theme-muted">
-                      {new Date(r.created_at).toLocaleDateString()}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-xs">
-                    <div>
-                      Taom: <span className="text-amber-400 font-bold">⭐ {r.food_rating}/5</span>
-                    </div>
-                    <div>
-                      Ofitsiant: <span className="text-amber-400 font-bold">⭐ {r.service_rating}/5</span>
-                    </div>
-                  </div>
-
-                  {r.comment && (
-                    <p className="text-xs text-theme-muted italic bg-black/20 p-2.5 rounded-xl border border-theme-border/40">
-                      "{r.comment}"
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       )}
 
         </section>
@@ -1611,13 +1534,11 @@ export const AdminDashboard = () => {
                   />
                   <span>
                     <span className="block text-xs font-bold text-emerald-300">
-                      👁 Bosh sahifada ko'rsatilsin
+                      👁 Mijoz menyusida ko‘rsatilsin
                     </span>
                     <span className="block text-[10px] text-theme-muted mt-0.5">
-                      Belgilanmasa, bu kategoriya saytning bosh sahifasidagi
-                      menyuda chiqmaydi. Ichki kategoriyalar (masalan sigaret)
-                      uchun belgilamang. QR orqali ochilgan mijoz menyusida
-                      esa barcha kategoriyalar ko'rinaveradi.
+                      Bosh sahifa va QR orqali ochilgan mijoz menyusiga tegishli.
+                      Belgilanmagan kategoriya faqat xodimlar menyusida ko‘rinadi.
                     </span>
                   </span>
                 </label>
@@ -1891,7 +1812,7 @@ export const AdminDashboard = () => {
                 </div>
 
                 {/* Toggles */}
-                <div className="sm:col-span-2 flex items-center justify-between gap-4 pt-1">
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
                   <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
                     <input
                       type="checkbox"
@@ -1910,6 +1831,12 @@ export const AdminDashboard = () => {
                       className="rounded accent-theme-primary w-4 h-4"
                     />
                     <span>🔥 Tavsiya etiladi (is_featured)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
+                    <input type="checkbox" checked={dishShowOnCustomerMenu}
+                      onChange={event => setDishShowOnCustomerMenu(event.target.checked)}
+                      className="rounded accent-theme-primary w-4 h-4" />
+                    <span>Mijoz menyusida ko‘rsatilsin</span>
                   </label>
                 </div>
               </div>
@@ -1991,7 +1918,7 @@ export const AdminDashboard = () => {
         setStaffCredentials(null);
         setStaffNotice({ type: 'success', message: 'Kirish ma’lumotlari yangilandi.' });
       }} />}
-    </div>
+    </div></ReportPeriodProvider>
   );
 };
 

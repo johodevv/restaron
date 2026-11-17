@@ -39,14 +39,14 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-theme-bg">
-      <div className="w-full max-w-md p-6 sm:p-8 rounded-3xl glass-card border border-theme-border bg-theme-surface/95 shadow-2xl space-y-6">
+    <div data-theme="elegant-dark" style={{ colorScheme: 'dark' }} className="min-h-screen flex items-center justify-center p-4 bg-theme-bg text-theme-text">
+      <div className="w-full max-w-md p-6 sm:p-8 rounded-3xl border border-theme-border bg-theme-surface shadow-2xl space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-theme-primary to-theme-accent flex items-center justify-center text-white mx-auto shadow-glow">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-theme-primary to-theme-accent flex items-center justify-center text-slate-950 mx-auto shadow-glow">
             <UtensilsCrossed className="w-7 h-7" />
           </div>
-          <h2 className="text-2xl font-black text-white tracking-tight">
+          <h2 className="text-2xl font-black text-theme-text tracking-tight">
             RestAron Tizimiga Kirish
           </h2>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-theme-primary/10 border border-theme-primary/20 text-theme-primary text-xs font-semibold">
@@ -64,36 +64,38 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-theme-muted mb-1.5">
+            <label htmlFor="staff-login-username" className="block text-xs font-semibold text-theme-muted mb-1.5">
               Login (Foydalanuvchi nomi):
             </label>
             <div className="relative">
               <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-muted" />
               <input
+                id="staff-login-username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Loginni kiriting"
                 autoComplete="username"
-                className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/30 border border-theme-border text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary transition-colors"
+                className="w-full pl-10 pr-4 py-3 rounded-xl bg-theme-bg border border-theme-border text-sm text-theme-text placeholder-theme-muted focus:outline-none focus:border-theme-primary transition-colors"
                 required
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-theme-muted mb-1.5">
+            <label htmlFor="staff-login-password" className="block text-xs font-semibold text-theme-muted mb-1.5">
               Parol:
             </label>
             <div className="relative">
               <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-muted" />
               <input
+                id="staff-login-password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Parolni kiriting"
                 autoComplete="current-password"
-                className="w-full pl-10 pr-11 py-3 rounded-xl bg-black/30 border border-theme-border text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary transition-colors"
+                className="w-full pl-10 pr-11 py-3 rounded-xl bg-theme-bg border border-theme-border text-sm text-theme-text placeholder-theme-muted focus:outline-none focus:border-theme-primary transition-colors"
                 required
               />
               <button
@@ -109,7 +111,7 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white font-bold text-sm shadow-glow flex items-center justify-center gap-2 active:scale-98 transition-all disabled:opacity-50"
+            className="w-full py-3.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-slate-950 font-bold text-sm shadow-glow flex items-center justify-center gap-2 active:scale-98 transition-all disabled:opacity-50"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />

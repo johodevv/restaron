@@ -21,6 +21,7 @@ router = APIRouter(prefix="/audit-logs", tags=["📜 Audit Log"])
 
 @router.get('/kitchen-cancellations', response_model=List[AuditLogResponse])
 async def kitchen_cancellations(restaurant_id: int,
+    from_at: Optional[str] = None, to_at: Optional[str] = None,
     limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db, scope="function"), current_user: User = Depends(require_role('admin', 'developer'))):
     return await AuditService(db).kitchen_cancellations(
@@ -28,6 +29,7 @@ async def kitchen_cancellations(restaurant_id: int,
         limit=limit,
         offset=offset,
         current_user=current_user,
+        from_at=from_at, to_at=to_at,
     )
 
 

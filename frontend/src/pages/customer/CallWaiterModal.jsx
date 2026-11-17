@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import api from '../../utils/api';
 import { BellRing, X, CheckCircle, Clock } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
+import { tableDisplayName } from '../../utils/tableDirectory';
+import { posLabel } from '../../utils/posLabels';
 
 const QUICK_REASONS = [
   '🧾 Hisob-kitob qilish (Chek)',
@@ -10,7 +13,9 @@ const QUICK_REASONS = [
   '🧂 Ziravorlar (Tuz, qalampir)',
 ];
 
-export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, qrToken }) => {
+export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableInfo, qrToken }) => {
+  const { lang } = useLanguage();
+  const tableName = tableDisplayName(tableInfo || { number: tableNumber }, text => posLabel(text, lang));
   const [selectedReason, setSelectedReason] = useState('');
   const [customNote, setCustomNote] = useState('');
   const [loading, setLoading] = useState(false);
@@ -62,7 +67,7 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, qrToken
               Ofitsiantga xabar yuborildi!
             </h3>
             <p className="text-sm text-theme-muted">
-              Xodimimiz hoziroq Stol #{tableNumber} tomon yo'l olmoqda.
+              Xodimimiz hoziroq {tableName} tomon yo'l olmoqda.
             </p>
           </div>
         ) : (
@@ -76,7 +81,7 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, qrToken
                   Ofitsiantni chaqirish
                 </h3>
                 <p className="text-xs text-theme-muted">
-                  Stol #{tableNumber} uchun xizmat ko'rsatish
+                  {tableName} uchun xizmat ko'rsatish
                 </p>
               </div>
             </div>

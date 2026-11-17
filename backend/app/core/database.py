@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from sqlalchemy.orm import DeclarativeBase
 from app.core.config import settings
 from app.core.telemetry import TimedConnectionPool, instrument_engine, add_timing
+from app.core.writer_gate import SQLiteWriterGate
 
 logger = logging.getLogger("database")
 
@@ -98,9 +99,9 @@ async def get_db(request: Request = None) -> AsyncSession:
     acquired_at = None
     if is_sqlite and writes:
         loop = asyncio.get_running_loop()
-        gate = _sqlite_write_gates.setdefault(loop, asyncio.Lock())
+        gate = _sqlite_write_gates.setdefault(loop, SQLiteWriterGate())
         waiting = perf_counter()
-        await gate.acquire()
+        await gate.acquire(priority=bool(request.scope.get('_sqlite_print_priority')))
         gate_owned = True
         acquired_at = perf_counter()
         add_timing('gate_ms', perf_counter() - waiting)
@@ -152,10 +153,11 @@ def serialized_sqlite_writer(db):
             and db.info.get('sqlite_writer_transaction') is transaction)
 
 
-def write_session():
+def write_session(*, priority=False):
     """Background writers use the same SQLite queue as authenticated requests."""
     request = Request({'type': 'http', 'method': 'POST', 'path': '/background',
-                       'scheme': 'http', 'server': ('localhost', 80), 'headers': [], 'query_string': b''})
+                       'scheme': 'http', 'server': ('localhost', 80), 'headers': [], 'query_string': b'',
+                       '_sqlite_print_priority': priority})
     return asynccontextmanager(get_db)(request)
 
 
@@ -166,12 +168,16 @@ def _sync_schema_migrations(sync_conn):
     migrate_username_keys(sync_conn)
     migrations = {
         "idempotency_keys": [("request_hash", "VARCHAR(64)")],
-        "shift_reports": [("total_delivery_fee", "FLOAT NOT NULL DEFAULT 0"),
+        "shift_reports": [("counted_cash", "FLOAT"), ("opening_cash", "FLOAT"), ("other_cash_in", "FLOAT"),
+                          ("other_cash_out", "FLOAT"), ("expected_cash", "FLOAT"), ("cash_difference", "FLOAT"),
+                          ("counted_at", "TIMESTAMP"), ("counted_by_name", "VARCHAR(200)"),
+                          ("total_delivery_fee", "FLOAT NOT NULL DEFAULT 0"),
                           ("historical_cashier_id", "INTEGER")],
         "reviews": [("historical_waiter_id", "INTEGER")],
         "debt_payments": [("historical_user_id", "INTEGER")],
         "deposit_movements": [("historical_user_id", "INTEGER")],
         "restaurant_settings": [
+            ("inventory_checkout_policy", "VARCHAR(8) NOT NULL DEFAULT 'off'"),
             ("delivery_fee_mode", "VARCHAR(12) NOT NULL DEFAULT 'none'"),
             ("delivery_fee_value", "FLOAT NOT NULL DEFAULT 0"),
             ("service_fee_percent", "FLOAT DEFAULT 12.0"),
@@ -254,6 +260,7 @@ def _sync_schema_migrations(sync_conn):
         ],
         "order_items": [
             ("name_snapshot", "VARCHAR(200)"),
+            ("category_name_snapshot", "VARCHAR(200)"),
             ("kitchen_dispatches", "JSON DEFAULT NULL"),
             ("prepared_quantity", "INTEGER NOT NULL DEFAULT 0"),
             ("item_time", "VARCHAR(20)"),
@@ -265,6 +272,7 @@ def _sync_schema_migrations(sync_conn):
             ("manual_price", "FLOAT"),
         ],
         "menu_items": [
+            ("show_on_customer_menu", "BOOLEAN NOT NULL DEFAULT TRUE"),
             ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
             ("is_stop_list", "BOOLEAN DEFAULT 0"),
             ("name_cyrillic", "VARCHAR(200)"),
@@ -345,6 +353,14 @@ def _sync_schema_migrations(sync_conn):
     except Exception:
         pass
 
+    inspector = inspect(sync_conn)
+    if inspector.has_table('restaurants') and any(
+        column['name'] == 'description' for column in inspector.get_columns('restaurants')
+    ):
+        sync_conn.execute(text(
+            "UPDATE restaurants SET description = '' WHERE TRIM(description) = :sample"
+        ), {'sample': "RestAron tizimini sinab ko'rish uchun namuna restoran"})
+
     # Yangi "sent_quantity" ustuni qo'shilganda: oshxonaga ALLAQACHON
     # yuborilgan qatorlarni yuborilgan deb belgilaymiz. Aks holda
     # yangilangandan keyin ochiq stollardagi barcha taomlar oshxonaga
@@ -414,6 +430,8 @@ def _backfill_dismissed_users(conn):
 def _sync_database_indexes(sync_conn):
     """SQLite jadvallari uchun zarur indekslar va unikal qisman indeksni yaratish"""
     indexes = [
+        ('ix_orders_restaurant_paid_closed', 'orders', ['restaurant_id','is_paid','closed_at'],
+         'CREATE INDEX IF NOT EXISTS ix_orders_restaurant_paid_closed ON orders(restaurant_id,is_paid,closed_at)'),
         ('ix_receipts_restaurant_created_id', 'receipt_archives', ['restaurant_id', 'created_at', 'id'],
          'CREATE INDEX IF NOT EXISTS ix_receipts_restaurant_created_id ON receipt_archives(restaurant_id, created_at, id)'),
         ("ix_orders_table_id", "orders", ["table_id"], "CREATE INDEX IF NOT EXISTS ix_orders_table_id ON orders(table_id)"),

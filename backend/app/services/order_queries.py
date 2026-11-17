@@ -202,6 +202,7 @@ class OrderQueryService:
                     service_fee_percent=order_fee_percent(order),
                     service_fee_amount=order.service_fee_amount or 0,
                     service_fee_fixed=order.service_fee_fixed or 0,
+                    delivery_fee_mode=order.delivery_fee_mode,
                     discount=order.discount or 0,
                     advance_amount=(order.advance_amount or 0) if order.is_paid else
                                    ((order.table.deposit_amount or 0) if order.table else 0),

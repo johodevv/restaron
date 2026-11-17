@@ -9,7 +9,7 @@ import asyncio
 from hashlib import sha256
 from collections import Counter
 from collections import deque
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 import json
 import os
 from pathlib import Path
@@ -32,6 +32,7 @@ def options():
     parser.add_argument('--keepalive', type=int, choices=[0, 1], default=1)
     parser.add_argument('--port', type=int, default=18085)
     parser.add_argument('--serve', action='store_true')
+    parser.add_argument('--printer-mode', choices=['simulated','loopback'], default='simulated')
     parser.add_argument('--profile', action='store_true')
     parser.add_argument('--trace', action='store_true')
     parser.add_argument('--protocol-trace', action='store_true')
@@ -69,7 +70,7 @@ def environment(state, secret):
     sys.path.insert(0, str(ROOT / 'backend'))
 
 
-async def seed():
+async def seed(printer_targets=None):
     from app.core.database import create_tables, AsyncSessionLocal, engine
     from app.core.security import get_password_hash
     from app.models import Restaurant, RestaurantSettings, Category, MenuItem, User, Table
@@ -78,10 +79,11 @@ async def seed():
     async with AsyncSessionLocal() as db:
         db.add(Restaurant(id=1, name='ISOLATED LOAD TEST', slug='isolated-load-test'))
         await db.flush()
+        targets=printer_targets or ['SIMULATED-HOT','SIMULATED-COLD','SIMULATED-BAR','SIMULATED-CASH']
         db.add(RestaurantSettings(restaurant_id=1, service_fee_percent=10,
             auto_print_kitchen=True, auto_print_customer_bill=True,
-            printer_kitchen1_name='SIMULATED-HOT', printer_kitchen2_name='SIMULATED-COLD',
-            printer_bar_name='SIMULATED-BAR', printer_customer_name='SIMULATED-CASH'))
+            printer_kitchen1_name=targets[0], printer_kitchen2_name=targets[1],
+            printer_bar_name=targets[2], printer_customer_name=targets[3]))
         db.add(Category(id=1, restaurant_id=1, name='SINOV'))
         await db.flush()
         for i, station in enumerate(('hot_kitchen', 'cold_kitchen', 'bar'), 1):
@@ -128,8 +130,38 @@ def serve(args):
     async def simulated_print(**kwargs):
         await asyncio.sleep(.005)
         return {'success': True}
-    printer.async_print_to_windows_printer = simulated_print
-    asyncio.run(seed())
+    network_records=[]
+    targets=[f'127.0.0.1:{args.port+i}' for i in range(1,5)] if args.printer_mode=='loopback' else None
+    if targets:
+        original_lifespan=app.router.lifespan_context
+        async def receive_receipt(reader,writer):
+            try:
+                first=await asyncio.wait_for(reader.readexactly(3),timeout=5)
+                if first[:2]==b'\x10\x04':
+                    while True:
+                        writer.write(b'\x12');await writer.drain()
+                        first=await reader.readexactly(3)
+                else:
+                    payload=first+await asyncio.wait_for(reader.read(),timeout=10)
+                    network_records.append({'port':writer.get_extra_info('sockname')[1],
+                        'bytes':len(payload),'sha256':sha256(payload).hexdigest()})
+            except (asyncio.IncompleteReadError,ConnectionError,asyncio.TimeoutError):
+                pass
+            finally:
+                writer.close()
+                try:await writer.wait_closed()
+                except ConnectionError:pass
+        @asynccontextmanager
+        async def loopback_lifespan(app):
+            async with AsyncExitStack() as stack:
+                for offset in range(1,5):
+                    server=await asyncio.start_server(receive_receipt,'127.0.0.1',args.port+offset)
+                    await stack.enter_async_context(server)
+                async with original_lifespan(app):yield
+        app.router.lifespan_context=loopback_lifespan
+    else:
+        printer.async_print_to_windows_printer = simulated_print
+    asyncio.run(seed(targets))
     @app.get('/acceptance/metadata')
     async def metadata():
         return {'pid': os.getpid(), 'isolated': True, 'physical_printing': False,
@@ -147,6 +179,10 @@ def serve(args):
         from app.core import print_telemetry
         return {'events':list(print_telemetry.events),
                 'discarded':max(0,print_telemetry.total_events-len(print_telemetry.events))}
+    @app.get('/acceptance/network-metrics')
+    async def network_metrics(x_test_secret: str = Header('')):
+        if not secrets.compare_digest(x_test_secret,marker['secret']):raise HTTPException(403)
+        return {'mode':args.printer_mode,'receipts':network_records}
     @app.get('/acceptance/background-metrics')
     async def background_metrics(x_test_secret: str = Header('')):
         if not secrets.compare_digest(x_test_secret, marker['secret']):
@@ -230,7 +266,7 @@ async def load(args, process):
     if metadata.get('run_id') != sha256(marker['secret'].encode()).hexdigest():
         raise RuntimeError('Another server owns the test port; it was not used for load')
     server = psutil.Process(metadata['pid'])  # Actual PID, never the Windows venv launcher.
-    result = {'method': 'TCP; distinct waiter identities; authenticated WebSockets; real lifespan, worker and maintenance enabled; printer transport simulated; loopback, not Wi-Fi',
+    result = {'method': ('TCP; distinct waiter identities; authenticated WebSockets; real lifespan, worker and maintenance enabled; ' + ('real ESC/POS and TCP transport to loopback printer emulator' if args.printer_mode=='loopback' else 'printer transport simulated') + '; loopback, not Wi-Fi'),
               'keepalive': bool(args.keepalive), 'server_pid': server.pid,
               'profiled': args.profile, 'trace_enabled': args.trace,
               'keepalive_expiry': args.keepalive_expiry,
@@ -239,6 +275,7 @@ async def load(args, process):
               'sqlite_pool_size': args.sqlite_pool_size,
               'sqlite_max_overflow': args.sqlite_max_overflow,
               'screen_mode': args.screen_mode,
+              'printer_mode': args.printer_mode,
               'maintenance_interval_seconds': args.maintenance_interval,
               'post_login_idle_seconds': args.post_login_idle,
               'sniffio_available': __import__('importlib.util', fromlist=['find_spec']).find_spec('sniffio') is not None,
@@ -463,6 +500,15 @@ async def load(args, process):
             metrics=await status_client.get('/acceptance/print-metrics', headers={'X-Test-Secret':marker['secret']})
             metrics.raise_for_status()
             (args.state/'print_lifecycle.json').write_text(json.dumps(metrics.json(),indent=2),encoding='utf-8')
+            network=await status_client.get('/acceptance/network-metrics',headers={'X-Test-Secret':marker['secret']})
+            network.raise_for_status()
+            network_data=network.json()
+            (args.state/'network_receipts.json').write_text(json.dumps(network_data,indent=2),encoding='utf-8')
+            if args.printer_mode=='loopback':
+                result['network_receipts']=len(network_data['receipts'])
+                result['verified']=bool(result['verified'] and len(network_data['receipts'])==expected*4
+                    and all(row['bytes']>0 for row in network_data['receipts'])
+                    and sorted(Counter(row['port'] for row in network_data['receipts']).values())==[expected]*4)
         if args.maintenance_interval < 3600:
             result['verified'] = bool(result['verified'] and result['backup']
                 and result['backup']['last_success_at'] and not result['backup']['last_error'])
@@ -534,6 +580,7 @@ def main():
                '--maintenance-interval', str(args.maintenance_interval),
                '--sqlite-pool-size', str(args.sqlite_pool_size),
                '--sqlite-max-overflow', str(args.sqlite_max_overflow)]
+    command += ['--printer-mode',args.printer_mode]
     if args.profile:
         command.append('--profile')
     if args.protocol_trace:

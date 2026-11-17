@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
 import { useWebSocket } from '../context/WebSocketContext';
 import { useLanguage } from '../context/LanguageContext';
 import { posLabel } from '../utils/posLabels';
@@ -9,26 +8,19 @@ import ThemePickerModal from './ThemePickerModal';
 import { useNavigationOverlay } from '../hooks/useNavigationOverlay';
 import {
   Palette,
-  ShoppingBag,
   BellRing,
   LogOut,
-  User,
-  Clock,
-  Receipt
+  Languages,
 } from 'lucide-react';
 
 export const Navbar = ({
   tableInfo,
-  onOpenCart,
   onOpenCallWaiter,
-  onOpenBill,
   currentView,
   onNavigate,
   onReturnToLanding,
-  activeOrderId,
 }) => {
   const { user, logout } = useAuth();
-  const { totalCount } = useCart();
   const { connected } = useWebSocket();
   const { lang, setLang } = useLanguage();
   const label = text => posLabel(text, lang);
@@ -80,59 +72,15 @@ export const Navbar = ({
 
           {/* Action Items */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Customer specific navigation */}
-            {!user && activeOrderId && (
-              <button
-                onClick={() => onNavigate && onNavigate(currentView === 'tracker' ? 'menu' : 'tracker')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all ${
-                  currentView === 'tracker'
-                    ? 'bg-theme-primary/20 border-theme-primary text-theme-primary'
-                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 animate-pulse'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">
-                  {label(currentView === 'tracker' ? 'Menyuga qaytish' : 'Buyurtma holati')}
-                </span>
-              </button>
-            )}
-
-            {/* Customer Live Bill Button */}
-            {tableInfo && !user && onOpenBill && (
-              <button
-                onClick={onOpenBill}
-                title={label('Mening hisobim (Chek)')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-theme-border/70 hover:border-theme-primary/50 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition-all"
-              >
-                <Receipt className="w-3.5 h-3.5 text-theme-primary" />
-                <span className="hidden sm:inline">{label('Hisob (Chek)')}</span>
-              </button>
-            )}
-
-            {/* 4 Languages Switcher (UZ | ЎЗ | RU | EN) */}
-            <div className="app-navbar-languages relative flex items-center bg-black/40 rounded-xl p-0.5 border border-theme-border/60">
-              {[
-                { code: 'uz', label: 'UZ' },
-                { code: 'oz', label: 'ЎЗ' },
-                { code: 'ru', label: 'RU' },
-                { code: 'en', label: 'EN' },
-              ].map(({ code, label }) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  aria-pressed={lang === code}
-                  className={`px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition-all ${
-                    lang === code
-                      ? 'bg-amber-500 text-black shadow-sm'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                  title={code === 'oz' ? "Ўзбекча (Кирилл - Салом)" : code === 'uz' ? "O'zbekcha (Lotin)" : code === 'ru' ? "Русский" : "English"}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <label className="app-navbar-languages inline-flex items-center gap-1 rounded-xl px-2 border border-theme-border/60 bg-black/20 text-theme-text">
+              <Languages className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only">{label('Tilni tanlash')}</span>
+              <select value={lang} onChange={event => setLang(event.target.value)}
+                className="min-h-[44px] w-14 bg-transparent text-xs font-bold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary rounded">
+                {[['uz', 'UZ'], ['oz', 'ЎЗ'], ['ru', 'RU'], ['en', 'EN']].map(([code, title]) =>
+                  <option key={code} value={code} className="bg-theme-surface text-theme-text">{title}</option>)}
+              </select>
+            </label>
 
             {/* Theme switcher */}
             <button
@@ -143,7 +91,7 @@ export const Navbar = ({
               <Palette className="w-4 h-4 text-theme-primary" />
             </button>
 
-            {/* Customer specific: Chaqirish & Savatcha */}
+            {/* Customer waiter call */}
             {tableInfo && !user && (
               <>
                 <button
@@ -154,17 +102,6 @@ export const Navbar = ({
                   <span>{label('Ofitsiant chaqirish')}</span>
                 </button>
 
-                <button
-                  onClick={onOpenCart}
-                  className="relative p-2.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white shadow-glow transition-all"
-                >
-                  <ShoppingBag className="w-4 h-4" />
-                  {totalCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center animate-pulse">
-                      {totalCount}
-                    </span>
-                  )}
-                </button>
               </>
             )}
 
@@ -187,18 +124,7 @@ export const Navbar = ({
                   <LogOut className="w-4 h-4" />
                 </button>
               </div>
-            ) : (
-              <button
-                onClick={() => onNavigate && onNavigate('login')}
-                /* Mijoz stolda o'tirganda telefonda bu tugma kerak emas va
-                   yuqori panelni siqib qo'yadi — faqat kattaroq ekranda
-                   yoki bosh sahifada ko'rsatamiz. */
-                className={`${tableInfo ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/10 text-white transition-all shadow-sm`}
-              >
-                <User className="w-3.5 h-3.5 text-theme-primary" />
-                <span>{label('Xodimlar')}</span>
-              </button>
-            )}
+            ) : null}
           </div>
         </div>
       </header>

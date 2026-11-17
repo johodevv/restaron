@@ -154,7 +154,7 @@ async def _claim_print_jobs(job_ids):
     job_ids = list(dict.fromkeys(job_ids))
     if not job_ids:
         return []
-    async with write_session() as session:
+    async with write_session(priority=True) as session:
         order_exists = select(Order.id).where(
             Order.id == PrintJob.order_id,
             Order.restaurant_id == PrintJob.restaurant_id).exists()
@@ -220,7 +220,7 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
     should_send_ok = False
     pending_count = 0
 
-    async with write_session() as session:
+    async with write_session(priority=True) as session:
         if success:
             completed = await session.execute(update(PrintJob).where(
                 PrintJob.id == job_id, PrintJob.status == 'printing'

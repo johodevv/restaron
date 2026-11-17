@@ -55,6 +55,8 @@ class RestaurantSettings(Base):
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"),
                           unique=True, nullable=False)
 
+    inventory_checkout_policy = Column(String(8), nullable=False, default="off", server_default="off")
+
     # Narxlarni ko'rsatish/yashirish
     show_prices = Column(Boolean, default=True)
 

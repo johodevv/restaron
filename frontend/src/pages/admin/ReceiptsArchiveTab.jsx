@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
+import {useReportPeriod} from './reports/ReportPeriodContext';
 import { reportDateRange } from '../../utils/reportDates';
 import {
   Receipt,
@@ -19,6 +20,7 @@ import {
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
 
 export const ReceiptsArchiveTab = ({ restaurantId }) => {
+  const period=useReportPeriod();
   const [receipts, setReceipts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -38,7 +40,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   };
 
   useEffect(() => {
-    if (dateMode !== 'today') return;
+    if (period.shared || dateMode !== 'today') return;
     const update = () => {
       const today = reportDateRange('today');
       if (fromDay !== today.start) {
@@ -74,8 +76,8 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
     try {
       const params = new URLSearchParams({ restaurant_id: restaurantId, limit: '100', offset: String(page * 100) });
       if (submittedSearch) params.append('search', submittedSearch);
-      if (fromDay) params.append('from_day', fromDay);
-      if (toDay) params.append('to_day', toDay);
+      if(period.shared){params.set('from_at',period.range.from);params.set('to_at',period.range.to);}
+      else {if (fromDay) params.append('from_day', fromDay);if (toDay) params.append('to_day', toDay);}
       if (receiptType) params.append('receipt_type', receiptType);
       if (paymentMethod) params.append('payment_method', paymentMethod);
 
@@ -92,7 +94,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   useEffect(() => {
     fetchReceipts();
     return () => { requestRef.current += 1; };
-  }, [restaurantId, receiptType, paymentMethod, fromDay, toDay, submittedSearch, page]);
+  }, [restaurantId, receiptType, paymentMethod, fromDay, toDay, submittedSearch, page, period.range.from, period.range.to, period.revision]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -148,7 +150,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-3 text-xs text-emerald-300">
         <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-400" />
         <div>
-          <span className="font-bold">O'zgarmas Xavfsiz Saqlov:</span> Har bir chekning to'liq termo-shakl matni, to'lov turlari va ofitsiant imzosi arxivlangan. Soliq va ichki taftish tekshiruvlari uchun to'liq mos keladi.
+          <span className="font-bold">O'zgarmas Xavfsiz Saqlov:</span> Har bir chekning to'liq termo-shakl matni, to'lov turlari va ofitsiant imzosi arxivlangan. Ichki tekshiruv uchun saqlangan nusxalar.
         </div>
       </div>
 
@@ -206,7 +208,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-2xl bg-black/40 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-theme-muted">Sanadan (Toshkent)
+          {!period.shared&&<><label className="text-xs text-theme-muted">Sanadan (Toshkent)
             <input type="date" aria-label="Boshlanish sanasi" value={fromDay} onChange={e => selectDates('custom', { start: e.target.value, end: toDay })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
           </label>
           <label className="text-xs text-theme-muted">Sanagacha (shu kun ham)
@@ -214,6 +216,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
           </label>
           <button type="button" aria-pressed={dateMode === 'today'} onClick={() => selectDates('today', reportDateRange('today'))} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">Bugun</button>
           <button type="button" aria-pressed={dateMode === 'all'} onClick={() => selectDates('all', { start: '', end: '' })} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">Barcha kunlar</button>
+          </>}
           {/* Receipt Type Filter */}
           <select
             value={receiptType}

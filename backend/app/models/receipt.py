@@ -69,6 +69,14 @@ class ShiftReport(Base):
     Smena hisoboti (X-Hisobot va Z-Hisobot — Kassa yopilishi)
     """
     __tablename__ = "shift_reports"
+    counted_cash = Column(Float, nullable=True)
+    opening_cash = Column(Float, nullable=True)
+    other_cash_in = Column(Float, nullable=True)
+    other_cash_out = Column(Float, nullable=True)
+    expected_cash = Column(Float, nullable=True)
+    cash_difference = Column(Float, nullable=True)
+    counted_at = Column(UTCDateTime(), nullable=True)
+    counted_by_name = Column(String(200), nullable=True)
 
     id = Column(Integer, primary_key=True, index=True)
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)

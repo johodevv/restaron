@@ -12,12 +12,17 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import api from '../../utils/api';
+import { useLanguage } from '../../context/LanguageContext';
+import { tableDisplayName } from '../../utils/tableDirectory';
+import { posLabel } from '../../utils/posLabels';
 
 export const TableWaitingVerification = ({
   tableInfo,
   onUnlocked,
   onReturnToLanding,
 }) => {
+  const { lang } = useLanguage();
+  const tableName = tableDisplayName(tableInfo, text => posLabel(text, lang));
   const wsContext = useWebSocket();
   const addEventListener = wsContext?.addEventListener;
   const playChime = wsContext?.playChime;
@@ -69,6 +74,7 @@ export const TableWaitingVerification = ({
     try {
       await api.post('/orders/call-waiter', {
         table_id: tableInfo?.id,
+        qr_token: tableInfo?.qr_token,
         note: `Mijoz stolni ochishni kutmoqda (Kodi: ${pinCode})`,
       });
       setCallSent(true);
@@ -99,7 +105,7 @@ export const TableWaitingVerification = ({
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Dunyo Choyxonasi • Stol #{tableInfo?.number}</span>
+            <span>Dunyo Choyxonasi • {tableName}</span>
           </div>
 
           <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight pt-1">

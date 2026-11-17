@@ -26,20 +26,28 @@ class MenuService:
         await db.refresh(category)
         return CategoryResponse.model_validate(category)
 
-    async def list_categories(self, restaurant_id: int):
+    async def list_categories(self, restaurant_id: int, customer_only=False):
         db = self.db
+        query=select(Category)
+        if customer_only:
+            query=query.where(Category.show_on_landing==True)
         result = await db.execute(
-            select(Category)
+            query
             .where(Category.restaurant_id == restaurant_id, Category.is_active == True)
             .order_by(Category.sort_order, Category.id)
         )
         return [CategoryResponse.model_validate(c) for c in result.scalars().all()]
 
-    async def get_category_with_items(self, category_id: int):
+    async def get_category_with_items(self, category_id: int, customer_only=False):
         db = self.db
+        query=select(Category)
+        condition=MenuItem.is_deleted==False
+        if customer_only:
+            query=query.where(Category.show_on_landing==True,Category.is_active==True)
+            condition=condition & (MenuItem.is_available==True) & (MenuItem.is_stop_list==False) & (MenuItem.show_on_customer_menu==True)
         result = await db.execute(
-            select(Category)
-            .options(selectinload(Category.items), with_loader_criteria(MenuItem, MenuItem.is_deleted == False))
+            query
+            .options(selectinload(Category.items), with_loader_criteria(MenuItem, condition))
             .where(Category.id == category_id)
         )
         category = result.scalar_one_or_none()
@@ -48,7 +56,7 @@ class MenuService:
         return CategoryWithItems.model_validate(category)
 
     async def get_full_menu(self, restaurant_id: int):
-        """Mijoz QR orqali kirganida to'liq menyuni oladi (auth kerak emas)"""
+        """Complete menu used by staff, including items hidden from customers."""
         db = self.db
         result = await db.execute(
             select(Category)
@@ -57,6 +65,22 @@ class MenuService:
             .order_by(Category.sort_order)
         )
         return [CategoryWithItems.model_validate(c) for c in result.scalars().all()]
+
+    async def get_customer_menu(self, restaurant_id: int):
+        result = await self.db.execute(
+            select(Category)
+            .where(Category.restaurant_id == restaurant_id,
+                   Category.is_active == True, Category.show_on_landing == True)
+            .options(selectinload(Category.items), with_loader_criteria(
+                MenuItem, (MenuItem.is_deleted == False)
+                & (MenuItem.is_available == True)
+                & (MenuItem.is_stop_list == False)
+                & (MenuItem.show_on_customer_menu == True)))
+            .execution_options(populate_existing=True)
+            .order_by(Category.sort_order, Category.id)
+        )
+        return [CategoryWithItems.model_validate(category)
+                for category in result.scalars().all() if category.items]
 
     async def update_category(self, category_id: int, payload: CategoryUpdate, current_user: User=None):
         db = self.db
@@ -136,6 +160,8 @@ class MenuService:
         if not item:
             raise HTTPException(status_code=404, detail="Taom topilmadi")
         data = payload.model_dump(exclude_unset=True)
+        if 'show_on_customer_menu' in data and data['show_on_customer_menu'] is None:
+            raise HTTPException(422, "Mijoz menyusida ko‘rsatish tanlovi bo‘sh bo‘lmasligi kerak")
         if 'price' in data and data['price'] is None:
             raise HTTPException(422, "Taom narxi bo'sh bo'lishi mumkin emas")
         if 'kitchen_station' in data:
@@ -200,5 +226,6 @@ class MenuService:
                     "message": f"Taom '{item.name}' {'stop-listga kiritildi (tugadi)' if item.is_stop_list else 'stop-listdan chiqarildi'}",
                 }
             )
+            await manager.broadcast_menu_updated(item.category.restaurant_id)
 
         return MenuItemResponse.model_validate(item)

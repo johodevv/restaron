@@ -34,3 +34,41 @@ async def test_manual_busy_without_account_has_no_invented_start_time(env):
     response=await req('GET',f'/tables/{rid}')
     assert response.status_code==200
     assert response.json()['occupied_since'] is None
+    assert response.json()['is_occupied'] is False
+    assert response.json()['status'] == 'available'
+
+
+@pytest.mark.parametrize('direct_access', [True, False])
+async def test_qr_scan_does_not_occupy_an_empty_table_or_cancel_reservation(env, monkeypatch, direct_access):
+    from unittest.mock import AsyncMock
+    from app.websockets.manager import manager
+
+    rid, req, _ = env
+    assert (await req('PATCH', f'/restaurants/{rid}/settings', {'direct_qr_access': direct_access})).status_code == 200
+    signal = AsyncMock()
+    monkeypatch.setattr(manager, 'broadcast_to_roles', signal)
+    for state in ('available', 'reserved', 'maintenance'):
+        async with AsyncSessionLocal() as db:
+            table = await db.get(Table, rid)
+            table.status = state
+            table.is_unlocked = False
+            await db.commit()
+        scanned = await req('GET', f'/tables/scan/qr-{rid}', role=None)
+        assert scanned.status_code == 200, scanned.text
+        assert scanned.json()['is_unlocked'] is direct_access
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(Table, rid)).status.value == state
+        card = (await req('GET', f'/tables/{rid}')).json()
+        assert card['status'] == state and not card['is_occupied']
+        assert card['open_orders_count'] == 0 and card['occupied_since'] is None
+    assert all(call.args[2]['type'] == 'table_guest_arrived' for call in signal.await_args_list)
+
+
+async def test_qr_scan_keeps_a_real_open_account_occupied(env):
+    rid, req, create = env
+    order = await create()
+    scanned = await req('GET', f'/tables/scan/qr-{rid}', role=None)
+    assert scanned.status_code == 200
+    card = (await req('GET', f'/tables/{rid}')).json()
+    assert card['is_occupied'] and card['open_orders_count'] == 1
+    assert card['active_order_id'] == order['id']

@@ -331,7 +331,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       // Update restaurant info
       await api.patch(`/restaurants/${restaurantId}`, {
         name: restaurantName.trim() || undefined,
-        description: restaurantDescription.trim() || undefined,
+        description: restaurantDescription.trim(),
         address: restaurantAddress.trim() || undefined,
         phone: restaurantPhone.trim() || undefined,
       });

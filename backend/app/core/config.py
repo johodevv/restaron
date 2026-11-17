@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     DB_POOL_RECYCLE: int = 1800
     SQLITE_POOL_SIZE: int = Field(default=10, ge=1, le=30)
     SQLITE_MAX_OVERFLOW: int = Field(default=10, ge=0, le=30)
+    # Per DLE/EOT reply during printing. Manual health checks retain their longer probe.
+    LAN_PRINT_STATUS_TIMEOUT: float = Field(default=0.35, ge=0.1, le=2.0)
 
     # JWT
     SECRET_KEY: str = ""
