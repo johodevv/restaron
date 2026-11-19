@@ -120,6 +120,8 @@ class OrderItem(Base):
     order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
     menu_item_id = Column(Integer, ForeignKey("menu_items.id"), nullable=False)
     name_snapshot = Column(String(200), nullable=True)
+    added_by_name = Column(String(100), nullable=True)
+    added_by_user_id = Column(Integer, nullable=True)
     category_name_snapshot = Column(String(200), nullable=True)
     kitchen_dispatches = Column(JSON, nullable=True)
 

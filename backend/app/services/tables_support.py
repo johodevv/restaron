@@ -170,7 +170,7 @@ async def table_responses_with_accounts(db, tables):
     if not ids:
         return []
     from app.core.table_assignment import open_accounts, owner_id
-    accounts = await open_accounts(db, ids)
+    accounts = await open_accounts(db, ids, for_display=True)
     owner_ids = {owner_id(table, accounts[table.id]) for table in tables} - {None}
     # Open accounts already join the waiter name. Only empty claims or an
     # explicit assignment differing from the account owner need a lookup.

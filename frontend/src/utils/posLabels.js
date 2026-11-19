@@ -1,6 +1,23 @@
-import { latinToCyrillic } from '../context/LanguageContext';
+import { latinToCyrillic } from './latinToCyrillic.js';
+import interfaceLabels from './interfaceLabels.json';
 
 const labels = [
+  ['Dunyo Choyxonasi — Rasmiy Menyu', 'Чайхана «Дунё» — официальное меню', 'Dunyo Teahouse — Official Menu'],
+  ['Yakuniy smena (Z)', 'Закрытие смены (Z)', 'Shift close (Z)'], ['Joriy smena (X)', 'Текущая смена (X)', 'Current shift (X)'],
+  ['Buyurtma topilmadi', 'Заказ не найден', 'Order not found'], ['Taom topilmadi', 'Блюдо не найдено', 'Dish not found'],
+  ['Element topilmadi', 'Позиция не найдена', 'Item not found'], ['Stol topilmadi yoki faol emas', 'Стол не найден или неактивен', 'Table not found or inactive'],
+  ['Oxirgi 24 soat', 'Последние 24 часа', 'Last 24 hours'], ['Oxirgi 3 kun', 'Последние 3 дня', 'Last 3 days'],
+  ['Oxirgi 7 kun', 'Последние 7 дней', 'Last 7 days'], ['Shu hafta', 'Эта неделя', 'This week'],
+  ['Shu oy', 'Этот месяц', 'This month'], ['O‘tgan oy', 'Прошлый месяц', 'Last month'],
+  ['Umumiy yakun', 'Общий итог', 'Summary'], ['To‘lovlar', 'Платежи', 'Payments'], ['Kunlar', 'По дням', 'By day'],
+  ['To‘lov turlari', 'Способы оплаты', 'Payment methods'], ['Buyurtma turlari', 'Типы заказов', 'Order types'],
+  ['Bekor qilishlar', 'Отмены', 'Cancellations'], ['Xizmatlar', 'Услуги', 'Services'], ['Smenalar', 'Смены', 'Shifts'],
+  ['Ha', 'Да', 'Yes'], ['Yo‘q', 'Нет', 'No'], ['dona', 'шт.', 'pcs'], ['taom nomi', 'Название блюда', 'Dish name'],
+  ['Xona','Комната','Room'], ['Kocha','Улица','Outdoor'], ['Ko‘cha','Улица','Outdoor'],
+  ['Balkon','Балкон','Balcony'], ['Terassa','Терраса','Terrace'], ['Terrassa','Терраса','Terrace'],
+  ['Noma’lum davr','Неизвестный период','Unknown period'], ['Sana va vaqtni to‘ldiring','Введите дату и время','Enter date and time'],
+  ['Sana yoki vaqt noto‘g‘ri','Некорректная дата или время','Invalid date or time'],
+  ['Davr musbat va 366 kundan oshmagan bo‘lishi kerak','Выберите период от одного момента до другого длительностью не более 366 дней','Choose a positive period of up to 366 days'],
   ['Batafsil hisobotlar', 'Подробные отчёты', 'Detailed reports'],
   ['Hisobot bo‘limlari', 'Разделы отчётов', 'Report sections'],
   ['Dastavka ustamasi', 'Доплата за доставку', 'Delivery surcharge'],
@@ -157,5 +174,20 @@ const labels = [
   ['Stol qidirish', 'Найти стол', 'Find table'], ['Stol #', 'Стол №', 'Table #'],
   ['Taom qidirish...', 'Найти блюдо...', 'Search dishes...'],
 ];
-const translations = Object.fromEntries(labels.map(([uz, ru, en, oz]) => [uz, { ru, en, oz }]));
-export const posLabel = (text, lang) => translations[text]?.[lang] ?? (lang === 'oz' ? latinToCyrillic(text) : text);
+const normalize = text => text.trim().replace(/[’‘ʻʼ`]/g, "'").replace(/\s+/g, ' ').toLowerCase();
+const translations = new Map([...interfaceLabels, ...labels].map(([uz, ru, en, oz]) => [normalize(uz), { ru, en, oz }]));
+
+export function posLabel(text, lang) {
+  if (typeof text !== 'string' || lang === 'uz' || !text.trim()) return text;
+  const translated = translations.get(normalize(text))?.[lang];
+  if (translated === undefined) return lang === 'oz' ? latinToCyrillic(text) : text;
+  return text.replace(/\S[\s\S]*\S|\S/, () => translated);
+}
+
+export function formatUiLabel(text, lang, ...values) {
+  const label = posLabel(text, lang);
+  if (!values.length || typeof label !== 'string') return label;
+  return label.replace(/\{(\d+)\}/g, (marker, index) =>
+    index < values.length ? String(values[index]) : marker
+  );
+}

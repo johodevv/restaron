@@ -73,10 +73,7 @@ async def test_partial_decrease_reprint_and_final_cancel_keep_dispatched_routes(
     assert set(kitchen[0]['items'][0]['kitchen_stations']) == {'hot_kitchen', 'cold_kitchen'}
     async with AsyncSessionLocal() as db:
         jobs = (await db.scalars(select(PrintJob).where(PrintJob.order_id == order['id']))).all()
-        cancellations = {j.printer_name: j.raw_text for j in jobs if j.ticket_type == 'cancel'}
-        assert '-2' in cancellations['TEST-USB']
-        assert all('-1' in cancellations[p] for p in ('192.0.2.10', '192.0.2.11'))
-        assert len(cancellations) == 3
+        assert len(jobs) == 3 and all(j.ticket_type != 'cancel' for j in jobs)
         for job in jobs:
             job.status = 'done'
         await db.commit()
@@ -86,10 +83,7 @@ async def test_partial_decrease_reprint_and_final_cancel_keep_dispatched_routes(
         ('192.0.2.10', 3), ('192.0.2.11', 3)}
     assert (await req('DELETE', item)).status_code == 200
     async with AsyncSessionLocal() as db:
-        cancels = (await db.scalars(select(PrintJob).where(PrintJob.ticket_type == 'cancel')
-                                   .order_by(PrintJob.id.desc()).limit(2))).all()
-        assert {j.printer_name for j in cancels} == {'192.0.2.10', '192.0.2.11'}
-        assert all('-3' in j.raw_text for j in cancels)
+        assert await db.scalar(select(PrintJob.id).where(PrintJob.order_id == order['id'], PrintJob.ticket_type == 'cancel')) is None
 
 
 @pytest.mark.parametrize('has_source', [True, False])
@@ -112,10 +106,8 @@ async def test_legacy_kitchen_line_uses_exact_archive_or_preserves_order(env, ha
     response = await req('DELETE', f"/orders/{order['id']}/items/{item_id}")
     async with AsyncSessionLocal() as db:
         cancel = await db.scalar(select(PrintJob).where(PrintJob.order_id == order['id'], PrintJob.ticket_type == 'cancel'))
-        if has_source:
-            assert response.status_code == 200 and cancel.printer_name == '192.0.2.10', response.text
-        else:
-            assert response.status_code == 409 and cancel is None and await db.get(OrderItem, item_id) is not None
+        assert response.status_code == 200, response.text
+        assert cancel is None and await db.get(OrderItem, item_id) is None
 
 
 async def test_queue_details_manual_resolution_and_scopes(env):

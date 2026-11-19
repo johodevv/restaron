@@ -16,7 +16,7 @@ def test_unknown_disk_space_is_not_reported_as_unlimited_free_space(monkeypatch)
 
 
 @pytest.mark.anyio
-async def test_worker_start_keeps_recently_printed_old_jobs_and_unresolved_jobs(env, monkeypatch):
+async def test_worker_start_keeps_recently_printed_old_jobs_and_unresolved_jobs(env):
     rid,_,_ = env
     from app.core import printer_queue
     now = datetime.now(timezone.utc)
@@ -31,8 +31,7 @@ async def test_worker_start_keeps_recently_printed_old_jobs_and_unresolved_jobs(
         db.add_all([recent,expired,uncertain]); await db.commit()
         identities = recent.id,expired.id,uncertain.id
     # Run only startup recovery, without sending any physical jobs.
-    monkeypatch.setattr(printer_queue,'_running',False)
-    await printer_queue._worker_loop()
+    await printer_queue._recover_queue_on_startup()
     async with AsyncSessionLocal() as db:
         assert await db.get(PrintJob,identities[0]) is not None
         assert await db.get(PrintJob,identities[1]) is None

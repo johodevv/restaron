@@ -1,3 +1,4 @@
+import { useLanguage } from '../../context/LanguageContext';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
 import { createPortal } from 'react-dom';
@@ -11,7 +12,6 @@ import { useWebSocket } from '../../context/WebSocketContext';
 import BillModal from '../../components/BillModal';
 import CheckoutModal from '../../components/CheckoutModal';
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
-import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import TablesTab from './TablesTab';
 import StaffDismissDialog from '../../components/StaffDismissDialog';
 import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
@@ -75,27 +75,11 @@ import {
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
+  const { ui, getLocalizedName } = useLanguage();
   const panelRef = useRef(null);
   const { user } = useAuth();
   const { activeThemes, setActiveThemes, allThemes } = useTheme();
   const { addEventListener, playChime } = useWebSocket();
-  const [activePrintAlert, setActivePrintAlert] = useState(null);
-  const [reprintingJobId, setReprintingJobId] = useState(null);
-  const reprintLockRef = useRef(false);
-  const reprintKitchenTicket = async ticket => {
-    if (reprintLockRef.current) return;
-    reprintLockRef.current = true;
-    setReprintingJobId(ticket.job_id);
-    try {
-      await api.post(`/receipts/print-jobs/${ticket.job_id}/reprint`, {});
-      alert('TAKROR chek asl oshxona printeri navbatiga qo‘shildi.');
-    } catch (error) {
-      alert(error.message || 'Chek qayta chiqarilishi tasdiqlanmadi.');
-    } finally {
-      reprintLockRef.current = false;
-      setReprintingJobId(null);
-    }
-  };
   const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
   useEffect(() => {
@@ -174,6 +158,7 @@ export const AdminDashboard = () => {
   const [showDishModal, setShowDishModal] = useState(false);
   const [editingDish, setEditingDish] = useState(null);
   const [dishName, setDishName] = useState('');
+  const [dishTranslations, setDishTranslations] = useState({});
   const [dishNameCyrillic, setDishNameCyrillic] = useState('');
   const [dishPrice, setDishPrice] = useState('');
   const [dishCategory, setDishCategory] = useState('');
@@ -257,12 +242,13 @@ export const AdminDashboard = () => {
   useEffect(() => {
     const refresh = createRefreshScheduler(async () => {
       // The POS child owns its own snapshot. Only these parent views use this data.
-      if (!['overview', 'tables'].includes(visibleTabRef.current)) return;
+      const view = visibleTabRef.current;
+      if (!['overview', 'tables'].includes(view)) return;
       try {
         const [tablesData, ordersData, callsData] = await Promise.all([
           api.get(`/tables/?restaurant_id=${restaurantId}`).catch(() => null),
-          api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300`).catch(() => null),
-            (user?.role === 'cashier' ? Promise.resolve([]) : api.get(`/orders/calls?restaurant_id=${restaurantId}`)).catch(() => null),
+          view === 'tables' ? api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300`).catch(() => null) : null,
+          view === 'overview' && user?.role !== 'cashier' ? api.get(`/orders/calls?restaurant_id=${restaurantId}`).catch(() => null) : null,
         ]);
         if (refresh.disposed) return;
         if (tablesData) setTables(tablesData);
@@ -281,9 +267,15 @@ export const AdminDashboard = () => {
     if (tab === 'overview' || tab === 'tables') refreshOrdersAndTables();
   }, [tab, refreshOrdersAndTables]);
 
+  const needsManagementData = ['tables', 'staff', 'settings', 'menu'].includes(tab);
+  const loadedManagementFor = useRef(null);
   useEffect(() => {
+    if (!needsManagementData || loadedManagementFor.current === restaurantId) return;
+    loadedManagementFor.current = restaurantId;
     loadAll();
+  }, [needsManagementData, restaurantId]);
 
+  useEffect(() => {
     const unsubscribe = addEventListener('*', (event) => {
       if (event.type === 'kitchen_item_cancelled' && user?.role !== 'cashier') {
         setKitchenCancellation(event);
@@ -343,7 +335,7 @@ export const AdminDashboard = () => {
       await api.post(`/tables/${tableId}/unlock`, {});
       await loadAll();
     } catch (err) {
-      alert(err.message || 'Stolni tasdiqlashda xatolik yuz berdi');
+      alert((ui(err.message) || ui('Stolni tasdiqlashda xatolik yuz berdi')));
     }
   };
 
@@ -366,7 +358,7 @@ export const AdminDashboard = () => {
       setStaffToDismiss(null);
       setStaffNotice({ type: 'success', message: staffPurge
         ? 'Akkaunt o‘chirildi. Savdo va ish tarixi saqlandi.'
-        : `${target.full_name || target.username} bo‘shatildi. Ish tarixi saqlandi.` });
+        : ui("{0} bo‘shatildi. Ish tarixi saqlandi.", target.full_name || target.username) });
     } catch (err) {
       setStaffDismissError(err.message || 'Amal bajarilmadi. Qayta urinib ko‘ring.');
     } finally { setStaffActionLoading(null); }
@@ -378,7 +370,7 @@ export const AdminDashboard = () => {
       await api.post(`/orders/calls/${callId}/resolve`);
       await loadAll();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -388,13 +380,13 @@ export const AdminDashboard = () => {
       const orders = await api.get(`/orders/table/${t.id}/active`);
       const open = (orders || []).find((o) => !o.is_paid);
       if (!open) {
-        alert(`Stol #${t.number} da to'lanmagan buyurtma yo'q.`);
+        alert(ui("Stol #{0} da to'lanmagan buyurtma yo'q.", t.number));
         return;
       }
-      setCheckoutTableLabel(`Stol #${t.number}`);
+      setCheckoutTableLabel(ui("Stol #{0}", t.number));
       setCheckoutOrder(open);
     } catch (err) {
-      alert(err.message || 'Buyurtmani olishda xatolik');
+      alert((ui(err.message) || ui('Buyurtmani olishda xatolik')));
     }
   };
 
@@ -412,14 +404,14 @@ export const AdminDashboard = () => {
       if (res?.raw_text) {
         setThermalRawText(res.raw_text);
         setThermalPrintDocument(res.print_document || null);
-        setThermalTitle(`Hisob Cheki — Stol #${tableNumber}`);
+        setThermalTitle(ui("Hisob Cheki — Stol #{0}", tableNumber));
         setThermalOpen(true);
       }
       if (!res?.success) {
-        alert(res?.message || `Printerga yuborib bo'lmadi. Chek ekranda ko'rsatildi.`);
+        alert((ui(res?.message) || ui(`Printerga yuborib bo'lmadi. Chek ekranda ko'rsatildi.`)));
       }
     } catch (err) {
-      alert(`Chek chiqarishda xatolik: ` + (err.message || ''));
+      alert((ui(`Chek chiqarishda xatolik: `) + (ui(err.message) || '')));
     }
   };
 
@@ -428,14 +420,6 @@ export const AdminDashboard = () => {
     const unsub = addEventListener('*', (event) => {
       if (event.type === 'kitchen_ticket' || event.type === 'order_to_kitchen') {
         if (playChime) playChime('urgent');
-        setActivePrintAlert({
-          table: event.table_number || event.table_id || '—',
-          waiter: event.waiter_name || 'Ofitsiant',
-          tickets: event.tickets || [],
-          raw_text: event.raw_text,
-          print_document: event.print_document || null,
-          time: new Date().toLocaleTimeString(),
-        });
       }
     });
     return () => unsub();
@@ -508,7 +492,7 @@ export const AdminDashboard = () => {
       setShowCategoryModal(false);
       loadAll();
     } catch (err) {
-      alert(err.message || 'Kategoriyani saqlashda xatolik');
+      alert((ui(err.message) || ui('Kategoriyani saqlashda xatolik')));
     }
   };
 
@@ -520,7 +504,7 @@ export const AdminDashboard = () => {
       });
       loadAll();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -531,17 +515,17 @@ export const AdminDashboard = () => {
       });
       loadAll();
     } catch (error) {
-      alert(error.message || 'Mijoz menyusi tanlovini saqlab bo‘lmadi');
+      alert((ui(error.message) || ui('Mijoz menyusi tanlovini saqlab bo‘lmadi')));
     }
   };
 
   const handleDeleteCategory = async (catId, catName) => {
-    if (!window.confirm(`"${catName}" kategoriyasini o'chirishni xohlaysizmi? Ichidagi barcha taomlar ham o'chiriladi!`)) return;
+    if (!window.confirm(ui("\"{0}\" kategoriyasini o'chirishni xohlaysizmi? Ichidagi barcha taomlar ham o'chiriladi!", catName))) return;
     try {
       await api.delete(`/menu/categories/${catId}`);
       loadAll();
     } catch (err) {
-      alert(err.message || 'Kategoriyani o\'chirishda xatolik');
+      alert((ui(err.message) || ui('Kategoriyani o\'chirishda xatolik')));
     }
   };
 
@@ -549,6 +533,7 @@ export const AdminDashboard = () => {
   const handleOpenAddDish = (defaultCatId = null) => {
     setEditingDish(null);
     setDishName('');
+    setDishTranslations({});
     setDishNameCyrillic('');
     setDishPrice('');
     setDishCategory(defaultCatId ? defaultCatId.toString() : (categories[0]?.id?.toString() || ''));
@@ -570,6 +555,7 @@ export const AdminDashboard = () => {
   const handleOpenEditDish = (dish) => {
     setEditingDish(dish);
     setDishName(dish.name || '');
+    setDishTranslations(Object.fromEntries(['name_ru', 'name_en', 'description_ru', 'description_en'].map(key => [key, dish[key] || ''])));
     setDishNameCyrillic(dish.name_cyrillic || '');
     setDishPrice(dish.price ? dish.price.toString() : '');
     setDishCategory(dish.category_id ? dish.category_id.toString() : '');
@@ -591,7 +577,7 @@ export const AdminDashboard = () => {
   const handleSaveDish = async (e) => {
     e.preventDefault();
     if (!dishName.trim() || !dishPrice || !dishCategory) {
-      alert("Iltimos, taom nomi, narxi va kategoriyasini kiriting");
+      alert(ui("Iltimos, taom nomi, narxi va kategoriyasini kiriting"));
       return;
     }
 
@@ -602,6 +588,7 @@ export const AdminDashboard = () => {
       if (editingDish) {
         // Update Dish
         const updated = await api.patch(`/menu/items/${editingDish.id}`, {
+          ...dishTranslations,
           name: dishName.trim(),
           name_cyrillic: dishNameCyrillic.trim() || undefined,
           price: parseFloat(dishPrice),
@@ -622,6 +609,7 @@ export const AdminDashboard = () => {
       } else {
         // Create Dish
         const created = await api.post('/menu/items', {
+          ...dishTranslations,
           name: dishName.trim(),
           name_cyrillic: dishNameCyrillic.trim() || undefined,
           price: parseFloat(dishPrice),
@@ -657,7 +645,7 @@ export const AdminDashboard = () => {
           }
         );
         if (!res.ok) {
-          let sabab = `Server ${res.status} qaytardi`;
+          let sabab = ui("Server {0} qaytardi", res.status);
           try {
             const data = await res.json();
             if (data?.detail) sabab = typeof data.detail === 'string' ? data.detail : sabab;
@@ -666,8 +654,7 @@ export const AdminDashboard = () => {
           }
           // Taom saqlandi, faqat rasm yuklanmadi — shuni aniq aytamiz.
           alert(
-            `Taom saqlandi, lekin RASM yuklanmadi.\n\n${sabab}\n\n` +
-            `Boshqa rasm tanlab, qaytadan saqlab ko'ring.`
+            (ui("Taom saqlandi, lekin RASM yuklanmadi.\n\n{0}\n\n", sabab) + ui(`Boshqa rasm tanlab, qaytadan saqlab ko'ring.`))
           );
           setDishImageFile(null);
           loadAll();
@@ -678,19 +665,19 @@ export const AdminDashboard = () => {
       setShowDishModal(false);
       loadAll();
     } catch (err) {
-      alert(err.message || 'Taomni saqlashda xatolik');
+      alert((ui(err.message) || ui('Taomni saqlashda xatolik')));
     } finally {
       setSavingDish(false);
     }
   };
 
   const handleDeleteDish = async (dishId, dishName) => {
-    if (!window.confirm(`"${dishName}" taomini o'chirishni xohlaysizmi?`)) return;
+    if (!window.confirm(ui("\"{0}\" taomini o'chirishni xohlaysizmi?", dishName))) return;
     try {
       await api.delete(`/menu/items/${dishId}`);
       loadAll();
     } catch (err) {
-      alert(err.message || 'Taomni o\'chirishda xatolik');
+      alert((ui(err.message) || ui('Taomni o\'chirishda xatolik')));
     }
   };
 
@@ -699,7 +686,7 @@ export const AdminDashboard = () => {
       await api.patch(`/menu/items/${dish.id}/toggle-stop-list`);
       loadAll();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -708,7 +695,7 @@ export const AdminDashboard = () => {
     const active = !person.is_active;
     const data = { is_active: active };
     if (active && person.released_username) {
-      const name = window.prompt('Bu xodimning avvalgi logini boshqa odamga berilgan. Ishga qaytarish uchun yangi login kiriting.');
+      const name = window.prompt(ui('Bu xodimning avvalgi logini boshqa odamga berilgan. Ishga qaytarish uchun yangi login kiriting.'));
       if (!name?.trim()) return;
       data.reactivation_username = name.trim();
     }
@@ -753,7 +740,7 @@ export const AdminDashboard = () => {
       setStaffNotice({ type: 'success', message: 'Yangi xodim qo‘shildi.' });
       loadAll();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -764,17 +751,16 @@ export const AdminDashboard = () => {
       : [...activeThemes.slice(0, 1), slug];
     if (!next.length) return;
     try { await api.patch(`/restaurants/${restaurantId}/settings`, { active_themes: next }); setActiveThemes(next); }
-    catch (err) { alert(err.message); }
+    catch (err) { alert(ui(err.message)); }
   };
 
   return (
-    <ReportPeriodProvider><div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full h-full min-h-0 flex flex-col gap-1 py-1' : isReportTab(tab) ? 'admin-reports-shell w-full h-full min-h-0 flex flex-col gap-3 py-2 overflow-hidden' : 'w-full py-2 pb-24 space-y-4'}`}>
+    <ReportPeriodProvider active={isReportTab(tab)}><div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full h-full min-h-0 flex flex-col gap-1 py-1' : isReportTab(tab) ? 'admin-reports-shell w-full h-full min-h-0 flex flex-col gap-3 py-2 overflow-hidden' : 'w-full py-2 pb-24 space-y-4'}`}>
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
-      {tab !== 'pos' && <PrinterStatusBanner />}
       {kitchenCancellation && user?.role !== 'cashier' && <div role="alert" className="p-3 rounded-xl border border-amber-500 bg-amber-950 text-amber-100 flex flex-wrap items-center gap-3">
-        <p className="flex-1 text-sm"><strong>{kitchenCancellation.waiter_name}</strong>: {kitchenCancellation.dish_name} × {kitchenCancellation.cancelled_qty} bekor qilindi. Stol: {kitchenCancellation.table ?? 'stolsiz'}.</p>
-        <button type="button" className="min-h-[44px] px-3 rounded-lg border border-amber-500 font-bold" onClick={() => { setTab('kitchen_cancellations'); setKitchenCancellation(null); }}>Ko‘rish</button>
-        <button type="button" aria-label="Xabarni yopish" className="min-h-[44px] min-w-[44px]" onClick={() => setKitchenCancellation(null)}><X size={20} /></button>
+        <p className="flex-1 text-sm"><strong>{kitchenCancellation.waiter_name}</strong>: {kitchenCancellation.dish_name} × {kitchenCancellation.cancelled_qty} {ui("bekor qilindi. Stol:")} {kitchenCancellation.table ?? 'stolsiz'}.</p>
+        <button type="button" className="min-h-[44px] px-3 rounded-lg border border-amber-500 font-bold" onClick={() => { setTab('kitchen_cancellations'); setKitchenCancellation(null); }}>{ui("Ko‘rish")}</button>
+        <button type="button" aria-label={ui("Xabarni yopish")} className="min-h-[44px] min-w-[44px]" onClick={() => setKitchenCancellation(null)}><X size={20} /></button>
       </div>}
       <AdminPrimaryNavigation tab={tab} onNavigate={next => {
         if (next === 'pos') setReturnToTablesToken(value => value + 1);
@@ -783,7 +769,7 @@ export const AdminDashboard = () => {
 
       {/* Connection details belong with restaurant configuration. */}
       {tab === 'settings' && lanInfo && (
-        <details className="admin-connection-details"><summary>Ulanish manzili</summary>
+        <details className="admin-connection-details"><summary>{ui("Ulanish manzili")}</summary>
         <div className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-semibold shadow-lg ${
           lanInfo.mode === 'internet'
             ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
@@ -793,11 +779,11 @@ export const AdminDashboard = () => {
             <div className={`w-2 h-2 rounded-full animate-pulse ${lanInfo.mode === 'internet' ? 'bg-emerald-400' : 'bg-blue-400'}`} />
             {lanInfo.mode === 'internet' ? (
               <span>
-                🌐 <strong>Internet (4G/Wi-Fi) rejimi aktiv</strong> — Har qanday joydan kirish mumkin
+                🌐 <strong>{ui("Internet (4G/Wi-Fi) rejimi aktiv")}</strong> {ui("— Har qanday joydan kirish mumkin")}
               </span>
             ) : (
               <span>
-                📡 <strong>Lokal Wi-Fi rejimi</strong> — Faqat bir xil tarmoqda ishlaydi
+                📡 <strong>{ui("Lokal Wi-Fi rejimi")}</strong> {ui("— Faqat bir xil tarmoqda ishlaydi")}
               </span>
             )}
           </div>
@@ -809,7 +795,7 @@ export const AdminDashboard = () => {
               onClick={() => {
                 const urlToCopy = lanInfo.public_url || lanInfo.local_url || qrBaseUrl;
                 navigator.clipboard.writeText(urlToCopy);
-                alert('URL nusxalandi! Ofitsianlarga yuboring.');
+                alert(ui('URL nusxalandi! Ofitsianlarga yuboring.'));
               }}
               className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all active:scale-95 ${
                 lanInfo.mode === 'internet'
@@ -817,11 +803,11 @@ export const AdminDashboard = () => {
                   : 'bg-blue-500 hover:bg-blue-400 text-white'
               }`}
             >
-              📋 Nusxalash
+              {ui("📋 Nusxalash")}
             </button>
             {lanInfo.mode !== 'internet' && (
               <span className="text-amber-400 text-[10px]">
-                ⚠ Internet uchun RESTARON_ISHGA_TUSHIR.bat ni ishga tushiring
+                {ui("⚠ Internet uchun RESTARON_ISHGA_TUSHIR.bat ni ishga tushiring")}
               </span>
             )}
           </div>
@@ -830,68 +816,25 @@ export const AdminDashboard = () => {
       )}
 
 
-      {activePrintAlert && tab !== 'pos' && (
-        <div className="p-4 rounded-3xl bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-amber-500/20 border-2 border-amber-500/50 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-lg text-lg">
-              🖨️
-            </div>
-            <div>
-              <div className="text-sm font-extrabold text-white flex items-center gap-2">
-                <span>Yangi buyurtma! Oshxona navbatiga qabul qilindi</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/40 text-amber-300">
-                  {activePrintAlert.time}
-                </span>
-              </div>
-              <div className="text-xs text-amber-200 mt-0.5">
-                Stol: <strong>№ {activePrintAlert.table}</strong> • Ofitsiant: <strong>{activePrintAlert.waiter || 'Xodim'}</strong>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-auto">
-            {(activePrintAlert.tickets || []).filter(ticket => ticket.job_id).map(ticket => (
-              <button
-                key={ticket.job_id}
-                type="button"
-                disabled={reprintingJobId !== null}
-                onClick={() => reprintKitchenTicket(ticket)}
-                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow active:scale-95"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{ticket.station_title || 'Oshxona'} — {reprintingJobId === ticket.job_id ? 'Yuborilmoqda…' : 'Qayta chop etish'}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setActivePrintAlert(null)}
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className={`admin-work-area ${isManagementTab(tab) ? 'with-sections' : isReportTab(tab) ? 'with-report-sections' : ''}`}>
         <AdminSectionNavigation tab={tab} onNavigate={setTab} role={user?.role} />
-        <section className="admin-page-content" aria-label="Tanlangan bo‘lim">
-        {isReportTab(tab) && <ReportPeriodBar />}
+        <section className="admin-page-content" aria-label={ui("Tanlangan bo‘lim")}>
+        {isReportTab(tab) && !['receipts','debts'].includes(tab) && <ReportPeriodBar overview={tab === 'overview'} />}
       {tab === 'kitchen_cancellations' && user?.role !== 'cashier' && <KitchenCancellationsTab restaurantId={restaurantId} />}
       {/* TAB 1: OVERVIEW */}
       {tab === 'overview' && (
         <div className="space-y-6">
-          <ReportOverview restaurantId={restaurantId} onReport={() => setTab('payments')} />
+          <ReportOverview restaurantId={restaurantId} canSave={user?.role === 'admin'} />
           {/* Active Guest Verification Alerts (Ofitsiant/Admin tasdiqlashi kerak) */}
           {tables.filter(t => !t.is_unlocked && t.current_pin).length > 0 && (
             <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl bg-amber-500/15 border-2 border-amber-500/50 shadow-xl shadow-amber-500/10 space-y-3 animate-fade-in w-full overflow-x-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-amber-300 font-bold text-xs sm:text-sm">
                   <Sparkles className="w-5 h-5 text-amber-400 animate-bounce-subtle shrink-0" />
-                  <span>Yangi mehmonlar ({tables.filter(t => !t.is_unlocked && t.current_pin).length} ta stol tasdiqlashni kutmoqda!)</span>
+                  <span>{ui("Yangi mehmonlar (")}{tables.filter(t => !t.is_unlocked && t.current_pin).length} {ui("ta stol tasdiqlashni kutmoqda!)")}</span>
                 </div>
                 <span className="text-[10px] sm:text-[11px] uppercase font-extrabold px-2.5 py-1 rounded-full bg-amber-500 text-black w-fit">
-                  Stolga borish lozim
+                  {ui("Stolga borish lozim")}
                 </span>
               </div>
 
@@ -903,10 +846,10 @@ export const AdminDashboard = () => {
                   >
                     <div>
                       <div className="font-extrabold text-white text-sm">
-                        Stol #{t.number} {t.room ? `(${t.room})` : ''}
+                        {ui("Stol #")}{t.number} {t.room ? `(${t.room})` : ''}
                       </div>
                       <div className="text-amber-300 font-mono font-black text-base mt-0.5">
-                        Kodi: {t.current_pin}
+                        {ui("Kodi:")} {t.current_pin}
                       </div>
                     </div>
                     <button
@@ -914,7 +857,7 @@ export const AdminDashboard = () => {
                       className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-extrabold text-xs sm:text-sm shadow-md active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>✅ Tasdiqlash</span>
+                      <span>{ui("✅ Tasdiqlash")}</span>
                     </button>
                   </div>
                 ))}
@@ -928,10 +871,10 @@ export const AdminDashboard = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
                   <BellRing className="w-5 h-5 animate-bounce-subtle" />
-                  <span>Ofitsiant chaqiruvlari ({waiterCalls.length} ta stol kutmoqda!)</span>
+                  <span>{ui("Ofitsiant chaqiruvlari (")}{waiterCalls.length} {ui("ta stol kutmoqda!)")}</span>
                 </div>
                 <span className="text-[11px] uppercase font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500 text-black">
-                  Tezkor javob kerak
+                  {ui("Tezkor javob kerak")}
                 </span>
               </div>
 
@@ -943,17 +886,17 @@ export const AdminDashboard = () => {
                   >
                     <div>
                       <div className="font-extrabold text-white text-sm">
-                        Stol #{call.table_number || call.table_id} {call.room ? `(${call.room})` : ''}
+                        {ui("Stol #")}{call.table_number || call.table_id} {call.room ? `(${call.room})` : ''}
                       </div>
                       <div className="text-amber-200/90 text-[11px] truncate max-w-[180px]">
-                        "{call.note || 'Ofitsiant chaqirildi'}"
+                        "{call.note || ui('Ofitsiant chaqirildi')}"
                       </div>
                     </div>
                     <button
                       onClick={() => handleResolveCall(call.id)}
                       className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs whitespace-nowrap shadow-sm active:scale-95 transition-all"
                     >
-                      Bajarildi
+                      {ui("Bajarildi")}
                     </button>
                   </div>
                 ))}
@@ -973,7 +916,7 @@ export const AdminDashboard = () => {
           ishlaydi. */}
       {tab === 'pos' && (
         <div className="admin-pos-workspace w-full shrink-0 overflow-hidden">
-          <React.Suspense fallback={<div className="p-12 text-center text-theme-muted"><div className="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />POS yuklanmoqda...</div>}>
+          <React.Suspense fallback={<div className="p-12 text-center text-theme-muted"><div className="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />{ui("POS yuklanmoqda...")}</div>}>
             <POSView showModeSwitch={true} canCheckout={true} restaurantId={restaurantId} returnToTablesToken={returnToTablesToken} />
           </React.Suspense>
         </div>
@@ -985,9 +928,9 @@ export const AdminDashboard = () => {
           {/* Top Actions: Add Category & Add Dish */}
           <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface/80 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white">Menyu va Kategoriyalar Boshqaruvi</h3>
+              <h3 className="text-base font-extrabold text-white">{ui("Menyu va Kategoriyalar Boshqaruvi")}</h3>
               <p className="text-xs text-theme-muted mt-0.5">
-                Taomlarni tahrirlang, yangi kategoriya oching va taom rasmlarini yuklang.
+                {ui("Taomlarni tahrirlang, yangi kategoriya oching va taom rasmlarini yuklang.")}
               </p>
             </div>
 
@@ -997,7 +940,7 @@ export const AdminDashboard = () => {
                 className="px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-bold flex items-center gap-2 transition-all"
               >
                 <Layers className="w-4 h-4 text-theme-primary" />
-                <span>+ Yangi Kategoriya</span>
+                <span>{ui("+ Yangi Kategoriya")}</span>
               </button>
 
               <button
@@ -1005,7 +948,7 @@ export const AdminDashboard = () => {
                 className="px-4 py-2.5 rounded-2xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow flex items-center gap-2 transition-all"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ Yangi Taom</span>
+                <span>{ui("+ Yangi Taom")}</span>
               </button>
             </div>
           </div>
@@ -1015,13 +958,13 @@ export const AdminDashboard = () => {
             {categories.length === 0 ? (
               <div className="p-12 text-center rounded-3xl glass-card border border-theme-border text-theme-muted">
                 <UtensilsCrossed className="w-12 h-12 mx-auto mb-3 opacity-30 text-theme-primary" />
-                <p className="text-base font-semibold text-white">Menyuda kategoriyalar mavjud emas</p>
-                <p className="text-xs mt-1">Yangi kategoriya qo'shish orqali boshlang.</p>
+                <p className="text-base font-semibold text-white">{ui("Menyuda kategoriyalar mavjud emas")}</p>
+                <p className="text-xs mt-1">{ui("Yangi kategoriya qo'shish orqali boshlang.")}</p>
                 <button
                   onClick={handleOpenAddCategory}
                   className="mt-4 px-4 py-2 rounded-xl bg-theme-primary text-white text-xs font-bold"
                 >
-                  + Kategoriya yaratish
+                  {ui("+ Kategoriya yaratish")}
                 </button>
               </div>
             ) : (
@@ -1036,9 +979,9 @@ export const AdminDashboard = () => {
                       <span className="text-2xl p-2 rounded-xl bg-black/30 border border-theme-border/60">{cat.icon || '🍽️'}</span>
                       <div>
                         <h4 className="font-extrabold text-lg text-white flex items-center gap-2">
-                          <span>{cat.name}</span>
+                          <span>{getLocalizedName(cat)}</span>
                           <span className="text-xs text-theme-muted font-normal">
-                            ({cat.items?.length || 0} ta taom)
+                            ({cat.items?.length || 0} {ui("ta taom)")}
                           </span>
                         </h4>
                         {(cat.name_ru || cat.name_en) && (
@@ -1056,17 +999,17 @@ export const AdminDashboard = () => {
                         className="px-3 py-1.5 rounded-xl bg-theme-primary/15 hover:bg-theme-primary/25 border border-theme-primary/30 text-theme-primary text-xs font-semibold flex items-center gap-1.5 transition-all"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Taom qo'shish</span>
+                        <span>{ui("Taom qo'shish")}</span>
                       </button>
 
                       <button
-                        aria-label={`Mijoz menyusida kategoriya: ${cat.name}`}
+                        aria-label={ui("Mijoz menyusida kategoriya: {0}", getLocalizedName(cat))}
                         aria-pressed={cat.show_on_landing !== false}
                         onClick={() => handleToggleLanding(cat)}
                         title={
                           cat.show_on_landing !== false
-                            ? "Mijoz menyusida KO'RINADI — yashirish uchun bosing"
-                            : 'Mijoz menyusida yashirilgan — ko\'rsatish uchun bosing'
+                            ? ui("Mijoz menyusida KO'RINADI — yashirish uchun bosing")
+                            : ui('Mijoz menyusida yashirilgan — ko\'rsatish uchun bosing')
                         }
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 ${
                           cat.show_on_landing !== false
@@ -1077,14 +1020,14 @@ export const AdminDashboard = () => {
                         <span>{cat.show_on_landing !== false ? '👁' : '🚫'}</span>
                         <span className="hidden sm:inline">
                           {cat.show_on_landing !== false
-                            ? 'Mijoz menyusida'
-                            : 'Mijoz menyusida yo‘q'}
+                            ? ui('Mijoz menyusida')
+                            : ui('Mijoz menyusida yo‘q')}
                         </span>
                       </button>
 
                       <button
                         onClick={() => handleOpenEditCategory(cat)}
-                        title="Kategoriyani tahrirlash"
+                        title={ui("Kategoriyani tahrirlash")}
                         className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-theme-muted hover:text-white border border-theme-border transition-colors"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
@@ -1092,7 +1035,7 @@ export const AdminDashboard = () => {
 
                       <button
                         onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                        title="Kategoriyani o'chirish"
+                        title={ui("Kategoriyani o'chirish")}
                         className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1103,7 +1046,7 @@ export const AdminDashboard = () => {
                   {/* Dishes in Category */}
                   {(!cat.items || cat.items.length === 0) ? (
                     <div className="py-6 text-center text-xs text-theme-muted border border-dashed border-theme-border/60 rounded-2xl">
-                      Bu kategoriyada hali taomlar yo'q. "Taom qo'shish" tugmasini bosing.
+                      {ui("Bu kategoriyada hali taomlar yo'q. \"Taom qo'shish\" tugmasini bosing.")}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1125,7 +1068,7 @@ export const AdminDashboard = () => {
                                 {imgSrc ? (
                                   <img
                                     src={imgSrc}
-                                    alt={item.name}
+                                    alt={getLocalizedName(item)}
                                     loading="lazy"
                                     decoding="async"
                                     className="w-16 h-16 rounded-xl object-cover border border-theme-border shrink-0 shadow"
@@ -1140,7 +1083,7 @@ export const AdminDashboard = () => {
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center justify-between gap-1">
                                     <h5 className="font-bold text-sm text-white truncate">
-                                      {item.name}
+                                      {getLocalizedName(item)}
                                     </h5>
                                     {item.is_featured && (
                                       <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
@@ -1150,7 +1093,7 @@ export const AdminDashboard = () => {
                                   </div>
 
                                   <div className="text-xs text-theme-primary font-bold mt-0.5">
-                                    {(item.price || 0).toLocaleString()} so'm
+                                    {(item.price || 0).toLocaleString()} {ui("so'm")}
                                   </div>
 
                                   {/* Printer Station badge & quick switcher */}
@@ -1163,7 +1106,7 @@ export const AdminDashboard = () => {
                                           await api.patch(`/menu/items/${item.id}`, { kitchen_station: newStation });
                                           loadAll();
                                         } catch (err) {
-                                          alert(err.message || 'Xatolik');
+                                          alert((ui(err.message) || ui('Xatolik')));
                                         }
                                       }}
                                       className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border cursor-pointer outline-none transition-all ${
@@ -1175,13 +1118,13 @@ export const AdminDashboard = () => {
                                           ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 hover:bg-indigo-500/30'
                                           : 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
                                       }`}
-                                      title="Printerni o'zgartirish"
+                                      title={ui("Printerni o'zgartirish")}
                                     >
-                                      <option value="hot_kitchen" className="bg-slate-900 text-white">🫕 1-Oshxona (Qozon)</option>
-                                      <option value="cold_kitchen" className="bg-slate-900 text-white">🐟 2-Oshxona (Baliq/Somsa)</option>
-                                      <option value="bar" className="bg-slate-900 text-white">🥤 Bar (Ichimliklar)</option>
-                                      <option value="customer_only" className="bg-slate-900 text-white">🧾 Kassa (USB printer)</option>
-                                      <option value="all_kitchens" className="bg-slate-900 text-white">📢 Har 2 Oshxona</option>
+                                      <option value="hot_kitchen" className="bg-slate-900 text-white">{ui("🫕 1-Oshxona (Qozon)")}</option>
+                                      <option value="cold_kitchen" className="bg-slate-900 text-white">{ui("🐟 2-Oshxona (Baliq/Somsa)")}</option>
+                                      <option value="bar" className="bg-slate-900 text-white">{ui("🥤 Bar (Ichimliklar)")}</option>
+                                      <option value="customer_only" className="bg-slate-900 text-white">{ui("🧾 Kassa (USB printer)")}</option>
+                                      <option value="all_kitchens" className="bg-slate-900 text-white">{ui("📢 Har 2 Oshxona")}</option>
                                     </select>
                                   </div>
 
@@ -1189,13 +1132,13 @@ export const AdminDashboard = () => {
                                     {item.prep_time_minutes && (
                                       <span className="flex items-center gap-0.5">
                                         <Clock className="w-2.5 h-2.5 text-theme-primary" />
-                                        {item.prep_time_minutes}m
+                                        {item.prep_time_minutes}{ui("m")}
                                       </span>
                                     )}
                                     {item.calories && (
                                       <span className="flex items-center gap-0.5">
                                         <Flame className="w-2.5 h-2.5 text-orange-400" />
-                                        {item.calories} kcal
+                                        {item.calories} {ui("kcal")}
                                       </span>
                                     )}
                                   </div>
@@ -1218,22 +1161,22 @@ export const AdminDashboard = () => {
                                     ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25'
                                     : 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30 shadow-sm'
                                 }`}
-                                title="1 bosishda Stop-Listga kiritish yoki chiqarish"
+                                title={ui("1 bosishda Stop-Listga kiritish yoki chiqarish")}
                               >
-                                <span>{!item.is_stop_list && item.is_available ? '✅ Mavjud' : '⛔ Stop-List (Tugagan)'}</span>
+                                <span>{!item.is_stop_list && item.is_available ? ui('✅ Mavjud') : ui('⛔ Stop-List (Tugagan)')}</span>
                               </button>
 
                               <button type="button"
-                                aria-label={`Mijoz menyusida taom: ${item.name}`}
+                                aria-label={ui("Mijoz menyusida taom: {0}", getLocalizedName(item))}
                                 aria-pressed={item.show_on_customer_menu !== false}
                                 onClick={() => handleToggleCustomerMenu(item)}
                                 className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${item.show_on_customer_menu !== false ? 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30' : 'bg-slate-700 text-slate-300 border-slate-600'}`}
-                              >{item.show_on_customer_menu !== false ? 'Mijoz menyusida' : 'Mijoz menyusida yo‘q'}</button>
+                              >{item.show_on_customer_menu !== false ? ui('Mijoz menyusida') : ui('Mijoz menyusida yo‘q')}</button>
                               <div className="flex items-center gap-1.5">
                                 <button
                                   onClick={() => handleOpenEditDish(item)}
                                   className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-theme-muted hover:text-white border border-theme-border transition-colors"
-                                  title="Taomni tahrirlash"
+                                  title={ui("Taomni tahrirlash")}
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1241,7 +1184,7 @@ export const AdminDashboard = () => {
                                 <button
                                   onClick={() => handleDeleteDish(item.id, item.name)}
                                   className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 transition-colors"
-                                  title="Taomni o'chirish"
+                                  title={ui("Taomni o'chirish")}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1280,17 +1223,17 @@ export const AdminDashboard = () => {
           >
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Plus className="w-4 h-4 text-theme-primary" />
-              <span>Yangi xodim akkaunti</span>
+              <span>{ui("Yangi xodim akkaunti")}</span>
             </h3>
             {loginOwner && <p className="text-sm text-theme-muted">
-              @{loginOwner.username} yangi xodimga beriladi. {loginOwner.full_name}ning hisoblari o‘zida saqlanadi.
-              <button type="button" onClick={() => { setLoginOwner(null); setNewStaffUsername(''); }} className="ml-2 underline">Bekor qilish</button>
+              @{loginOwner.username} {ui("yangi xodimga beriladi.")} {loginOwner.full_name}{ui("ning hisoblari o‘zida saqlanadi.")}
+              <button type="button" onClick={() => { setLoginOwner(null); setNewStaffUsername(''); }} className="ml-2 underline">{ui("Bekor qilish")}</button>
             </p>}
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <input
                 type="text"
-                placeholder="Login (username)"
+                placeholder={ui("Login (username)")}
                 value={newStaffUsername}
                 onChange={(e) => setNewStaffUsername(e.target.value)}
                 readOnly={Boolean(loginOwner)}
@@ -1299,7 +1242,7 @@ export const AdminDashboard = () => {
               />
               <input
                 type="text"
-                placeholder="To'liq ismi"
+                placeholder={ui("To'liq ismi")}
                 ref={newStaffNameRef}
                 value={newStaffFullName}
                 onChange={(e) => setNewStaffFullName(e.target.value)}
@@ -1308,7 +1251,7 @@ export const AdminDashboard = () => {
               />
               <input
                 type="password"
-                placeholder="Parol"
+                placeholder={ui("Parol")}
                 value={newStaffPassword}
                 onChange={(e) => setNewStaffPassword(e.target.value)}
                 className="px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
@@ -1319,10 +1262,10 @@ export const AdminDashboard = () => {
                 onChange={(e) => setNewStaffRole(e.target.value)}
                 className="px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white focus:outline-none focus:border-theme-primary"
               >
-                <option value="waiter">Ofitsiant</option>
-                <option value="chef">Oshpaz</option>
-                <option value="cashier">Kassir</option>
-                {user?.role === 'developer' && <option value="admin">Admin</option>}
+                <option value="waiter">{ui("Ofitsiant")}</option>
+                <option value="chef">{ui("Oshpaz")}</option>
+                <option value="cashier">{ui("Kassir")}</option>
+                {user?.role === 'developer' && <option value="admin">{ui("Admin")}</option>}
               </select>
             </div>
 
@@ -1330,13 +1273,13 @@ export const AdminDashboard = () => {
               type="submit"
               className="py-2.5 px-6 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow"
             >
-              Akkaunt yaratish
+              {ui("Akkaunt yaratish")}
             </button>
           </form>
 
           <div className="space-y-3">
             <StaffStatusFilter value={staffStatus} onChange={setStaffStatus} />
-            {staffNotice && <p role={staffNotice.type === 'error' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${staffNotice.type === 'error' ? 'bg-red-950/40 border-red-700 text-red-200' : 'bg-emerald-950/40 border-emerald-700 text-emerald-200'}`}>{staffNotice.message}</p>}
+            {staffNotice && <p role={staffNotice.type === 'error' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm ${staffNotice.type === 'error' ? 'bg-red-950/40 border-red-700 text-red-200' : 'bg-emerald-950/40 border-emerald-700 text-emerald-200'}`}>{ui(staffNotice.message)}</p>}
           </div>
           {/* Staff List */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1351,33 +1294,33 @@ export const AdminDashboard = () => {
                 <div className="flex items-start justify-between">
                   <div>
                     <h4 className="font-bold text-sm text-white">{s.full_name || s.username}</h4>
-                    <div className="text-xs text-theme-muted font-mono">{s.released_username ? `Avvalgi login @${s.released_username}` : `@${s.username}`}</div>
+                    <div className="text-xs text-theme-muted font-mono">{s.released_username ? ui("Avvalgi login @{0}", s.released_username) : `@${s.username}`}</div>
                     <span className="inline-block mt-2 text-[10px] uppercase font-extrabold px-2.5 py-0.5 rounded-full bg-theme-primary/20 text-theme-primary">
-                      {s.role === 'waiter' ? 'Ofitsiant' : s.role === 'chef' ? 'Oshpaz' : s.role}
+                      {s.role === 'waiter' ? ui('Ofitsiant') : s.role === 'chef' ? ui('Oshpaz') : s.role}
                     </span>
                   </div>
 
                   <div className="text-right text-xs">
                     <span className={`w-2 h-2 rounded-full inline-block mr-1.5 ${s.is_active ? 'bg-emerald-400' : 'bg-red-400'}`} />
-                    <span className="text-theme-muted font-medium">{staffStatuses[s.employment_status]}</span>
+                    <span className="text-theme-muted font-medium">{ui(staffStatuses[s.employment_status])}</span>
                   </div>
                 </div>
 
                 <div className="pt-3 border-t border-theme-border/60 flex flex-wrap items-center gap-2">
-                  {s.id === user?.id ? <span className="text-sm text-theme-muted">Bu sizning hisobingiz</span> : <>
+                  {s.id === user?.id ? <span className="text-sm text-theme-muted">{ui("Bu sizning hisobingiz")}</span> : <>
                     <button type="button" onClick={() => changeStaffActivity(s)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-theme-border font-bold text-sm">
-                      {s.is_active ? 'Vaqtincha nofaol qilish' : s.employment_status === 'dismissed' ? 'Ishga qaytarish' : 'Faollashtirish'}
+                      {s.is_active ? ui('Vaqtincha nofaol qilish') : s.employment_status === 'dismissed' ? ui('Ishga qaytarish') : ui('Faollashtirish')}
                     </button>
-                    {s.employment_status !== 'dismissed' && <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />Bo‘shatish</button>}
-                    {s.employment_status === 'dismissed' && !s.released_username && <button type="button" onClick={() => selectLoginForNewStaff(s)} className="min-h-[48px] text-sm underline">Loginni yangi xodimga berish</button>}
-                    {s.employment_status !== 'dismissed' && <button type="button" onClick={() => setStaffCredentials(s)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-theme-border font-bold text-sm">Login va parol</button>}
-                    {s.employment_status === 'dismissed' && ['waiter', 'chef', 'cashier'].includes(s.role) && <button type="button" onClick={() => handleDeleteStaff(s.id, true)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-red-500/40 text-red-300 font-bold text-sm">Butunlay o‘chirish</button>}
+                    {s.employment_status !== 'dismissed' && <button type="button" onClick={() => handleDeleteStaff(s.id)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl bg-red-500/10 border border-red-500/40 text-red-300 font-bold text-sm flex items-center gap-2 disabled:opacity-50"><UserMinus size={18} />{ui("Bo‘shatish")}</button>}
+                    {s.employment_status === 'dismissed' && !s.released_username && <button type="button" onClick={() => selectLoginForNewStaff(s)} className="min-h-[48px] text-sm underline">{ui("Loginni yangi xodimga berish")}</button>}
+                    {s.employment_status !== 'dismissed' && <button type="button" onClick={() => setStaffCredentials(s)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-theme-border font-bold text-sm">{ui("Login va parol")}</button>}
+                    {s.employment_status === 'dismissed' && ['waiter', 'chef', 'cashier'].includes(s.role) && <button type="button" onClick={() => handleDeleteStaff(s.id, true)} disabled={staffActionLoading !== null} className="min-h-[48px] px-4 rounded-xl border border-red-500/40 text-red-300 font-bold text-sm">{ui("Butunlay o‘chirish")}</button>}
                   </>}
                 </div>
               </div>
             ))}
           </div>
-          {visibleStaff.length === 0 && <p className="py-8 text-center text-theme-muted">Bu bo‘limda xodim yo‘q.</p>}
+          {visibleStaff.length === 0 && <p className="py-8 text-center text-theme-muted">{ui("Bu bo‘limda xodim yo‘q.")}</p>}
         </div>
       )}
 
@@ -1387,10 +1330,10 @@ export const AdminDashboard = () => {
           <div className="p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface/75 space-y-4 shadow-lg">
             <div>
               <h3 className="text-base font-bold text-white">
-                🎨 Dizayn Temalari (Mijozlar uchun 2 ta tanlash)
+                {ui("🎨 Dizayn Temalari (Mijozlar uchun 2 ta tanlash)")}
               </h3>
               <p className="text-xs text-theme-muted mt-1">
-                Admin 6 ta temadan istalgan 2 tasini belgilaydi. Mijoz QR menyuga kirganda o'sha 2 tadan xohlaganini tanlashi mumkin bo'ladi.
+                {ui("Admin 6 ta temadan istalgan 2 tasini belgilaydi. Mijoz QR menyuga kirganda o'sha 2 tadan xohlaganini tanlashi mumkin bo'ladi.")}
               </p>
             </div>
 
@@ -1415,8 +1358,8 @@ export const AdminDashboard = () => {
                         {t.icon}
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-white">{t.name}</div>
-                        <div className="text-[10px] text-theme-muted">Rang: {t.primary}</div>
+                        <div className="text-xs font-bold text-white">{ui(t.name)}</div>
+                        <div className="text-[10px] text-theme-muted">{ui("Rang:")} {t.primary}</div>
                       </div>
                     </div>
 
@@ -1444,7 +1387,7 @@ export const AdminDashboard = () => {
 
       {/* TAB: DEBTS / NASIYA DAFTARI */}
       {tab === 'debts' && (
-        <div className="space-y-6"><ReportWorkspace fixedKind="debts" restaurantId={restaurantId} canSave={user?.role==='admin'} /><details className="border border-theme-border rounded-xl p-3"><summary className="min-h-[44px] cursor-pointer">Joriy qarz daftari va qarz qabul qilish — barcha kunlar</summary><DebtsTab restaurantId={restaurantId} /></details></div>
+        <DebtsTab restaurantId={restaurantId} />
       )}
 
       {/* TAB: RECEIPTS ARCHIVE */}
@@ -1469,7 +1412,7 @@ export const AdminDashboard = () => {
       {showCategoryModal && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
           <div role="dialog" aria-modal="true" aria-labelledby="category-editor-title" ref={categoryDialogRef} className="relative flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden w-full max-w-md rounded-3xl glass-card border border-theme-border bg-theme-surface p-3 sm:p-5 gap-3 shadow-2xl">
-            <button aria-label="Yopish" data-dialog-autofocus
+            <button aria-label={ui("Yopish")} data-dialog-autofocus
               onClick={() => setShowCategoryModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
@@ -1478,20 +1421,20 @@ export const AdminDashboard = () => {
 
             <h3 id="category-editor-title" className="shrink-0 pr-10 text-lg font-bold text-white flex items-center gap-2">
               <Layers className="w-5 h-5 text-theme-primary" />
-              <span>{editingCategory ? 'Kategoriyani Tahrirlash' : 'Yangi Kategoriya Qo\'shish'}</span>
+              <span>{editingCategory ? ui('Kategoriyani Tahrirlash') : ui('Yangi Kategoriya Qo\'shish')}</span>
             </h3>
 
             <form onSubmit={handleSaveCategory} className="flex min-h-0 flex-col gap-2">
               <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3.5 px-1">
               <div>
                 <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Kategoriya Nomi (O'zbekcha): *
+                  {ui("Kategoriya Nomi (O'zbekcha): *")}
                 </label>
                 <input
                   type="text"
                   value={categoryName}
                   onChange={(e) => setCategoryName(e.target.value)}
-                  placeholder="masalan: Asosiy taomlar"
+                  placeholder={ui("masalan: Asosiy taomlar")}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                   required
                 />
@@ -1499,26 +1442,26 @@ export const AdminDashboard = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Emoji / Ikonka:
+                  {ui("Emoji / Ikonka:")}
                 </label>
                 <input
                   type="text"
                   value={categoryIcon}
                   onChange={(e) => setCategoryIcon(e.target.value)}
-                  placeholder="masalan: 🍖 yoki 🥗 yoki 🥤"
+                  placeholder={ui("masalan: 🍖 yoki 🥗 yoki 🥤")}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Ўзбекча (Кирилл алифбосида):
+                  {ui("Ўзбекча (Кирилл алифбосида):")}
                 </label>
                 <input
                   type="text"
                   value={categoryNameCyrillic}
                   onChange={(e) => setCategoryNameCyrillic(e.target.value)}
-                  placeholder="masalan: Иссиқ таомлар"
+                  placeholder={ui("masalan: Иссиқ таомлар")}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                 />
               </div>
@@ -1534,11 +1477,10 @@ export const AdminDashboard = () => {
                   />
                   <span>
                     <span className="block text-xs font-bold text-emerald-300">
-                      👁 Mijoz menyusida ko‘rsatilsin
+                      {ui("👁 Mijoz menyusida ko‘rsatilsin")}
                     </span>
                     <span className="block text-[10px] text-theme-muted mt-0.5">
-                      Bosh sahifa va QR orqali ochilgan mijoz menyusiga tegishli.
-                      Belgilanmagan kategoriya faqat xodimlar menyusida ko‘rinadi.
+                      {ui("Bosh sahifa va QR orqali ochilgan mijoz menyusiga tegishli. Belgilanmagan kategoriya faqat xodimlar menyusida ko‘rinadi.")}
                     </span>
                   </span>
                 </label>
@@ -1547,20 +1489,20 @@ export const AdminDashboard = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Ruscha nomi (ixtiyoriy):
+                    {ui("Ruscha nomi (ixtiyoriy):")}
                   </label>
                   <input
                     type="text"
                     value={categoryNameRu}
                     onChange={(e) => setCategoryNameRu(e.target.value)}
-                    placeholder="Основные блюда"
+                    placeholder={ui("Основные блюда")}
                     className="w-full px-3 py-2 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Inglizcha nomi (ixtiyoriy):
+                    {ui("Inglizcha nomi (ixtiyoriy):")}
                   </label>
                   <input
                     type="text"
@@ -1579,13 +1521,13 @@ export const AdminDashboard = () => {
                   onClick={() => setShowCategoryModal(false)}
                   className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-theme-muted hover:text-white text-xs font-semibold"
                 >
-                  Bekor qilish
+                  {ui("Bekor qilish")}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow"
                 >
-                  {editingCategory ? 'Saqlash' : 'Qo\'shish'}
+                  {editingCategory ? ui('Saqlash') : ui('Qo\'shish')}
                 </button>
               </div>
             </form>
@@ -1597,7 +1539,7 @@ export const AdminDashboard = () => {
       {showDishModal && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
           <div role="dialog" aria-modal="true" aria-labelledby="dish-editor-title" ref={dishDialogRef} className="relative flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden w-full max-w-lg rounded-3xl glass-card border border-theme-border bg-theme-surface p-3 sm:p-5 gap-3 shadow-2xl">
-            <button aria-label="Yopish" data-dialog-autofocus
+            <button aria-label={ui("Yopish")} data-dialog-autofocus
               onClick={() => setShowDishModal(false)}
               className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
@@ -1606,20 +1548,20 @@ export const AdminDashboard = () => {
 
             <h3 id="dish-editor-title" className="shrink-0 pr-10 text-lg font-bold text-white flex items-center gap-2">
               <UtensilsCrossed className="w-5 h-5 text-theme-primary" />
-              <span>{editingDish ? 'Taomni Tahrirlash' : 'Yangi Taom Qo\'shish'}</span>
+              <span>{editingDish ? ui('Taomni Tahrirlash') : ui('Yangi Taom Qo\'shish')}</span>
             </h3>
 
             <form onSubmit={handleSaveDish} className="min-h-0 flex flex-col gap-2">
               <div className="min-h-0 overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 gap-3 px-1">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Taom Nomi: *
+                    {ui("Taom Nomi: *")}
                   </label>
                   <input
                     type="text"
                     value={dishName}
                     onChange={(e) => setDishName(e.target.value)}
-                    placeholder="masalan: Qozon Kabob"
+                    placeholder={ui("masalan: Qozon Kabob")}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                     required
                   />
@@ -1627,20 +1569,28 @@ export const AdminDashboard = () => {
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Taom Nomi (Ўзбекча Кирилл алифбосида):
+                    {ui("Taom Nomi (Ўзбекча Кирилл алифбосида):")}
                   </label>
                   <input
                     type="text"
                     value={dishNameCyrillic}
                     onChange={(e) => setDishNameCyrillic(e.target.value)}
-                    placeholder="masalan: Қозон Кабоб (bo'sh qolsa avtomatik o'giriladi)"
+                    placeholder={ui("masalan: Қозон Кабоб (bo'sh qolsa avtomatik o'giriladi)")}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                   />
                 </div>
 
+                {[
+                  ['name_ru', 'Ruscha nomi (ixtiyoriy):'], ['name_en', 'Inglizcha nomi (ixtiyoriy):'],
+                  ['description_ru', 'Ruscha tavsif'], ['description_en', 'Inglizcha tavsif'],
+                ].map(([key, caption]) => <label key={key} className="block text-xs font-semibold text-theme-muted">
+                  {ui(caption)}
+                  <input value={dishTranslations[key] || ''} onChange={event => setDishTranslations(previous => ({...previous, [key]: event.target.value}))} className="mt-1 w-full rounded-xl border border-theme-border bg-black/30 px-3 py-2 text-white" />
+                </label>)}
+
                 <div className="sm:col-span-2 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30">
                   <label htmlFor="menu-dish-station" className="block text-xs font-bold text-amber-300 mb-1">
-                    🖨️ Oshxona stansiyasi *
+                    {ui("🖨️ Oshxona stansiyasi *")}
                   </label>
                   <select id="menu-dish-station"
                     value={dishKitchenStation}
@@ -1650,12 +1600,12 @@ export const AdminDashboard = () => {
                   >
                     <option value="hot_kitchen">{printerSettings?.kitchen1_title || '1-Oshxona'}</option>
                     <option value="cold_kitchen">{printerSettings?.kitchen2_title || '2-Oshxona'}</option>
-                    <option value="bar">{printerSettings?.bar_title || 'Bar'}</option>
-                    <option value="customer_only">Kassa</option>
-                    <option value="all_kitchens">📢 Har ikkala oshxona</option>
+                    <option value="bar">{printerSettings?.bar_title || ui('Bar')}</option>
+                    <option value="customer_only">{ui("Kassa")}</option>
+                    <option value="all_kitchens">{ui("📢 Har ikkala oshxona")}</option>
                   </select>
                   <span className="text-[10px] text-theme-muted mt-1 block">
-                    {printerSettings ? `Printer: ${stationPrinter || 'Belgilanmagan'}` : 'Printer manzili yuklanmadi yoki tekshirilmoqda.'}
+                    {printerSettings ? ui("Printer: {0}", stationPrinter || 'Belgilanmagan') : ui('Printer manzili yuklanmadi yoki tekshirilmoqda.')}
                   </span>
                 </div>
 
@@ -1670,11 +1620,10 @@ export const AdminDashboard = () => {
                     />
                     <span>
                       <span className="block text-xs font-bold text-cyan-300">
-                        ⚖️ Tortiladigan taom (baliq, go'sht, tovuq)
+                        {ui("⚖️ Tortiladigan taom (baliq, go'sht, tovuq)")}
                       </span>
                       <span className="block text-[10px] text-theme-muted mt-0.5">
-                        Narx tanlangan birlik uchun. Buyurtmani oshxonaga darhol yuborish mumkin.
-                        Mijoz hisobini chiqarish uchun miqdor yoki yakuniy narxni kiriting.
+                        {ui("Narx tanlangan birlik uchun. Buyurtmani oshxonaga darhol yuborish mumkin. Mijoz hisobini chiqarish uchun miqdor yoki yakuniy narxni kiriting.")}
                       </span>
                     </span>
                   </label>
@@ -1682,16 +1631,16 @@ export const AdminDashboard = () => {
                   {dishIsWeighted && (
                     <div className="mt-2.5 pl-6.5">
                       <label className="block text-[10px] font-bold text-cyan-300 mb-1">
-                        O'lchov birligi:
+                        {ui("O'lchov birligi:")}
                       </label>
                       <select
                         value={dishUnit}
                         onChange={(e) => setDishUnit(e.target.value)}
                         className="w-full sm:w-48 px-3 py-2 rounded-xl bg-slate-900 border border-cyan-500/40 text-xs text-white font-bold focus:outline-none focus:border-cyan-400"
                       >
-                        <option value="kg">kg — kilogramm (baliq, go'sht)</option>
-                        <option value="l">l — litr (quyma ichimlik)</option>
-                        <option value="g">g — gramm</option>
+                        <option value="kg">{ui("kg — kilogramm (baliq, go'sht)")}</option>
+                        <option value="l">{ui("l — litr (quyma ichimlik)")}</option>
+                        <option value="g">{ui("g — gramm")}</option>
                       </select>
                     </div>
                   )}
@@ -1699,13 +1648,13 @@ export const AdminDashboard = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    {dishIsWeighted ? `Narxi — 1 ${dishUnit} uchun (so'm): *` : "Narxi (so'm): *"}
+                    {dishIsWeighted ? ui("Narxi — 1 {0} uchun (so'm): *", dishUnit) : ui("Narxi (so'm): *")}
                   </label>
                   <input
                     type="number"
                     value={dishPrice}
                     onChange={(e) => setDishPrice(e.target.value)}
-                    placeholder={dishIsWeighted ? `1 ${dishUnit} narxi, masalan: 120000` : 'masalan: 45000'}
+                    placeholder={dishIsWeighted ? ui("1 {0} narxi, masalan: 120000", dishUnit) : ui('masalan: 45000')}
                     className={`w-full px-3.5 py-2.5 rounded-xl bg-black/30 border text-xs text-white placeholder-zinc-500 focus:outline-none ${
                       dishIsWeighted
                         ? 'border-cyan-500/40 focus:border-cyan-400'
@@ -1717,7 +1666,7 @@ export const AdminDashboard = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Kategoriya: *
+                    {ui("Kategoriya: *")}
                   </label>
                   <select
                     value={dishCategory}
@@ -1725,10 +1674,10 @@ export const AdminDashboard = () => {
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white focus:outline-none focus:border-theme-primary"
                     required
                   >
-                    <option value="">Tanlang</option>
+                    <option value="">{ui("Tanlang")}</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
+                        {c.icon} {getLocalizedName(c)}
                       </option>
                     ))}
                   </select>
@@ -1736,7 +1685,7 @@ export const AdminDashboard = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Tayyorlanish vaqti (daqiqa):
+                    {ui("Tayyorlanish vaqti (daqiqa):")}
                   </label>
                   <input
                     type="number"
@@ -1749,7 +1698,7 @@ export const AdminDashboard = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Kaloriyasi (kcal):
+                    {ui("Kaloriyasi (kcal):")}
                   </label>
                   <input
                     type="number"
@@ -1762,12 +1711,12 @@ export const AdminDashboard = () => {
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-theme-muted mb-1">
-                    Taom Haqida / Tarkibi:
+                    {ui("Taom Haqida / Tarkibi:")}
                   </label>
                   <textarea
                     value={dishDescription}
                     onChange={(e) => setDishDescription(e.target.value)}
-                    placeholder="Taom tarkibi va lazzati haqida qisqacha ma'lumot..."
+                    placeholder={ui("Taom tarkibi va lazzati haqida qisqacha ma'lumot...")}
                     rows={2}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                   />
@@ -1776,21 +1725,21 @@ export const AdminDashboard = () => {
                 {/* Image Section */}
                 <div className="sm:col-span-2 space-y-2">
                   <label className="block text-xs font-semibold text-theme-muted">
-                    Taom Rasmi (URL yoki Fayl yuklash):
+                    {ui("Taom Rasmi (URL yoki Fayl yuklash):")}
                   </label>
                   
                   <input
                     type="text"
                     value={dishImageUrl}
                     onChange={(e) => setDishImageUrl(e.target.value)}
-                    placeholder="Rasm havolasi (masalan: https://images.unsplash.com/...)"
+                    placeholder={ui("Rasm havolasi (masalan: https://images.unsplash.com/...)")}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
                   />
 
                   <div className="flex items-center gap-3">
                     <label className="flex-1 cursor-pointer flex items-center justify-center gap-2 p-2.5 rounded-xl border border-dashed border-theme-border hover:border-theme-primary bg-black/20 text-xs text-theme-muted hover:text-white transition-all">
                       <Upload className="w-4 h-4 text-theme-primary" />
-                      <span>{dishImageFile ? dishImageFile.name : "Kompyuterdan rasm yuklash"}</span>
+                      <span>{dishImageFile ? dishImageFile.name : ui("Kompyuterdan rasm yuklash")}</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1803,7 +1752,7 @@ export const AdminDashboard = () => {
                       <div className="w-12 h-12 rounded-xl bg-black/40 border border-theme-border overflow-hidden shrink-0">
                         <img
                           src={dishImageFile ? URL.createObjectURL(dishImageFile) : dishImageUrl}
-                          alt="Preview"
+                          alt={ui("Preview")}
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -1820,7 +1769,7 @@ export const AdminDashboard = () => {
                       onChange={(e) => setDishIsAvailable(e.target.checked)}
                       className="rounded accent-theme-primary w-4 h-4"
                     />
-                    <span>Taom sotuvda mavjud (is_available)</span>
+                    <span>{ui("Taom sotuvda mavjud (is_available)")}</span>
                   </label>
 
                   <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
@@ -1830,13 +1779,13 @@ export const AdminDashboard = () => {
                       onChange={(e) => setDishIsFeatured(e.target.checked)}
                       className="rounded accent-theme-primary w-4 h-4"
                     />
-                    <span>🔥 Tavsiya etiladi (is_featured)</span>
+                    <span>{ui("🔥 Tavsiya etiladi (is_featured)")}</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
                     <input type="checkbox" checked={dishShowOnCustomerMenu}
                       onChange={event => setDishShowOnCustomerMenu(event.target.checked)}
                       className="rounded accent-theme-primary w-4 h-4" />
-                    <span>Mijoz menyusida ko‘rsatilsin</span>
+                    <span>{ui("Mijoz menyusida ko‘rsatilsin")}</span>
                   </label>
                 </div>
               </div>
@@ -1847,14 +1796,14 @@ export const AdminDashboard = () => {
                   onClick={() => setShowDishModal(false)}
                   className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-theme-muted hover:text-white text-xs font-semibold"
                 >
-                  Bekor qilish
+                  {ui("Bekor qilish")}
                 </button>
                 <button
                   type="submit"
                   disabled={savingDish}
                   className="px-5 py-2.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow disabled:opacity-50"
                 >
-                  {savingDish ? 'Saqlanmoqda...' : (editingDish ? 'Saqlash' : 'Qo\'shish')}
+                  {savingDish ? ui('Saqlanmoqda...') : (editingDish ? ui('Saqlash') : ui('Qo\'shish'))}
                 </button>
               </div>
             </form>
@@ -1883,7 +1832,7 @@ export const AdminDashboard = () => {
           if (res?.raw_text) {
             setThermalRawText(res.raw_text);
             setThermalPrintDocument(res.print_document || null);
-            setThermalTitle(`Hisob Cheki — ${checkoutTableLabel}`);
+            setThermalTitle(ui("Hisob Cheki — {0}", checkoutTableLabel));
             setThermalOpen(true);
           }
           loadAll();
@@ -1913,7 +1862,7 @@ export const AdminDashboard = () => {
         }}
       />
       <StaffDismissDialog staff={staffToDismiss} permanent={staffPurge} busy={staffActionLoading !== null} error={staffDismissError} onClose={() => { if (staffActionLoading === null) setStaffToDismiss(null); }} onConfirm={confirmDismissStaff} />
-      {staffCredentials && <StaffCredentialsDialog key={staffCredentials.id} person={staffCredentials} onClose={() => setStaffCredentials(null)} onSaved={updated => {
+      {staffCredentials && <StaffCredentialsDialog canReveal={user?.role === 'admin'} key={staffCredentials.id} person={staffCredentials} onClose={() => setStaffCredentials(null)} onSaved={updated => {
         setStaff(previous => previous.map(person => person.id === updated.id ? updated : person));
         setStaffCredentials(null);
         setStaffNotice({ type: 'success', message: 'Kirish ma’lumotlari yangilandi.' });

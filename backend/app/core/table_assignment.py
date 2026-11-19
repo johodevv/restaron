@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, load_only
 from app.models import Table, Order, User
 from app.models.order import OrderStatus
 from app.models.user import UserRole
@@ -25,12 +25,16 @@ async def waiter_access_message(db, waiter_id):
     return f'Bu stolga kira olmaysiz. Mas’ul ofitsiant: {name}.'
 
 
-async def open_accounts(db, table_ids):
-    rows = (await db.execute(select(Order, User.full_name, User.role)
+async def open_accounts(db, table_ids, *, for_display=False):
+    query = (select(Order, User.full_name, User.role)
         .outerjoin(User, User.id == Order.waiter_id)
         .where(Order.table_id.in_(table_ids), Order.is_paid == False,
                Order.status.notin_([OrderStatus.PAID, OrderStatus.CANCELLED]))
-        .order_by(Order.id))).all()
+        .order_by(Order.id))
+    if for_display:
+        query = query.options(load_only(Order.id, Order.table_id, Order.waiter_id,
+                                        Order.created_at, Order.total, Order.version))
+    rows = (await db.execute(query)).all()
     result = {identity: [] for identity in table_ids}
     for row in rows:
         result[row[0].table_id].append(row)
@@ -143,7 +147,14 @@ async def enforce_waiter_access(request, db, user):
             order_id = _resource_id.validate_python(order_id)
         except ValidationError:
             return
-        order = await db.scalar(select(Order).options(joinedload(Order.table)).where(Order.id == order_id))
+        from app.core.database import serialized_sqlite_writer
+        if serialized_sqlite_writer(db) and request.url.path.rstrip('/').endswith('/send-to-kitchen'):
+            from app.services.order_repository import OrderRepository
+            order = await OrderRepository(db).get_full(order_id)
+            # Keep this graph alive for the kitchen handler in this same writer transaction.
+            db.info['kitchen_access_order'] = order
+        else:
+            order = await db.scalar(select(Order).options(joinedload(Order.table)).where(Order.id == order_id))
         table_id = order.table_id if order else None
         if order and order.historical_waiter_id is not None:
             raise HTTPException(409, 'Bu tarixiy hisob boshqa xodimga tegishli')

@@ -50,7 +50,7 @@ async def test_five_failures_pause_persistently_and_require_operator_retry(env):
     async with AsyncSessionLocal() as db:assert (await db.get(PrintJob,jid)).status=='done'
 
 
-async def test_bar_and_cancellation_use_configured_bar_printer(env):
+async def test_bar_has_only_original_job_after_cancellation(env):
     rid,req,create=env
     await req('PATCH',f'/restaurants/{rid}/settings',{'printer_bar_name':'BAR-ONLY'})
     order=await create([{'menu_item_id':rid+3,'quantity':1}])
@@ -60,7 +60,7 @@ async def test_bar_and_cancellation_use_configured_bar_printer(env):
     assert result.status_code==200,result.text
     async with AsyncSessionLocal() as db:
         jobs=(await db.scalars(select(PrintJob).where(PrintJob.order_id==order['id']))).all()
-        assert len(jobs)==2 and all(j.printer_name=='BAR-ONLY' for j in jobs)
+        assert len(jobs)==1 and jobs[0].printer_name=='BAR-ONLY' and jobs[0].ticket_type != 'cancel'
 
 
 async def test_checkout_reports_missing_printer_and_replay_does_not_duplicate(env):

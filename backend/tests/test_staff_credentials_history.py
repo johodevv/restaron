@@ -167,3 +167,88 @@ def test_legacy_ledger_migration_preserves_rows_constraints_and_indexes(tmp_path
         connection.exec_driver_sql('DELETE FROM users WHERE id=1')
         assert not connection.exec_driver_sql('PRAGMA foreign_key_check').all()
     db.dispose()
+
+@pytest.mark.anyio
+async def test_admin_reauth_reveals_only_recoverable_staff_password(env):
+    from app.core.security import get_password_hash
+    from app.models import AuditLog
+    rid, req, _ = env
+    target = rid+1
+    async with AsyncSessionLocal() as db:
+        (await db.get(User, rid)).hashed_password = get_password_hash('Test-admin-467')
+        await db.commit()
+    path = f'/users/{target}/credentials'
+    auth = {'admin_password': 'Test-admin-467'}
+    listed = (await req('GET', '/users/')).json()
+    assert next(u for u in listed if u['id'] == target)['has_viewable_credentials'] is False
+    assert (await req('POST', path+'/reveal', auth)).status_code == 409
+    updated = await req('PATCH', path, {'username': f'audit-{rid}-waiter', 'new_password': 'Test-staff-812'})
+    assert updated.status_code == 200 and updated.json()['has_viewable_credentials'] is True
+    assert 'Test-staff-812' not in updated.text
+    assert (await req('GET', f'/users/{target}')).json()['has_viewable_credentials'] is True
+    assert (await req('POST', path+'/reveal', {'admin_password': 'incorrect'})).status_code == 403
+    assert (await req('POST', path+'/reveal', auth, 'waiter')).status_code == 403
+    assert (await req('POST', f'/users/{rid}/credentials/reveal', auth)).status_code == 404
+    result = await req('POST', path+'/reveal', auth)
+    assert result.status_code == 200 and result.json() == {'password': 'Test-staff-812'}
+    assert result.headers['cache-control'] == 'no-store'
+    async with AsyncSessionLocal() as db:
+        saved = await db.get(User, target)
+        assert saved.encrypted_staff_password and 'Test-staff-812' not in saved.encrypted_staff_password
+        audit = await db.scalar(select(AuditLog).where(AuditLog.action == 'staff_password_viewed'))
+        assert audit.user_id == rid and audit.entity_id == str(target)
+        assert 'Test-' not in str(audit.details)
+        saved.restaurant_id = rid+1
+        await db.commit()
+    assert (await req('POST', path+'/reveal', auth)).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_staff_can_share_existing_password_without_resetting_sessions(env):
+    from app.core.security import get_password_hash
+    rid, req, _ = env
+    target = rid + 1
+    async with AsyncSessionLocal() as db:
+        waiter = await db.get(User, target)
+        original_hash = waiter.hashed_password = get_password_hash('Old-staff-583')
+        token_cutoff = waiter.tokens_valid_after
+        (await db.get(User, rid)).hashed_password = get_password_hash('Confirm-admin-815')
+        await db.commit()
+    endpoint = '/users/me/credentials/share'
+    consent = {'current_password': 'Old-staff-583'}
+    assert (await req('POST', endpoint, consent, 'admin')).status_code == 403
+    assert (await req('POST', endpoint, {'current_password': 'wrong'}, 'waiter')).status_code == 403
+    assert not (await req('GET', f'/users/{target}')).json()['has_viewable_credentials']
+    assert (await req('POST', endpoint, consent, 'waiter')).status_code == 204
+    confirmed = await req('POST', f'/users/{target}/credentials/reveal', {'admin_password': 'Confirm-admin-815'})
+    assert confirmed.status_code == 200 and confirmed.json()['password'] == consent['current_password']
+    async with AsyncSessionLocal() as db:
+        waiter = await db.get(User, target)
+        assert waiter.hashed_password == original_hash
+        assert waiter.tokens_valid_after == token_cutoff
+
+
+@pytest.mark.anyio
+async def test_admin_own_profile_requires_current_password_and_saves_atomically(env):
+    from app.core.security import get_password_hash, verify_password
+    rid, req, _ = env
+    async with AsyncSessionLocal() as db:
+        (await db.get(User, rid)).hashed_password = get_password_hash('Test-before-111')
+        await db.commit()
+    path = '/users/me/profile'
+    old = {'admin_password': 'Test-before-111'}
+    assert (await req('POST', path+'/confirm', old)).json() == {'confirmed': True}
+    assert (await req('POST', path+'/confirm', old, 'waiter')).status_code == 403
+    changes = {**old, 'full_name': 'Updated admin', 'username': f'audit-{rid}-waiter'}
+    assert (await req('PATCH', path, changes)).status_code == 409
+    changes['username'] = f'changed-{rid}'
+    assert (await req('PATCH', path, {**changes, 'admin_password': 'invalid'})).status_code == 403
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(User, rid)).full_name == 'Audit admin'
+    result = await req('PATCH', path, {**changes, 'new_password': 'Test-after-112'})
+    assert result.status_code == 200, result.text
+    assert result.json()['full_name'] == 'Updated admin' and result.json()['username'] == changes['username']
+    async with AsyncSessionLocal() as db:
+        saved = await db.get(User, rid)
+        assert verify_password('Test-after-112', saved.hashed_password)
+        assert saved.encrypted_staff_password is None

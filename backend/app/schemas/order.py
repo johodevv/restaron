@@ -19,6 +19,8 @@ class OrderItemCreate(BaseModel):
 
 
 class OrderItemResponse(BaseModel):
+    added_by_name: Optional[str] = None
+    added_by_user_id: Optional[int] = None
     id: int
     menu_item_id: int
     quantity: int

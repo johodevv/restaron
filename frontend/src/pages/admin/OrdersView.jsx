@@ -1,3 +1,4 @@
+import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import api from '../../utils/api';
 import { createRefreshScheduler } from '../../utils/refreshScheduler';
@@ -84,6 +85,7 @@ const STATUS_CONFIG = {
 };
 
 export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
+  const ui = useUiLabel();
   const [activeType, setActiveType] = useState(initialType); // 'takeaway' | 'delivery'
 
   useEffect(() => {
@@ -232,7 +234,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       else await api.patch(`/orders/${orderId}/status`, { status: newStatus });
       fetchOrders();
     } catch (err) {
-      alert(err.message || 'Statusni yangilashda xatolik');
+      alert((ui(err.message) || ui('Statusni yangilashda xatolik')));
     }
   };
 
@@ -243,7 +245,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       confetti({ particleCount: 50, spread: 60 });
       fetchOrders();
     } catch (err) {
-      alert(err.message || 'Yetkazishda xatolik');
+      alert((ui(err.message) || ui('Yetkazishda xatolik')));
     }
   };
 
@@ -254,13 +256,13 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       if (res?.raw_text) {
         setThermalRawText(res.raw_text);
         setThermalPrintDocument(res.print_document || null);
-        setThermalTitle(`Chek — ${orderNum}`);
+        setThermalTitle(ui("Chek — {0}", orderNum));
         setThermalOpen(true);
       } else {
-        alert("Chek printerga yuborildi!");
+        alert(ui("Chek printerga yuborildi!"));
       }
     } catch (err) {
-      alert(err.message || 'Chek chiqarishda xatolik');
+      alert((ui(err.message) || ui('Chek chiqarishda xatolik')));
     }
   };
 
@@ -277,17 +279,17 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       .map(([id, qty]) => ({ menu_item_id: Number(id), quantity: qty }));
 
     if (items.length === 0) {
-      alert('Iltimos, kamida bitta taom tanlang');
+      alert(ui('Iltimos, kamida bitta taom tanlang'));
       return;
     }
 
     if (!newCustomerName.trim()) {
-      alert('Iltimos, mijoz ismini kiriting');
+      alert(ui('Iltimos, mijoz ismini kiriting'));
       return;
     }
 
     if (isDelivery && !newDeliveryAddress.trim()) {
-      alert('Iltimos, yetkazib berish manzilini kiriting');
+      alert(ui('Iltimos, yetkazib berish manzilini kiriting'));
       return;
     }
 
@@ -314,7 +316,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       setNewOrderItems({});
       fetchOrders();
     } catch (err) {
-      alert(err.message || 'Buyurtma yaratishda xatolik');
+      alert((ui(err.message) || ui('Buyurtma yaratishda xatolik')));
     } finally {
       setCreatingOrder(false);
     }
@@ -335,19 +337,19 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded-full bg-theme-primary/20 text-theme-primary border border-theme-primary/30 text-[10px] font-black uppercase tracking-wider">
-                {isDelivery ? '🛵 Yetkazib Berish Bo\'limi' : '🛍️ Olib Ketish (S собой)'}
+                {isDelivery ? ui('🛵 Yetkazib Berish Bo\'limi') : ui('🛍️ Olib Ketish (S собой)')}
               </span>
               <span className="text-xs text-theme-muted font-bold">
-                Sahifada: {stats.totalCount} ta buyurtma
+                {ui("Sahifada:")} {stats.totalCount} {ui("ta buyurtma")}
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white">
-              {isDelivery ? 'Dastavka (Yetkazib berish) Buyurtmalari' : 'Olib Ketish (Takeaway) Buyurtmalari'}
+              {isDelivery ? ui('Dastavka (Yetkazib berish) Buyurtmalari') : ui('Olib Ketish (Takeaway) Buyurtmalari')}
             </h2>
             <p className="text-xs text-theme-muted mt-0.5">
               {isDelivery
-                ? 'Mijozlarga uylariga yoki ofislariga yetkazib beriladigan buyurtmalar nazorati va kassa to\'lovi'
-                : 'Mijozlar choyxonadan o\'zlari olib ketadigan buyurtmalar va tayyorlanish jarayoni'}
+                ? ui('Mijozlarga uylariga yoki ofislariga yetkazib beriladigan buyurtmalar nazorati va kassa to\'lovi')
+                : ui('Mijozlar choyxonadan o\'zlari olib ketadigan buyurtmalar va tayyorlanish jarayoni')}
             </p>
           </div>
         </div>
@@ -365,7 +367,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               }`}
             >
               <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Olib ketish</span>
+              <span>{ui("Olib ketish")}</span>
             </button>
             <button
               onClick={() => setActiveType('delivery')}
@@ -376,7 +378,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               }`}
             >
               <Bike className="w-3.5 h-3.5" />
-              <span>Dastavka</span>
+              <span>{ui("Dastavka")}</span>
             </button>
           </div>
 
@@ -385,13 +387,13 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
             className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-theme-primary to-emerald-600 hover:from-theme-primary/90 hover:to-emerald-500 text-white font-extrabold text-xs shadow-lg shadow-theme-primary/25 flex items-center gap-2 transition-all active:scale-95"
           >
             <Plus className="w-4 h-4" />
-            <span>Yangi buyurtma</span>
+            <span>{ui("Yangi buyurtma")}</span>
           </button>
 
           <button
             onClick={fetchOrders}
             className="p-2.5 rounded-2xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs flex items-center gap-1.5 font-bold transition-all"
-            title="Yangilash"
+            title={ui("Yangilash")}
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -402,7 +404,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Kutilmoqda</p>
+            <p className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">{ui("Kutilmoqda")}</p>
             <p className="text-2xl font-black text-white mt-1">{stats.pendingCount}</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold">
@@ -412,7 +414,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-[11px] font-bold text-purple-400 uppercase tracking-wider">Tayyorlanmoqda</p>
+            <p className="text-[11px] font-bold text-purple-400 uppercase tracking-wider">{ui("Tayyorlanmoqda")}</p>
             <p className="text-2xl font-black text-white mt-1">{stats.preparingCount}</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center font-bold">
@@ -422,7 +424,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">Tayyor</p>
+            <p className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">{ui("Tayyor")}</p>
             <p className="text-2xl font-black text-white mt-1">{stats.readyCount}</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold">
@@ -432,7 +434,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between shadow-md">
           <div>
-            <p className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">Yetkazildi / Berildi</p>
+            <p className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">{ui("Yetkazildi / Berildi")}</p>
             <p className="text-2xl font-black text-white mt-1">{stats.servedCount}</p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center font-bold">
@@ -442,9 +444,9 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-between shadow-md col-span-2 sm:col-span-1">
           <div>
-            <p className="text-[11px] font-bold text-theme-primary uppercase tracking-wider">Jami Summa</p>
+            <p className="text-[11px] font-bold text-theme-primary uppercase tracking-wider">{ui("Jami Summa")}</p>
             <p className="text-lg sm:text-xl font-black text-white mt-1 font-mono">
-              {Math.round(stats.totalAmount).toLocaleString('uz-UZ')} <span className="text-xs">so'm</span>
+              {Math.round(stats.totalAmount).toLocaleString('uz-UZ')} <span className="text-xs">{ui("so'm")}</span>
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-theme-primary/10 text-theme-primary flex items-center justify-center font-bold">
@@ -465,8 +467,8 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
             onChange={(e) => { setSearchQuery(e.target.value); setPage(0); }}
             placeholder={
               isDelivery
-                ? 'Mijoz ismi, telefon raqami, manzili yoki buyurtma #...'
-                : 'Mijoz ismi, telefon raqami yoki buyurtma #...'
+                ? ui('Mijoz ismi, telefon raqami, manzili yoki buyurtma #...')
+                : ui('Mijoz ismi, telefon raqami yoki buyurtma #...')
             }
             className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-theme-primary"
           />
@@ -492,7 +494,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
                   : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              {st.label}
+              {ui(st.label)}
             </button>
           ))}
         </div>
@@ -503,7 +505,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       {loading ? (
         <div className="p-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
           <RefreshCw className="w-8 h-8 animate-spin text-theme-primary" />
-          <p className="text-sm font-bold">Buyurtmalar yuklanmoqda...</p>
+          <p className="text-sm font-bold">{ui("Buyurtmalar yuklanmoqda...")}</p>
         </div>
       ) : filteredOrders.length === 0 ? (
         <div className="p-16 rounded-3xl glass-card border border-dashed border-theme-border text-center flex flex-col items-center justify-center gap-3">
@@ -511,12 +513,12 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
             {isDelivery ? <Bike className="w-8 h-8" /> : <ShoppingBag className="w-8 h-8" />}
           </div>
           <h3 className="text-base font-extrabold text-white">
-            {isDelivery ? 'Dastavka buyurtmalari topilmadi' : 'Olib ketish buyurtmalari topilmadi'}
+            {isDelivery ? ui('Dastavka buyurtmalari topilmadi') : ui('Olib ketish buyurtmalari topilmadi')}
           </h3>
           <p className="text-xs text-slate-400 max-w-sm">
             {searchQuery
-              ? 'Qidiruv bo\'yicha hech qanday buyurtma topilmadi. Qidiruvni tozalab ko\'ring.'
-              : 'Hozirda yangi buyurtmalar mavjud emas. Yuqoridagi "Yangi buyurtma" tugmasi orqali yangi zakas qabul qilishingiz mumkin.'}
+              ? ui('Qidiruv bo\'yicha hech qanday buyurtma topilmadi. Qidiruvni tozalab ko\'ring.')
+              : ui('Hozirda yangi buyurtmalar mavjud emas. Yuqoridagi "Yangi buyurtma" tugmasi orqali yangi zakas qabul qilishingiz mumkin.')}
           </p>
         </div>
       ) : (
@@ -537,9 +539,9 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
 
       {/* ─── Create New Order Modal ─────────────────────────────────────────── */}
       <div className="flex justify-center items-center gap-4">
-        <button disabled={loading || page === 0} onClick={() => setPage(p => p - 1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 disabled:opacity-40">Oldingi</button>
-        <span>{page + 1}-sahifa</span>
-        <button disabled={loading || !hasMore} onClick={() => setPage(p => p + 1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 disabled:opacity-40">Keyingi</button>
+        <button disabled={loading || page === 0} onClick={() => setPage(p => p - 1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 disabled:opacity-40">{ui("Oldingi")}</button>
+        <span>{page + 1}{ui("-sahifa")}</span>
+        <button disabled={loading || !hasMore} onClick={() => setPage(p => p + 1)} className="min-h-[44px] px-4 rounded-xl bg-slate-800 disabled:opacity-40">{ui("Keyingi")}</button>
       </div>
       {createModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
@@ -551,10 +553,10 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
                 </div>
                 <div>
                   <h3 className="text-base font-black text-white">
-                    {isDelivery ? 'Yangi Dastavka Buyurtmasi' : 'Yangi Olib Ketish Buyurtmasi'}
+                    {isDelivery ? ui('Yangi Dastavka Buyurtmasi') : ui('Yangi Olib Ketish Buyurtmasi')}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Mijoz ma'lumotlarini to'ldiring va menyudan taomlarni tanlang
+                    {ui("Mijoz ma'lumotlarini to'ldiring va menyudan taomlarni tanlang")}
                   </p>
                 </div>
               </div>
@@ -570,14 +572,14 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               {/* Customer Name */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Mijoz ismi (FISH) <span className="text-red-400">*</span>:
+                  {ui("Mijoz ismi (FISH)")} <span className="text-red-400">*</span>:
                 </label>
                 <input
                   type="text"
                   required
                   value={newCustomerName}
                   onChange={(e) => setNewCustomerName(e.target.value)}
-                  placeholder="Masalan: Alisher Navoiy"
+                  placeholder={ui("Masalan: Alisher Navoiy")}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-theme-primary font-medium"
                 />
               </div>
@@ -585,7 +587,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               {/* Customer Phone */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Telefon raqami:
+                  {ui("Telefon raqami:")}
                 </label>
                 <input
                   type="tel"
@@ -600,14 +602,14 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               {isDelivery && (
                 <div>
                   <label className="block text-xs font-bold text-amber-300 mb-1">
-                    Yetkazib berish manzili <span className="text-red-400">*</span>:
+                    {ui("Yetkazib berish manzili")} <span className="text-red-400">*</span>:
                   </label>
                   <textarea
                     rows={2}
                     required
                     value={newDeliveryAddress}
                     onChange={(e) => setNewDeliveryAddress(e.target.value)}
-                    placeholder="Masalan: Xiva shahri, Ichan Qal'a 12-uy (mo'ljal: minoraning orqasi)"
+                    placeholder={ui("Masalan: Xiva shahri, Ichan Qal'a 12-uy (mo'ljal: minoraning orqasi)")}
                     className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400 font-medium resize-none"
                   />
                 </div>
@@ -616,13 +618,13 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               {/* Kitchen Note */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Oshxonaga maxsus izoh:
+                  {ui("Oshxonaga maxsus izoh:")}
                 </label>
                 <input
                   type="text"
                   value={newKitchenNote}
                   onChange={(e) => setNewKitchenNote(e.target.value)}
-                  placeholder="Masalan: Issiq qilib o'rab bering, sousi ko'proq bo'lsin..."
+                  placeholder={ui("Masalan: Issiq qilib o'rab bering, sousi ko'proq bo'lsin...")}
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-theme-primary font-medium"
                 />
               </div>
@@ -630,11 +632,11 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
               {/* Menu items selector */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  Taomlarni tanlash:
+                  {ui("Taomlarni tanlash:")}
                 </label>
                 <div className="max-h-48 overflow-y-auto space-y-1.5 p-3 rounded-2xl bg-slate-950 border border-slate-800">
                   {allMenuItems.length === 0 ? (
-                    <p className="text-xs text-slate-500">Menyu yuklanmoqda...</p>
+                    <p className="text-xs text-slate-500">{ui("Menyu yuklanmoqda...")}</p>
                   ) : (
                     allMenuItems.map((item) => {
                       const qty = newOrderItems[item.id] || 0;
@@ -646,7 +648,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
                           <div>
                             <span className="font-bold">{item.name}</span>
                             <span className="text-slate-400 font-mono ml-2">
-                              {item.price.toLocaleString('uz-UZ')} so'm
+                              {item.price.toLocaleString('uz-UZ')} {ui("so'm")}
                             </span>
                           </div>
 
@@ -695,14 +697,14 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
                   onClick={() => setCreateModalOpen(false)}
                   className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
                 >
-                  Bekor qilish
+                  {ui("Bekor qilish")}
                 </button>
                 <button
                   type="submit"
                   disabled={creatingOrder}
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-theme-primary to-emerald-600 hover:from-theme-primary/90 hover:to-emerald-500 disabled:opacity-40 text-white font-black text-xs shadow-lg shadow-theme-primary/25 transition-all"
                 >
-                  {creatingOrder ? 'Yaratilmoqda...' : 'Buyurtmani Tasdiqlash'}
+                  {creatingOrder ? ui('Yaratilmoqda...') : ui('Buyurtmani Tasdiqlash')}
                 </button>
               </div>
             </form>
@@ -725,7 +727,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
           if (res?.raw_text) {
             setThermalRawText(res.raw_text);
             setThermalPrintDocument(res.print_document || null);
-            setThermalTitle(`Chek — ${selectedOrderForCheckout?.order_number}`);
+            setThermalTitle(ui("Chek — {0}", selectedOrderForCheckout?.order_number));
             setThermalOpen(true);
           }
           confetti({ particleCount: 60, spread: 60 });

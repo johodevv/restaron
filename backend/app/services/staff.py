@@ -11,9 +11,10 @@ from app.core.audit import log_audit_event
 from app.core.transactions import lock_rows
 from app.models.user import User, UserRole, StaffStatusFilter, next_sqlite_user_id
 from app.models.restaurant import Restaurant
-from app.schemas.user import StaffCredentialsUpdate, UserCreate, UserUpdate, UserResponse, UserPasswordReset
+from app.schemas.user import StaffCredentialsUpdate, UserCreate, UserUpdate, StaffResponse, UserResponse, UserPasswordReset
 from app.core.usernames import canonical_username
 from sqlalchemy.exc import IntegrityError
+from app.core.staff_passwords import staff_cipher
 from app.services.users_support import (
     check_user_access,
     notify_session_revoked,
@@ -104,6 +105,8 @@ class StaffService:
             is_approved=True,
             restaurant_id=restaurant_id,
         )
+        if new_user.role not in (UserRole.ADMIN, UserRole.DEVELOPER):
+            new_user.encrypted_staff_password = staff_cipher(new_user.hashed_password).encrypt(payload.password.encode()).decode()
         db.add(new_user)
         try:
             await db.flush()
@@ -121,7 +124,7 @@ class StaffService:
                 raise HTTPException(503, "Login o‘zgarishini tarixga saqlab bo‘lmadi.")
         await db.commit()
         await db.refresh(new_user)
-        return UserResponse.model_validate(new_user)
+        return StaffResponse.model_validate(new_user)
 
     async def list_users(
         self,
@@ -153,7 +156,7 @@ class StaffService:
 
         result = await db.execute(query.order_by(User.created_at.desc()))
         users = result.scalars().all()
-        return [UserResponse.model_validate(u) for u in users]
+        return [StaffResponse.model_validate(u) for u in users]
 
     async def get_user(self, user_id: int, current_user: User=None):
         """Xodim ma'lumotlarini olish (admin faqat o'z restorani, developer emas)"""
@@ -164,7 +167,7 @@ class StaffService:
             raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
 
         check_user_access(current_user, user)
-        return UserResponse.model_validate(user)
+        return StaffResponse.model_validate(user)
 
     async def update_user(self, user_id: int, payload: UserUpdate, current_user: User=None):
         """Xodim ma'lumotlarini yangilash"""
@@ -254,7 +257,7 @@ class StaffService:
             revoke_user_tokens(user.id)
             await notify_session_revoked(user)
 
-        return UserResponse.model_validate(user)
+        return StaffResponse.model_validate(user)
 
     async def reset_user_password(self, user_id: int, payload: UserPasswordReset, current_user: User=None):
         """
@@ -269,9 +272,17 @@ class StaffService:
 
     async def update_credentials(self, user_id: int, payload: StaffCredentialsUpdate, current_user: User):
         user = await self._save_credentials(user_id, current_user, username=payload.username, password=payload.new_password)
+        return StaffResponse.model_validate(user)
+
+    async def update_profile(self, admin: User, payload):
+        name = payload.full_name.strip()
+        if len(name) < 2:
+            raise HTTPException(422, "Ism kamida 2 harfdan iborat bo‘lsin")
+        user = await self._save_credentials(admin.id, admin, username=payload.username,
+                                            password=payload.new_password, full_name=name)
         return UserResponse.model_validate(user)
 
-    async def _save_credentials(self, user_id: int, current_user: User, *, username=None, password=None):
+    async def _save_credentials(self, user_id: int, current_user: User, *, username=None, password=None, full_name=None):
         db = self.db
         await lock_rows(db, User, [user_id])
         result = await db.execute(select(User).where(User.id == user_id))
@@ -283,7 +294,10 @@ class StaffService:
         if username is not None and user.released_username:
             raise HTTPException(409, "Avvalgi login boshqa xodimga berilgan. Ishga qaytarishda yangi login belgilang.")
         login_changed = username is not None and username != user.username
-        if not login_changed and password is None:
+        name_changed = full_name is not None and full_name != user.full_name
+        if name_changed:
+            user.full_name = full_name
+        if not login_changed and password is None and not name_changed:
             return user
         if login_changed:
             existing = await db.scalar(select(User.id).where(
@@ -294,7 +308,12 @@ class StaffService:
             user.username = username
         if password is not None:
             user.hashed_password = await asyncio.to_thread(get_password_hash, password)
-        user.tokens_valid_after = time.time()
+            user.encrypted_staff_password = None
+            if user.role not in (UserRole.ADMIN, UserRole.DEVELOPER):
+                user.encrypted_staff_password = staff_cipher(user.hashed_password).encrypt(password.encode()).decode()
+        credentials_changed = login_changed or password is not None
+        if credentials_changed:
+            user.tokens_valid_after = time.time()
 
         try:
             await db.flush()
@@ -306,7 +325,7 @@ class StaffService:
         audit = await log_audit_event(
             db=db,
             restaurant_id=user.restaurant_id or 1,
-            action="staff_credentials_updated" if login_changed else "user_password_reset",
+            action="admin_profile_updated" if full_name is not None else ("staff_credentials_updated" if login_changed else "user_password_reset"),
             user=current_user,
             entity_type="user",
             entity_id=user.id,
@@ -315,8 +334,9 @@ class StaffService:
         if audit is None:
             raise HTTPException(503, "Xodim o‘zgarishini tarixga saqlab bo‘lmadi")
         await db.commit()
-        revoke_user_tokens(user.id)
-        await notify_session_revoked(user)
+        if credentials_changed:
+            revoke_user_tokens(user.id)
+            await notify_session_revoked(user)
         return user
 
     async def purge_user(self, user_id: int, current_user: User):
@@ -442,4 +462,4 @@ class StaffService:
             }
         )
 
-        return UserResponse.model_validate(user)
+        return StaffResponse.model_validate(user)

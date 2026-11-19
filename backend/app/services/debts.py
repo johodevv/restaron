@@ -142,7 +142,7 @@ class DebtService:
         db = self.db
         result = await db.execute(select(Debt).where(Debt.id == debt_id))
         debt = result.scalar_one_or_none()
-        if not debt:
+        if not debt or (current_user.role != "developer" and debt.restaurant_id != current_user.restaurant_id):
             raise HTTPException(status_code=404, detail="Qarz topilmadi")
         return debt
 

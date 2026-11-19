@@ -18,6 +18,75 @@ async def make_job(order_id, rid):
         return job.id
 
 
+async def test_printer_handoff_commits_next_claim_before_second_send(env, monkeypatch):
+    from app.core import printer_queue as queue
+    rid, _, _ = env
+    first = await make_job(None, rid)
+    second = await make_job(None, rid)
+    snapshot, = await queue._claim_print_jobs([first])
+    monkeypatch.setattr(queue, '_running', True)
+    transport = AsyncMock(return_value={'success': True})
+    with patch('app.core.printer_service.async_print_to_windows_printer', transport):
+        next_job = await queue._execute_print_job(first, claimed_job=snapshot, worker_claims={first})
+        assert next_job.id == second
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(PrintJob, first)).status == 'done'
+            assert (await db.get(PrintJob, second)).status == 'printing'
+        transport.assert_awaited_once()
+        assert await queue._claim_print_jobs([second]) == []
+        await queue._execute_print_job(second, claimed_job=next_job)
+        assert transport.await_count == 2
+
+
+async def test_lost_handoff_acknowledgement_does_not_strand_or_resend(env, monkeypatch):
+    from contextlib import asynccontextmanager
+    from app.core import database, printer_queue as queue
+    rid, _, _ = env
+    first = await make_job(None, rid)
+    second = await make_job(None, rid)
+    snapshot, = await queue._claim_print_jobs([first])
+    monkeypatch.setattr(queue, '_running', True)
+    monkeypatch.setattr(queue, '_unrecorded_deliveries', set())
+    write = database.write_session
+    @asynccontextmanager
+    async def lose_ack(**kwargs):
+        async with write(**kwargs) as db:
+            yield db
+        raise RuntimeError('injected failure after commit')
+    transport = AsyncMock(return_value={'success': True})
+    with patch('app.core.printer_service.async_print_to_windows_printer', transport), patch.object(database, 'write_session', lose_ack):
+        await queue._run_job_wrapper(first, 'simulated', snapshot)
+    assert queue._unrecorded_deliveries == {first, second}
+    transport.assert_awaited_once()
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(PrintJob, first)).status == 'done'
+        assert (await db.get(PrintJob, second)).status == 'printing'
+
+
+async def test_worker_recovers_unrecorded_delivery_without_resending(env):
+    from app.core.printer_queue import start_printer_worker, stop_printer_worker, wake_printer_worker
+    rid, _, _ = env
+    identity = await make_job(None, rid)
+    transport = AsyncMock(return_value={'success': True})
+    try:
+        with patch('app.core.printer_service.async_print_to_windows_printer', transport), patch(
+            'app.core.kitchen_history.acknowledge_kitchen_archive', side_effect=RuntimeError('injected write failure')
+        ):
+            start_printer_worker()
+            wake_printer_worker()
+            async with asyncio.timeout(5):
+                while True:
+                    async with AsyncSessionLocal() as db:
+                        job = await db.get(PrintJob, identity)
+                        if job.status == 'uncertain':
+                            assert job.alerted and job.raw_text == 'SINOV'
+                            break
+                    await asyncio.sleep(.05)
+            transport.assert_awaited_once()
+    finally:
+        await stop_printer_worker()
+
+
 async def test_twenty_competing_claims_deliver_a_job_once(env):
     rid, _, create = env
     order = await create()

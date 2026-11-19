@@ -61,7 +61,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const waiterName = owner != null && table.assigned_waiter_name
                 ? table.assigned_waiter_name : busy ? (table.serving_waiter_names || []).join(', ') : null;
               const actionDisabled = disabled || openingTableId != null || tableActions?.busyTableId != null;
-              return <div key={table.id} data-table-id={table.id} className={`flex flex-col aspect-square min-h-[208px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
+              return <div key={table.id} data-table-id={table.id} className={`flex flex-col min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
                 <button type="button" disabled={maintenance || actionDisabled} onClick={() => onSelect(table)} aria-label={tableDisplayName(table, label)} className="w-full flex-1 flex flex-col text-left active:scale-[.98] disabled:cursor-wait">
                 <strong className={`block w-full px-4 py-1.5 break-words text-2xl text-white ${busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label)}</strong>
                 <span className="block w-full px-4 pb-2">

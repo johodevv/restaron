@@ -1,5 +1,6 @@
 """Kitchen ticket destinations and delivery evidence needed after queue retention."""
-from sqlalchemy import select
+from sqlalchemy import select, update, func
+from sqlalchemy.orm import load_only
 from fastapi import HTTPException
 
 from app.models.print_job import PrintJob
@@ -40,7 +41,15 @@ async def archive_source(db, archive):
 async def acknowledge_kitchen_archive(db, job_id, options):
     archive_id = (options or {}).get('archive_id')
     if archive_id and not options.get('source_print_job_id'):
-        archive = await db.get(ReceiptArchive, archive_id)
+        if db.get_bind().dialect.name == 'sqlite':
+            dispatch = ReceiptArchive.kitchen_dispatch
+            await db.execute(update(ReceiptArchive).where(
+                ReceiptArchive.id == archive_id,
+                func.json_extract(dispatch, '$.job_id') == job_id,
+            ).values(kitchen_dispatch=func.json_set(dispatch, '$.delivered', func.json('true')))
+              .execution_options(synchronize_session=False))
+            return
+        archive = await db.get(ReceiptArchive, archive_id, options=[load_only(ReceiptArchive.kitchen_dispatch)])
         if archive and (archive.kitchen_dispatch or {}).get('job_id') == job_id:
             archive.kitchen_dispatch = {**archive.kitchen_dispatch, 'delivered': True}
 

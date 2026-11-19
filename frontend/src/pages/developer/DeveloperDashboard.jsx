@@ -1,3 +1,4 @@
+import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 
 export const DeveloperDashboard = () => {
+  const ui = useUiLabel();
   const { user } = useAuth();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -69,7 +71,7 @@ export const DeveloperDashboard = () => {
       confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } });
       loadSummary();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -78,12 +80,12 @@ export const DeveloperDashboard = () => {
       await api.patch(`/restaurants/${restaurantId}/toggle-status`);
       loadSummary();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
   const handleUpdateCommission = async (restaurantId, currentRate) => {
-    const val = prompt('Yangi komissiya foizini kiriting (%):', currentRate);
+    const val = prompt(ui('Yangi komissiya foizini kiriting (%):'), currentRate);
     if (!val || isNaN(val)) return;
     try {
       await api.patch(`/restaurants/${restaurantId}/commission-rate`, {
@@ -91,7 +93,7 @@ export const DeveloperDashboard = () => {
       });
       loadSummary();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -109,7 +111,7 @@ export const DeveloperDashboard = () => {
       confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
       loadSummary();
     } catch (err) {
-      alert(err.message || 'Xatolik');
+      alert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -120,13 +122,13 @@ export const DeveloperDashboard = () => {
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-bold mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Developer / Superadmin Paneli</span>
+            <span>{ui("Developer / Superadmin Paneli")}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            RestAron Ekosistemasi 🌐
+            {ui("RestAron Ekosistemasi 🌐")}
           </h1>
           <p className="text-xs text-theme-muted mt-1">
-            Barcha ulangan restoranlar aylanmasi, komissiyalar monitoringi va tizim nazorati.
+            {ui("Barcha ulangan restoranlar aylanmasi, komissiyalar monitoringi va tizim nazorati.")}
           </p>
         </div>
 
@@ -136,7 +138,7 @@ export const DeveloperDashboard = () => {
             className="px-4 py-2.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow flex items-center gap-2 active:scale-95 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>Yangi Restoran Qo'shish</span>
+            <span>{ui("Yangi Restoran Qo'shish")}</span>
           </button>
 
           <button
@@ -152,47 +154,47 @@ export const DeveloperDashboard = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/70">
           <div className="flex items-center justify-between text-theme-muted mb-2">
-            <span className="text-xs font-semibold">Ulangan Restoranlar</span>
+            <span className="text-xs font-semibold">{ui("Ulangan Restoranlar")}</span>
             <Building2 className="w-4 h-4 text-theme-primary" />
           </div>
           <div className="text-2xl font-black text-white">
-            {summary?.total_restaurants || 0} ta
+            {summary?.total_restaurants || 0} {ui("ta")}
           </div>
-          <span className="text-[11px] text-emerald-400 mt-1 block">Faol tizim</span>
+          <span className="text-[11px] text-emerald-400 mt-1 block">{ui("Faol tizim")}</span>
         </div>
 
         <div className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/70">
           <div className="flex items-center justify-between text-theme-muted mb-2">
-            <span className="text-xs font-semibold">Platforma Umumiy Tushumi</span>
+            <span className="text-xs font-semibold">{ui("Platforma Umumiy Tushumi")}</span>
             <TrendingUp className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-black text-white">
-            {(summary?.total_platform_revenue || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">so'm</span>
+            {(summary?.total_platform_revenue || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">{ui("so'm")}</span>
           </div>
-          <span className="text-[11px] text-theme-muted mt-1 block">Barcha buyurtmalar summasi</span>
+          <span className="text-[11px] text-theme-muted mt-1 block">{ui("Barcha buyurtmalar summasi")}</span>
         </div>
 
         <div className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/70">
           <div className="flex items-center justify-between text-theme-muted mb-2">
-            <span className="text-xs font-semibold">Dasturchi Komissiya Daromadi</span>
+            <span className="text-xs font-semibold">{ui("Dasturchi Komissiya Daromadi")}</span>
             <DollarSign className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-2xl font-black text-amber-400">
-            {(summary?.total_platform_commission || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">so'm</span>
+            {(summary?.total_platform_commission || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">{ui("so'm")}</span>
           </div>
-          <span className="text-[11px] text-theme-muted mt-1 block">Hisoblangan ulush</span>
+          <span className="text-[11px] text-theme-muted mt-1 block">{ui("Hisoblangan ulush")}</span>
         </div>
 
         <div className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/70">
           <div className="flex items-center justify-between text-theme-muted mb-2">
-            <span className="text-xs font-semibold">Kutilayotgan Komissiya</span>
+            <span className="text-xs font-semibold">{ui("Kutilayotgan Komissiya")}</span>
             <CreditCard className="w-4 h-4 text-indigo-400" />
           </div>
           <div className="text-2xl font-black text-indigo-400">
-            {(summary?.total_pending_commission || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">so'm</span>
+            {(summary?.total_pending_commission || 0).toLocaleString()} <span className="text-xs font-normal text-theme-muted">{ui("so'm")}</span>
           </div>
           <span className="text-[11px] text-emerald-400 mt-1 block">
-            To'langan: {(summary?.total_paid_commission || 0).toLocaleString()} so'm
+            {ui("To'langan:")} {(summary?.total_paid_commission || 0).toLocaleString()} {ui("so'm")}
           </span>
         </div>
       </div>
@@ -202,10 +204,10 @@ export const DeveloperDashboard = () => {
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Building2 className="w-5 h-5 text-theme-primary" />
-            <span>Restoranlar va Komissiya Hisob-Kitoblari</span>
+            <span>{ui("Restoranlar va Komissiya Hisob-Kitoblari")}</span>
           </h3>
           <span className="text-xs text-theme-muted">
-            Jami: {summary?.restaurants?.length || 0} ta restoran
+            {ui("Jami:")} {summary?.restaurants?.length || 0} {ui("ta restoran")}
           </span>
         </div>
 
@@ -213,14 +215,14 @@ export const DeveloperDashboard = () => {
           <table className="w-full text-left text-xs text-theme-muted">
             <thead className="text-[11px] uppercase tracking-wider text-theme-muted border-b border-theme-border/60 bg-black/20">
               <tr>
-                <th className="py-3 px-4">Restoran</th>
-                <th className="py-3 px-4">Komissiya %</th>
-                <th className="py-3 px-4">Buyurtmalar</th>
-                <th className="py-3 px-4">Umumiy Aylanma</th>
-                <th className="py-3 px-4">Hisoblangan Komissiya</th>
-                <th className="py-3 px-4">Kutilayotgan</th>
-                <th className="py-3 px-4">Holati</th>
-                <th className="py-3 px-4 text-right">Amallar</th>
+                <th className="py-3 px-4">{ui("Restoran")}</th>
+                <th className="py-3 px-4">{ui("Komissiya %")}</th>
+                <th className="py-3 px-4">{ui("Buyurtmalar")}</th>
+                <th className="py-3 px-4">{ui("Umumiy Aylanma")}</th>
+                <th className="py-3 px-4">{ui("Hisoblangan Komissiya")}</th>
+                <th className="py-3 px-4">{ui("Kutilayotgan")}</th>
+                <th className="py-3 px-4">{ui("Holati")}</th>
+                <th className="py-3 px-4 text-right">{ui("Amallar")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-theme-border/40 font-medium">
@@ -228,33 +230,33 @@ export const DeveloperDashboard = () => {
                 <tr key={r.id} className="hover:bg-white/[0.02] transition-colors">
                   <td className="py-3.5 px-4">
                     <div className="font-bold text-white text-sm">{r.name}</div>
-                    <div className="text-[11px] text-theme-muted font-mono">{r.slug} • {r.phone || 'Tel yo\'q'}</div>
+                    <div className="text-[11px] text-theme-muted font-mono">{r.slug} • {r.phone || ui('Tel yo\'q')}</div>
                   </td>
 
                   <td className="py-3.5 px-4">
                     <button
                       onClick={() => handleUpdateCommission(r.id, r.commission_percent)}
                       className="px-2.5 py-1 rounded-lg bg-theme-primary/10 border border-theme-primary/30 text-theme-primary font-bold hover:bg-theme-primary hover:text-white transition-all"
-                      title="Komissiya foizini o'zgartirish"
+                      title={ui("Komissiya foizini o'zgartirish")}
                     >
                       {r.commission_percent}% ✏️
                     </button>
                   </td>
 
                   <td className="py-3.5 px-4 text-white font-semibold">
-                    {r.total_orders} ta
+                    {r.total_orders} {ui("ta")}
                   </td>
 
                   <td className="py-3.5 px-4 text-white font-bold">
-                    {(r.total_revenue || 0).toLocaleString()} so'm
+                    {(r.total_revenue || 0).toLocaleString()} {ui("so'm")}
                   </td>
 
                   <td className="py-3.5 px-4 text-amber-400 font-extrabold">
-                    {(r.total_commission || 0).toLocaleString()} so'm
+                    {(r.total_commission || 0).toLocaleString()} {ui("so'm")}
                   </td>
 
                   <td className="py-3.5 px-4 text-indigo-400 font-bold">
-                    {(r.pending_commission || 0).toLocaleString()} so'm
+                    {(r.pending_commission || 0).toLocaleString()} {ui("so'm")}
                   </td>
 
                   <td className="py-3.5 px-4">
@@ -266,7 +268,7 @@ export const DeveloperDashboard = () => {
                           : 'bg-red-500/20 text-red-400 border border-red-500/30'
                       }`}
                     >
-                      {r.is_active ? 'Faol' : 'To\'xtatilgan'}
+                      {r.is_active ? ui('Faol') : ui('To\'xtatilgan')}
                     </button>
                   </td>
 
@@ -278,7 +280,7 @@ export const DeveloperDashboard = () => {
                       }}
                       className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[11px] shadow-sm active:scale-95 transition-all"
                     >
-                      To'lovni qayd etish
+                      {ui("To'lovni qayd etish")}
                     </button>
                   </td>
                 </tr>
@@ -292,11 +294,11 @@ export const DeveloperDashboard = () => {
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
           <div className="scrollable-dialog w-full max-w-md p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text space-y-4">
-            <h3 className="text-lg font-bold text-white">Yangi Restoran Qo'shish</h3>
+            <h3 className="text-lg font-bold text-white">{ui("Yangi Restoran Qo'shish")}</h3>
             <form onSubmit={handleCreateRestaurant} className="space-y-3">
               <input
                 type="text"
-                placeholder="Restoran nomi (masalan: Rayhon Milliy Taomlar)"
+                placeholder={ui("Restoran nomi (masalan: Rayhon Milliy Taomlar)")}
                 value={newName}
                 onChange={(e) => {
                   setNewName(e.target.value);
@@ -307,7 +309,7 @@ export const DeveloperDashboard = () => {
               />
               <input
                 type="text"
-                placeholder="Slug (URL identifikatori, masalan: rayhon)"
+                placeholder={ui("Slug (URL identifikatori, masalan: rayhon)")}
                 value={newSlug}
                 onChange={(e) => setNewSlug(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
@@ -315,14 +317,14 @@ export const DeveloperDashboard = () => {
               />
               <input
                 type="text"
-                placeholder="Manzil"
+                placeholder={ui("Manzil")}
                 value={newAddress}
                 onChange={(e) => setNewAddress(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
               />
               <input
                 type="text"
-                placeholder="Telefon raqami"
+                placeholder={ui("Telefon raqami")}
                 value={newPhone}
                 onChange={(e) => setNewPhone(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
@@ -334,13 +336,13 @@ export const DeveloperDashboard = () => {
                   onClick={() => setShowAddModal(false)}
                   className="px-4 py-2 rounded-xl border border-theme-border text-xs text-theme-muted hover:text-white"
                 >
-                  Bekor qilish
+                  {ui("Bekor qilish")}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow"
                 >
-                  Qo'shish
+                  {ui("Qo'shish")}
                 </button>
               </div>
             </form>
@@ -353,20 +355,20 @@ export const DeveloperDashboard = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
           <div className="scrollable-dialog w-full max-w-md p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text space-y-4">
             <h3 className="text-lg font-bold text-white">
-              Komissiya To'lovini Qayd Etish
+              {ui("Komissiya To'lovini Qayd Etish")}
             </h3>
             <p className="text-xs text-theme-muted">
-              Restoran: <span className="text-white font-bold">{payModalRest.name}</span>
+              {ui("Restoran:")} <span className="text-white font-bold">{payModalRest.name}</span>
             </p>
 
             <form onSubmit={handlePayCommission} className="space-y-3">
               <div>
                 <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                  To'langan summa (so'm):
+                  {ui("To'langan summa (so'm):")}
                 </label>
                 <input
                   type="number"
-                  placeholder="Summa"
+                  placeholder={ui("Summa")}
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
@@ -376,11 +378,11 @@ export const DeveloperDashboard = () => {
 
               <div>
                 <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                  Izoh / To'lov cheki (ixtiyoriy):
+                  {ui("Izoh / To'lov cheki (ixtiyoriy):")}
                 </label>
                 <input
                   type="text"
-                  placeholder="Masalan: Click / Payme orqali sentyabr oyi uchun"
+                  placeholder={ui("Masalan: Click / Payme orqali sentyabr oyi uchun")}
                   value={payNote}
                   onChange={(e) => setPayNote(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
@@ -393,13 +395,13 @@ export const DeveloperDashboard = () => {
                   onClick={() => setPayModalRest(null)}
                   className="px-4 py-2 rounded-xl border border-theme-border text-xs text-theme-muted hover:text-white"
                 >
-                  Bekor qilish
+                  {ui("Bekor qilish")}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-lg"
                 >
-                  To'lovni saqlash
+                  {ui("To'lovni saqlash")}
                 </button>
               </div>
             </form>

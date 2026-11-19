@@ -7,12 +7,12 @@ export function projectPosOrder(base, intents) {
   let items = (base.items || []).map(item => ({ ...item }));
   for (const intent of intents) {
     if (intent.kind === 'add' && !intent.menu.is_weighted) {
-      const found = items.find(item => !item.is_weighted && item.menu_item_id === intent.menu.id);
+      const found = items.find(item => !item.is_weighted && item.menu_item_id === intent.menu.id && item.added_by_user_id === intent.actorId);
       if (found) { found.quantity += intent.quantity; found.total_price = found.manual_price ?? found.unit_price * found.quantity; }
-      else items.push({ id: `pending:${intent.menu.id}`, menu_item_id: intent.menu.id, menu_item_name: intent.menu.name,
+      else items.push({ id: `pending:${intent.menu.id}`, menu_item_id: intent.menu.id, menu_item_name: intent.menu.name, added_by_user_id: intent.actorId, added_by_name: intent.actorName,
         unit_price: intent.menu.price, quantity: intent.quantity, total_price: intent.menu.price * intent.quantity, sent_quantity: 0 });
     } else if (intent.kind === 'delta') {
-      const item = items.find(item => item.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && item.menu_item_id === intent.menuId && !item.is_weighted));
+      const item = items.find(item => item.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && item.menu_item_id === intent.menuId && item.added_by_user_id === intent.actorId && !item.is_weighted));
       if (!item) continue;
       item.quantity += intent.delta;
       if (item.quantity <= 0) { items = items.filter(line => line !== item); continue; }
@@ -26,7 +26,10 @@ export function projectPosOrder(base, intents) {
 export function createPosMutationQueue({ execute, onChange, onError = () => {}, onConfirmed = () => {} }) {
   const jobs = [], bases = new Map();
   let running = false, blocked = null, resolveIdle, idle = Promise.resolve();
-  const notify = scope => onChange(scope, projectPosOrder(bases.get(scope), jobs.filter(job => job.scope === scope).map(job => job.intent)), jobs.length, blocked);
+  const notify = scope => {
+    const intents = jobs.filter(job => job.scope === scope).map(job => job.intent);
+    onChange(scope, projectPosOrder(bases.get(scope), intents), jobs.length, blocked, intents);
+  };
   async function run() {
     if (running || blocked) return;
     running = true;

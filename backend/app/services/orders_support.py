@@ -7,7 +7,6 @@ from sqlalchemy import select, func, and_
 from typing import Optional, Any, Set
 from app.services.order_repository import OrderRepository, loaded_attribute as _safe_get_attr
 from app.services.order_pricing import OrderPricingService, order_fee_percent
-from app.services.kitchen_dispatch import KitchenDispatchService
 from app.core.rate_limit import get_client_ip
 from app.core.kitchen_stations import kitchen_route, pending_stations
 from app.models.order import Order, OrderItem, OrderStatus, CallStatus
@@ -44,17 +43,6 @@ def create_bg_task(coro) -> asyncio.Task:
             logger.error(f"Fon vazifasi istisnosini tekshirishda xatolik: {e}")
     task.add_done_callback(_done_callback)
     return task
-
-
-async def _send_cancellation_receipt(
-    db: AsyncSession,
-    order: Order,
-    order_item: OrderItem,
-    cancelled_qty: int,
-    waiter_name: str,
-    settings: Optional[RestaurantSettings],
-):
-    await KitchenDispatchService(db, settings).send_cancellation(order, order_item, cancelled_qty, waiter_name)
 
 
 def generate_order_number(restaurant_id: int, count: int) -> str:
@@ -144,16 +132,7 @@ async def recalc_order_totals(db: AsyncSession, order: Order) -> None:
 def _safe_get_rel(instance: Any, rel_name: str) -> Any:
     """SQLAlchemy async da MissingGreenlet xatosini oldini olish:
     Lazy-load ni chaqirmasdan faqat xotiradagi yuklangan atribut/munosabatni oladi."""
-    if instance is None:
-        return None
-    try:
-        from sqlalchemy import inspect as sa_inspect
-        insp = sa_inspect(instance)
-        if hasattr(insp, "dict") and rel_name in insp.dict:
-            return insp.dict[rel_name]
-    except Exception:
-        pass
-    return getattr(instance, "__dict__", {}).get(rel_name, None)
+    return _safe_get_attr(instance, rel_name)
 
 
 def build_order_response(order: Order, table_number: Optional[int] = None, waiter_name: Optional[str] = None) -> OrderResponse:
@@ -187,6 +166,8 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
                 special_note=_safe_get_attr(item, "special_note"),
                 portion_size=_safe_get_attr(item, "portion_size"),
                 item_time=_safe_get_attr(item, "item_time"),
+                added_by_name=_safe_get_attr(item, "added_by_name"),
+                added_by_user_id=_safe_get_attr(item, "added_by_user_id"),
                 weight=_safe_get_attr(item, "weight"),
                 manual_price=_safe_get_attr(item, "manual_price"),
                 is_weighted=m_weighted,

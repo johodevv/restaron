@@ -1,9 +1,11 @@
+import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState } from 'react';
 import { useCart } from '../../context/CartContext';
 import api from '../../utils/api';
 import { X, Trash2, Plus, Minus, ArrowRight, Loader2, MessageSquare } from 'lucide-react';
 
 export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
+  const ui = useUiLabel();
   const { items, updateQuantity, updateNote, removeFromCart, clearCart, subtotal } = useCart();
   const [customerName, setCustomerName] = useState('');
   const [customerNote, setCustomerNote] = useState('');
@@ -49,9 +51,9 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-theme-border flex items-center justify-between">
           <div>
-            <h3 className="text-lg font-bold text-white">Savatchangiz</h3>
+            <h3 className="text-lg font-bold text-white">{ui("Savatchangiz")}</h3>
             <p className="text-xs text-theme-muted">
-              {items.length} xil taom tanlandi
+              {items.length} {ui("xil taom tanlandi")}
             </p>
           </div>
           <button
@@ -67,9 +69,9 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-theme-muted py-12">
               <span className="text-4xl mb-3">🛒</span>
-              <p className="text-base font-medium">Savatchangiz bo'sh</p>
+              <p className="text-base font-medium">{ui("Savatchangiz bo'sh")}</p>
               <p className="text-xs max-w-xs mt-1">
-                Menyudan o'zingizga yoqqan lazzatli taomlarni tanlang va qo'shing.
+                {ui("Menyudan o'zingizga yoqqan lazzatli taomlarni tanlang va qo'shing.")}
               </p>
             </div>
           ) : (
@@ -93,7 +95,7 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
                       {item.name}
                     </h4>
                     <span className="text-xs text-theme-primary font-bold">
-                      {(item.price * quantity).toLocaleString()} so'm
+                      {(item.price * quantity).toLocaleString()} {ui("so'm")}
                     </span>
                   </div>
 
@@ -129,7 +131,7 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
                   type="text"
                   value={note || ''}
                   onChange={(e) => updateNote(item.id, e.target.value)}
-                  placeholder="Maxsus talab (masalan: qalampir kam bo'lsin)..."
+                  placeholder={ui("Maxsus talab (masalan: qalampir kam bo'lsin)...")}
                   className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-black/20 border border-theme-border/60 text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary transition-colors"
                 />
               </div>
@@ -142,7 +144,7 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
           <div className="p-4 sm:p-5 border-t border-theme-border bg-theme-bg/60 space-y-3">
             {error && (
               <div className="text-xs text-red-400 bg-red-500/10 p-2.5 rounded-lg border border-red-500/20">
-                {error}
+                {ui(error)}
               </div>
             )}
 
@@ -151,22 +153,22 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
                 type="text"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Ismingiz (ixtiyoriy)"
+                placeholder={ui("Ismingiz (ixtiyoriy)")}
                 className="w-full text-xs px-3 py-2 rounded-xl bg-black/30 border border-theme-border text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
               />
               <input
                 type="text"
                 value={customerNote}
                 onChange={(e) => setCustomerNote(e.target.value)}
-                placeholder="Umumiy buyurtma uchun izoh..."
+                placeholder={ui("Umumiy buyurtma uchun izoh...")}
                 className="w-full text-xs px-3 py-2 rounded-xl bg-black/30 border border-theme-border text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
               />
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-theme-border/60">
-              <span className="text-xs text-theme-muted font-medium">Savatdagi taomlar summasi:</span>
+              <span className="text-xs text-theme-muted font-medium">{ui("Savatdagi taomlar summasi:")}</span>
               <span className="text-lg font-extrabold text-white">
-                {subtotal.toLocaleString()} so'm
+                {subtotal.toLocaleString()} {ui("so'm")}
               </span>
             </div>
 
@@ -178,11 +180,11 @@ export const CartDrawer = ({ isOpen, onClose, tableId, onOrderCreated }) => {
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Yuborilmoqda...</span>
+                  <span>{ui("Yuborilmoqda...")}</span>
                 </>
               ) : (
                 <>
-                  <span>Buyurtmani tasdiqlash</span>
+                  <span>{ui("Buyurtmani tasdiqlash")}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}

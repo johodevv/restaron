@@ -284,9 +284,9 @@ class TableAccountService:
                 detail=f"Hisobda bu taomdan {available} ta bor — {to_remove} tasini olib bo'lmaydi.",
             )
 
-        from app.services.orders_support import _send_cancellation_receipt, load_order_full
+        from app.services.kitchen_dispatch import KitchenDispatchService
+        from app.services.orders_support import load_order_full
         from app.core.kitchen_permissions import kitchen_sent_quantity
-        rsettings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == table.restaurant_id))
         removed_name = items[0].name_snapshot or (items[0].menu_item.name if items[0].menu_item else "Taom")
         removed = 0
         touched_orders = set()
@@ -301,9 +301,7 @@ class TableAccountService:
             sent_before = kitchen_sent_quantity(it)
             cancelled_qty = max(0, sent_before - (qty - take))
             if cancelled_qty:
-                full_order = await load_order_full(db, it.order_id)
-                await _send_cancellation_receipt(db, full_order, it, cancelled_qty,
-                    current_user.full_name or current_user.username, rsettings)
+                KitchenDispatchService.reduce_dispatched_quantity(it, cancelled_qty)
                 await log_audit_event(db=db, restaurant_id=table.restaurant_id, action='remove_kitchen_bill_item',
                     user=current_user, entity_type='order_item', entity_id=it.id,
                     details={'order_id':it.order_id,'cancelled_qty':cancelled_qty,'name':it.name_snapshot})

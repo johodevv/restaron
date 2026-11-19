@@ -1,6 +1,7 @@
+import AdminProfileButton from '../../components/AdminProfileButton';
 import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { createPortal } from 'react-dom';
-import { useLanguage } from '../../context/LanguageContext';
+import { useUiLabel, useLanguage } from '../../context/LanguageContext';
 import { previewOrderTotals } from '../../utils/posTotals';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { usePanelHistory } from '../../hooks/usePanelHistory';
@@ -17,7 +18,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { ThermalReceiptModal } from '../../components/ThermalReceiptModal';
 import CheckoutModal from '../../components/CheckoutModal';
-import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import WaiterTablePicker from '../../components/WaiterTablePicker';
 import ReceiptPrintChoice from '../../components/ReceiptPrintChoice';
 import MenuCategories from '../../components/MenuCategories';
@@ -60,6 +60,7 @@ import {
 } from 'lucide-react';
 
 export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false, returnToTablesToken = 0 } = {}) => {
+  const ui = useUiLabel();
   const { lang, getLocalizedName } = useLanguage();
   const label = text => posLabel(text, lang);
   const { user, isAdmin, isCashier, canCheckout: authCanCheckout } = useAuth();
@@ -176,8 +177,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // POS Order items in local state (for fast reactive UI before sync)
   const [kitchenNote, setKitchenNote] = useState('');
   const [kitchenNoteModalOpen, setKitchenNoteModalOpen] = useState(false);
-  const [kitchenSendSuccess, setKitchenSendSuccess] = useState(false);
-  const [sendingToKitchen, setSendingToKitchen] = useState(false);
+  const [confirmedOrderId, setConfirmedOrderId] = useState(null);
+  const kitchenSendSuccess = activeOrder?.id != null && confirmedOrderId === activeOrder.id;
+  const pendingKitchenRef = useRef(new Set());
+  const [pendingKitchen, setPendingKitchen] = useState(() => new Set());
+  const sendingToKitchen = pendingKitchen.has(activeOrder?.id);
 
   // Table transfer modal (Stolni ko'chirish — Aliposter 1.0.0.0 andozasi)
   const [transferModalOpen, setTransferModalOpen] = useState(false);
@@ -232,13 +236,13 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity }], send_to_kitchen_immediately: false,
         }, options);
       }
-      const item = base?.items?.find(line => line.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && line.menu_item_id === intent.menuId && !line.is_weighted));
+      const item = base?.items?.find(line => line.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && line.menu_item_id === intent.menuId && line.added_by_user_id === intent.actorId && !line.is_weighted));
       if (!item) throw new Error('Taom o‘zgargan. Bajarilmagan amallarni bekor qilib, hisobni yangilang.');
       return api.patch(`/orders/${base.id}/items/${item.id}/delta`, { delta: intent.delta, unsent_only: !!intent.unsentOnly }, options);
     },
-    onChange: (scope, order, pending, error) => {
+    onChange: (scope, order, pending, error, intents) => {
       if (!mountedRef.current) return;
-      setMutationStatus({ pending, error });
+      setMutationStatus({ pending, error, scope, firstItems: order ? [] : intents.filter(intent => intent.kind === 'add') });
       if (selectionKeyRef.current !== scope) return;
       const next = order?.status === 'cancelled' ? null : order;
       activeOrderRef.current = next;
@@ -251,6 +255,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         setTables(previous => previous.map(table => table.id === order.table_id ? { ...table, status: busy ? 'occupied' : 'available', is_occupied: busy } : table));
       }
       if (selectionKeyRef.current !== scope) return;
+      if (intent.cancelledSent) showToast('Taom kamaytirildi. Oshxonaga og‘zaki xabar bering.', 'warning');
       if (intent.kind === 'add' && intent.menu.is_weighted) openWeightModalIfNeeded(order, intent.menu.id);
     },
   });
@@ -262,7 +267,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     if (queue.error) return;
     const barrier = queue.pending ? null : orderQueueRef.current;
     latestRequestIdRef.current += 1;
-    orderQueueRef.current = queue.enqueue(selectionKeyRef.current, activeOrderRef.current, { ...intent, barrier },
+    orderQueueRef.current = queue.enqueue(selectionKeyRef.current, activeOrderRef.current, { ...intent, actorId: user.id, actorName: user.full_name || user.username, barrier },
       crypto.randomUUID?.() || `pos_${Date.now()}_${Math.random().toString(36).slice(2)}`);
   };
 
@@ -276,7 +281,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   }, [selectionKey]);
 
   const openAccountFee = async () => {
-    if (modeSwitchBusy || mutationQueueRef.current.pending) return;
+    if (modeSwitchBusy || sendingToKitchen || mutationQueueRef.current.pending) return;
     const order = activeOrderRef.current;
     const delivery = orderType === 'delivery';
     const scope = selectionKeyRef.current;
@@ -411,7 +416,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     if (res?.raw_text) {
       setThermalReceiptText(res.raw_text);
       setThermalPrintDocument(res.print_document || null);
-      setReceiptModalTitle(`Kassa Cheki #${res?.order_id || activeOrder?.id || ''}`);
+      setReceiptModalTitle(ui("Kassa Cheki #{0}", res?.order_id || activeOrder?.id || ''));
       setReceiptModalOpen(true);
     }
     if (selectedTable && (!useAdminOrderModes || (orderType === 'table' && activeOrder?.table_id === selectedTable.id))) {
@@ -444,7 +449,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // Sound toggle
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  const modeSwitchBusy = mutationStatus.pending > 0 || sendingToKitchen || savingWeight || savingSize || transferLoading || printingBill || savingFee;
+  const modeSwitchBusy = mutationStatus.pending > 0 || savingWeight || savingSize || transferLoading || printingBill || savingFee;
   const insideAdminOrder = useAdminOrderModes && activeTab === 'pos' &&
     (orderType === 'table' ? !browsingTables : !browsingCounterOrders);
   const orderListBackLabel = label(orderType === 'table' ? 'Stollarga qaytish' : 'Buyurtmalar ro‘yxati');
@@ -455,7 +460,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setBrowsingCounterOrders(next !== 'table');
     setOpeningCounterOrderId(null);
     latestRequestIdRef.current += 1;
-    loadInitialData();
+    loadInitialData({ includeMenu: false, showLoading: false });
     // Clicking the current mode must not clear its order or customer details.
     if (next === orderType) return;
     fetchVersionRef.current += 1;
@@ -467,7 +472,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setOrderReadError(null);
     setCustomerName(''); setCustomerPhone(''); setDeliveryAddress('');
     setDraftDeliveryFee(null);
-    setOrderSearch(''); setKitchenNote(''); setKitchenSendSuccess(false);
+    setOrderSearch(''); setKitchenNote(''); setConfirmedOrderId(null);
     setMobileTab('menu');
     setShowTableBrowser(false); setShowOrderPicker(false); setCustomerDetailsOpen(false);
     setOrderType(next);
@@ -484,7 +489,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setActiveOrder(null); setOrderLoading(false); setOrderReadError(null);
     setCustomerName(''); setCustomerPhone(''); setDeliveryAddress(''); setKitchenNote('');
     setDraftDeliveryFee(null);
-    setKitchenSendSuccess(false); setMobileTab('menu');
+    setConfirmedOrderId(null); setMobileTab('menu');
     setBrowsingCounterOrders(false); setCustomerDetailsOpen(true);
   };
 
@@ -505,7 +510,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       setActiveOrder(fresh); setOrderLoading(false); setOrderReadError(null);
       setCustomerName(fresh.customer_name || ''); setCustomerPhone(fresh.customer_phone || '');
       setDeliveryAddress(fresh.delivery_address || ''); setKitchenNote(fresh.kitchen_note || '');
-      setKitchenSendSuccess(false); setMobileTab('menu'); setBrowsingCounterOrders(false);
+      setConfirmedOrderId(null); setMobileTab('menu'); setBrowsingCounterOrders(false);
     } catch (error) {
       if (request === latestRequestIdRef.current) showToast(error.message, 'urgent');
     } finally {
@@ -543,7 +548,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setMenuCategoriesOpen(state.dialog === 'menu-categories');
     setWeightModalItem(state.dialog === 'weight' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
     setSizeModalItem(state.dialog === 'size' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
-  }, () => !weightSaveLock.current && !savingSize && !transferLoading && !sendingToKitchen && !mutationQueueRef.current.pending);
+  }, () => !weightSaveLock.current && !savingSize && !transferLoading && !mutationQueueRef.current.pending);
 
   // Waiter KPI today
   const [waiterKpi, setWaiterKpi] = useState({ sales: 0, orders: 0, share: 0 });
@@ -583,11 +588,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           const start = new Date(ord.created_at).getTime();
           const diffMins = Math.max(0, Math.floor((Date.now() - start) / 60000));
           if (diffMins < 60) {
-            durationStr = `${diffMins} daq`;
+            durationStr = ui("{0} daq", diffMins);
           } else {
             const hrs = Math.floor(diffMins / 60);
             const mins = diffMins % 60;
-            durationStr = `${hrs}s ${mins}daq`;
+            durationStr = ui("{0}s {1}daq", hrs, mins);
           }
         }
 
@@ -702,7 +707,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // Zaxira sifatida sahifa ko'rinib turganda har 30 soniyada tables ro'yxatini yangilash
   useEffect(() => {
     const handleReload = () => {
-      loadInitialData();
+      loadInitialData({ includeMenu: true, showLoading: false });
       if (selectedTableRef.current) {
         fetchTableActiveOrder(selectedTableRef.current);
       }
@@ -729,7 +734,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     const pollInterval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadInitialData({ includeMenu: false, showLoading: false });
-        if (selectedTableRef.current) fetchTableActiveOrder(selectedTableRef.current);
+        // Kitchen confirmation supplies the saved cart. A periodic read while
+        // it is in flight can only compete for the connection or return old items.
+        if (selectedTableRef.current && !pendingKitchenRef.current.has(activeOrderRef.current?.id)) {
+          fetchTableActiveOrder(selectedTableRef.current);
+        }
       }
     }, 30000);
 
@@ -765,6 +774,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     const timer = setInterval(renew, 45000);
     return () => {
       clearInterval(timer);
+      const order = activeOrderRef.current;
+      // Open accounts retain their owner until checkout/transfer. Only an
+      // empty-table claim needs releasing when the waiter returns to the list.
+      if (order?.id && order.table_id === tableId && !order.is_paid && order.status !== 'cancelled') return;
       // The server retains ownership if a queued order was committed meanwhile.
       api.post(`/tables/${tableId}/release-claim`, {}).then(fresh => {
         setTables(previous => previous.map(table => table.id === tableId ? {...table,...fresh} : table));
@@ -772,7 +785,37 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     };
   }, [selectedTable?.id, browsingTables, orderType, user?.id]);
 
-  // WebSocket real-time updates (Granular & Zero-overhead, avoids full-page network refetches)
+  // A rush of ready dishes or waiter calls needs one fresh list per device.
+  useEffect(() => {
+    if (!addEventListener) return;
+    const callsRefresh = createRefreshScheduler(async () => {
+      const calls = await api.get(`/orders/calls?restaurant_id=${restaurantId}`);
+      if (!callsRefresh.disposed) setCalls(calls || []);
+    });
+    let deliveredDuringRead;
+    const readyRefresh = createRefreshScheduler(async () => {
+      deliveredDuringRead = new Set();
+      try {
+        const ready = await api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`);
+        if (!readyRefresh.disposed) setReadyOrders((ready || []).filter(order => !deliveredDuringRead.has(order.id)));
+      } finally {
+        deliveredDuringRead = null;
+      }
+    });
+    const unsubscribe = [addEventListener('order_ready', readyRefresh.schedule),
+      addEventListener('order_delivered', event => deliveredDuringRead?.add(event.order_id))];
+    if (user?.role !== 'cashier') {
+      unsubscribe.push(addEventListener('call_waiter', callsRefresh.schedule),
+        addEventListener('call_completed', callsRefresh.schedule));
+    }
+    return () => {
+      unsubscribe.forEach(stop => stop());
+      callsRefresh.dispose();
+      readyRefresh.dispose();
+    };
+  }, [restaurantId, addEventListener, user?.role]);
+
+  // Apply order and table events directly to the visible screen.
   useEffect(() => {
     if (!addEventListener) return;
     const unsub = addEventListener('*', (event) => {
@@ -796,15 +839,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       } else if (event.type === 'call_waiter') {
         if (user?.role === 'cashier') return;
         if (soundEnabled && playChime) playChime('urgent');
-        api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
-      } else if (event.type === 'call_completed') {
-        if (user?.role === 'cashier') return;
-        api.get(`/orders/calls?restaurant_id=${restaurantId}`).then((data) => setCalls(data || [])).catch(() => {});
       } else if (event.type === 'order_ready') {
         if (soundEnabled && playChime) playChime('success');
-        api.get(`/orders/?restaurant_id=${restaurantId}&ready_for_delivery=true&limit=300&include_items=true`)
-          .then((data) => setReadyOrders(data || []))
-          .catch(() => {});
       } else if (event.type === 'order_delivered') {
         setReadyOrders((prev) => prev.filter((o) => o.id !== event.order_id));
       } else if (event.type === 'table_status_updated') {
@@ -932,10 +968,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const handleAddItem = menuItem => {
     if (orderLoading || orderReadError || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
     if (menuItem.is_stop_list || menuItem.is_available === false) {
-      showToast(`"${menuItem.name}" hozirda stop-listda (tugagan)`, 'warning'); return;
+      showToast(ui("\"{0}\" hozirda stop-listda (tugagan)", menuItem.name), 'warning'); return;
     }
     if (!selectedTable && orderType === 'table') { showToast('Iltimos, avval stolni tanlang', 'warning'); return; }
-    const existing = activeOrderRef.current?.items?.find(item => item.menu_item_id === menuItem.id && !item.is_weighted);
+    const existing = activeOrderRef.current?.items?.find(item => item.menu_item_id === menuItem.id && item.added_by_user_id === user.id && !item.is_weighted);
     if (existing?.quantity >= 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
     const context = { restaurant_id: restaurantId, order_type: orderType === 'table' ? 'dine_in' : orderType };
     if (orderType === 'table') { context.table_id = selectedTable.id; context.hall_name = selectedTable.room || 'Zal'; }
@@ -956,12 +992,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     }
     if (current.quantity + delta > 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
     if (unsentOnly && current.quantity + delta < kitchenSentQuantity(current)) return;
-    queueIntent({ kind: 'delta', itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly });
+    if (delta > 0 && !current.is_weighted && current.added_by_user_id !== user.id && !current.special_note && !current.portion_size && current.manual_price == null) {
+      const menu = allItems.find(entry => entry.id === current.menu_item_id);
+      if (menu) { handleAddItem(menu); return; }
+    }
+    queueIntent({ kind: 'delta', cancelledSent: delta < 0 && current.quantity + delta < kitchenSentQuantity(current), itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly });
   };
 
   // Delete item from order — Darhol ekrandan olib tashlaydi
   const handleDeleteItem = async (itemId) => {
-    if (!activeOrder || mutationQueueRef.current.pending || feeSaveLock.current) return;
+    if (!activeOrder || sendingToKitchen || mutationQueueRef.current.pending || feeSaveLock.current) return;
     const item = activeOrder.items?.find(line => line.id === itemId);
     if (!item || !canDeleteOrderItem(user, item)) {
       showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin o‘chiradi.', 'warning'); return;
@@ -1007,6 +1047,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           return updated;
         });
       await orderQueueRef.current;
+      if (kitchenSentQuantity(item) > 0) showToast('Taom bekor qilindi. Oshxonaga og‘zaki xabar bering.', 'warning');
     } catch (err) {
       const errMsg = err?.response?.data?.detail || err?.message || "Taomni o'chirishda xatolik yuz berdi";
       if (typeof errMsg === 'string' && errMsg.toLowerCase().includes('topilmadi')) {
@@ -1095,48 +1136,64 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       showToast("Buyurtmada taomlar yo'q! Avval o'ng tomondan taom qo'shing.", "warning");
       return;
     }
-    setSendingToKitchen(true);
+    const orderId = activeOrder.id;
+    if (pendingKitchenRef.current.has(orderId)) return;
+    pendingKitchenRef.current.add(orderId);
+    setPendingKitchen(new Set(pendingKitchenRef.current));
     const scope = selectionKey;
     try {
       await orderQueueRef.current;
-      if (selectionKeyRef.current !== scope) return;
+      if (mutationQueueRef.current.error) return;
       const res = await api.post(
-        `/orders/${activeOrder.id}/send-to-kitchen${reprint ? '?reprint=true' : ''}`,
+        `/orders/${orderId}/send-to-kitchen?pos=true${reprint ? '&reprint=true' : ''}`,
         {},
         { idempotent: true }
       );
 
       // Yangi taom yo'q: oshxonaga qayta-qayta bir xil begunok chiqib
       // ketmasligi uchun hech narsa chop etilmadi.
+      if (!mountedRef.current) return;
       if (res.nothing_new) {
+        if (selectionKeyRef.current !== scope || activeOrderRef.current?.id !== orderId || (orderType === 'table' && browsingTablesRef.current)) return;
         const yes = window.confirm(
-          "Yangi taom yo'q — barchasi oshxonaga allaqachon yuborilgan.\n\n" +
-          'Begunok printerdan chiqmaganmi? "OK" bosing — butun buyurtma ' +
-          'TAKROR begunok sifatida qayta chiqadi.'
+          ((ui("Yangi taom yo'q — barchasi oshxonaga allaqachon yuborilgan.\n\n") + ui('Begunok printerdan chiqmaganmi? "OK" bosing — butun buyurtma ')) + ui('TAKROR begunok sifatida qayta chiqadi.'))
         );
-        setSendingToKitchen(false);
-        if (yes) await handleSendToKitchen(true);
+        if (yes) {
+          pendingKitchenRef.current.delete(orderId);
+          await handleSendToKitchen(true);
+        }
         return;
       }
 
       const tickets = res.tickets || [];
       const jobIds = tickets.map(t => t.job_id).filter(Boolean);
-      const title = activeOrder.order_number || `Buyurtma #${activeOrder.id}`;
+      const title = activeOrder.order_number || ui("Buyurtma #{0}", activeOrder.id);
       const displayOnly = tickets.filter(t => !t.job_id && t.status === 'display');
       const displayNames = displayOnly.map(t => t.station_title || t.station).join(', ');
       const queued = jobIds.length ? 'Chek printer navbatiga qo‘shildi.' : '';
-      const displayed = displayOnly.length ? `Oshxona ekraniga yuborildi: ${displayNames}.` : '';
+      const displayed = displayOnly.length ? ui("Oshxona ekraniga yuborildi: {0}.", displayNames) : '';
       showToast([queued, displayed].filter(Boolean).join(' ') || 'Buyurtma saqlandi. Chek holatini tekshiring.', 'info', title);
 
-      setKitchenSendSuccess(true);
-      setTimeout(() => setKitchenSendSuccess(false), 4000);
+      setConfirmedOrderId(orderId);
+      setTimeout(() => setConfirmedOrderId(current => current === orderId ? null : current), 4000);
       if (soundEnabled && playChime) playChime('success');
-      if (orderType === 'table') await fetchTableActiveOrder(selectedTable);
-      else {
-        const fresh = await api.get(`/orders/${activeOrder.id}`);
-        if (selectionKeyRef.current === scope) setActiveOrder(fresh);
+      if (res.order?.id === orderId) {
+        if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
+          ++fetchVersionRef.current;
+          const fresh = latestOrder(activeOrderRef.current, res.order);
+          activeOrderRef.current = fresh;
+          setActiveOrder(fresh);
+          setOrderLoading(false);
+        }
+        setOrders(previous => previous.map(order => order.id === orderId ? latestOrder(order, res.order) : order));
+      } else if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
+        if (orderType === 'table') {
+          await fetchTableActiveOrder(selectedTable);
+        } else {
+          const fresh = await api.get(`/orders/${orderId}`);
+          if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) setActiveOrder(fresh);
+        }
       }
-      api.get(`/orders/?restaurant_id=${restaurantId}&active_only=true&limit=300&include_items=true`).then((d) => setOrders(d || [])).catch(() => {});
 
       if (jobIds.length) {
         const until = Date.now() + 15000;
@@ -1156,7 +1213,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             if (blocked.length) {
               stop();
               const details = blocked.map(j => `#${j.id} (${j.printer_name})`).join(', ');
-              showToast(`Chek holatini admin bilan tekshiring: ${details}`, 'warning', title);
+              showToast(ui("Chek holatini admin bilan tekshiring: {0}", details), 'warning', title);
             } else if (jobs.length === jobIds.length && jobs.every(j => j.status === 'done')) {
               stop();
               showToast('Chek printerga uzatildi', 'success', title);
@@ -1176,9 +1233,10 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         printPollTimers.current.add(timer);
       }
     } catch (err) {
-      showToast(err.message || 'Oshxonaga yuborishda xatolik yuz berdi', 'urgent');
+      showToast(err.message || 'Oshxonaga yuborishda xatolik yuz berdi', 'urgent', activeOrder.order_number);
     } finally {
-      setSendingToKitchen(false);
+      pendingKitchenRef.current.delete(orderId);
+      if (mountedRef.current) setPendingKitchen(new Set(pendingKitchenRef.current));
     }
   };
 
@@ -1203,18 +1261,18 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         setThermalReceiptText(res.raw_text);
         setThermalPrintDocument(res.print_document || null);
         setReceiptModalTitle(
-          `Mijoz cheki (${selectedTable?.room || orderType} N#${selectedTable?.number || activeOrder.id})`
+          ui("Mijoz cheki ({0} N#{1})", selectedTable?.room || orderType, selectedTable?.number || activeOrder.id)
         );
       }
       // Server `success` maydonida printerdan chiqdi-chiqmaganini aytadi.
       if (res.success === false) {
         setReceiptModalOpen(true);
         showToast(
-          `${res.message || 'Chek printerdan chiqmadi'}. Chek ekranda ochildi — "Chop etish" tugmasi orqali chiqarishingiz mumkin.`,
+          ui("{0}. Chek ekranda ochildi — \"Chop etish\" tugmasi orqali chiqarishingiz mumkin.", res.message || 'Chek printerdan chiqmadi'),
           'warning'
         );
       } else {
-        showToast(`Chek ${res.printer_name || 'kassa printeri'} ga yuborildi`, 'success');
+        showToast(ui("Chek {0} ga yuborildi", res.printer_name || 'kassa printeri'), 'success');
       }
     } catch (err) {
       showToast(err.message || 'Chek chiqarishda xatolik', 'urgent');
@@ -1295,7 +1353,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const displayedItems = searchItemQuery.trim()
     ? allItems.filter(
       (i) =>
-        (i.name && i.name.toLowerCase().includes(searchItemQuery.toLowerCase())) ||
+        getLocalizedName(i).toLowerCase().includes(searchItemQuery.toLowerCase()) || (i.name && i.name.toLowerCase().includes(searchItemQuery.toLowerCase())) ||
         (i.name_cyrillic && i.name_cyrillic.toLowerCase().includes(searchItemQuery.toLowerCase()))
     )
     : activeCategory?.items
@@ -1345,7 +1403,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         <div className="bg-red-950/95 border-b border-red-700 text-red-200 px-4 py-2.5 flex items-center justify-between gap-4 shadow-lg shrink-0 z-40">
           <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
             <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-            <span>{label("Ma'lumot yuklanmadi:")}{loadError}</span>
+            <span>{label("Ma'lumot yuklanmadi:")}{ui(loadError)}</span>
           </div>
           <button
             onClick={() => loadInitialData()}
@@ -1358,7 +1416,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       )}
 
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
-      <PrinterStatusBanner />
 
       {/* ─── Yuqori panel ──────────────────────────────────────────── */}
       {!insideAdminOrder && (isPrivileged || activeTab !== 'pos') && <header className={`min-h-[52px] py-1 bg-emerald-950/80 border-b border-emerald-800/60 px-2 sm:px-4 flex items-center justify-between shadow-lg backdrop-blur-md shrink-0 ${useAdminOrderModes ? 'flex-wrap gap-2' : ''}`}>
@@ -1439,7 +1496,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           </button>
 
           {/* Waiter Info */}
-          <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-emerald-800/60">
+          <AdminProfileButton className="hidden lg:flex items-center gap-2 pl-2 border-l border-emerald-800/60">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm font-bold">
               <User className="w-4 h-4" />
             </div>
@@ -1451,7 +1508,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 {connected ? '●' : '○'} {label(connected ? 'Faol' : "Nofaol (aloqa yo'q)")}
               </p>
             </div>
-          </div>
+          </AdminProfileButton>
         </div>
       </header>}
 
@@ -1504,7 +1561,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                       <h4 className="font-bold text-white text-sm">{label("Stol #")}{c.table_number} {c.room ? `(${c.room})` : ''}
                       </h4>
                       <p className="text-xs text-amber-300/90 mt-0.5 font-medium">
-                        💬 {c.note || 'Ofitsiant yordami so\'ralmoqda'}
+                        💬 {c.note || ui('Ofitsiant yordami so\'ralmoqda')}
                       </p>
                     </div>
                   </div>
@@ -1554,7 +1611,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                     <div className="mt-2 text-sm text-slate-300">
                       {(ord.items || []).map((it) => (
                         <span key={it.id} className="mr-3 font-medium">
-                          {it.menu_item_name || 'Taom'}{label("x")}{it.quantity}
+                          {getLocalizedName(allItems.find(item => item.id === it.menu_item_id) || {name: it.menu_item_name}) || ui('Taom')}{label("x")}{it.quantity}
                         </span>
                       ))}
                     </div>
@@ -1617,7 +1674,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 <span className="block text-[11px] text-slate-400 truncate">{orderType === 'table' ? label(selectedTable?.is_occupied || selectedTable?.status === 'occupied' ? 'Band' : "Bo'sh") : customerName || label('Buyurtmalar ro‘yxati')}</span>
               </button>
               {orderType !== 'table' && <button aria-label={label('Mijoz ma’lumotlari')} title={label('Mijoz ma’lumotlari')} onClick={() => setCustomerDetailsOpen(true)} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-cyan-300 hover:bg-slate-800"><User size={19} /></button>}
-              {orderType === 'table' && activeOrder && selectedTable && <button disabled={mutationStatus.pending > 0} aria-label={label('Ko‘chirish / hisoblarni qo‘shish')} title={label('Ko‘chirish / hisoblarni qo‘shish')} onClick={() => { setMergePreview(null); setTransferModalOpen(true); }} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center text-amber-300 hover:bg-slate-800 rounded-lg disabled:opacity-30"><ArrowRightLeft size={19} /></button>}
+              {orderType === 'table' && activeOrder && selectedTable && <button disabled={sendingToKitchen || mutationStatus.pending > 0} aria-label={label('Ko‘chirish / hisoblarni qo‘shish')} title={label('Ko‘chirish / hisoblarni qo‘shish')} onClick={() => { setMergePreview(null); setTransferModalOpen(true); }} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center text-amber-300 hover:bg-slate-800 rounded-lg disabled:opacity-30"><ArrowRightLeft size={19} /></button>}
               <button aria-label={label('💬 Izoh')} title={label('💬 Izoh')} onClick={() => setKitchenNoteModalOpen(true)} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"><MessageSquare size={19} />{kitchenNote && <span className="text-emerald-400">•</span>}</button>
               {canCheckout && <button aria-label={label('🧾 Chek')} title={label('🧾 Chek')} disabled={!activeOrder || printingBill} onClick={handlePrintBill} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30"><Receipt size={19} /></button>}
             </div>
@@ -1638,6 +1695,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
               {orderLoading ? (
                 <div className="p-12 text-center text-sm font-bold text-slate-400">{label("Yuklanmoqda...")}</div>
+              ) : !activeOrder && mutationStatus.scope === selectionKey && mutationStatus.firstItems?.length ? (
+                <div aria-live="polite" className="divide-y divide-slate-800/60">
+                  {mutationStatus.firstItems.map((intent, index) => (
+                    <div key={index} className="pos-line-grid items-center px-3 py-2">
+                      <span className="font-bold">{getLocalizedName(intent.menu)}</span>
+                      <span className="text-center">{intent.quantity}</span>
+                      <span className="text-xs text-slate-400">{label(mutationStatus.error ? 'Xatolik' : 'Saqlanmoqda...')}</span>
+                    </div>
+                  ))}
+                </div>
               ) : !activeOrder || !activeOrder.items || activeOrder.items.length === 0 ? (
                 <div className="p-12 text-center text-slate-400 space-y-1">
                   <p className="font-extrabold text-white text-base">{label("Ushbu stolda hali zakaz yo'q")}</p>
@@ -1653,7 +1720,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                       {/* Name & time */}
                       <div className="pos-line-name min-w-0">
                         <p className="font-extrabold text-white text-sm sm:text-base leading-tight line-clamp-2">
-                          {it.menu_item_name || 'Taom'}
+                          {getLocalizedName(allItems.find(item => item.id === it.menu_item_id) || {name: it.menu_item_name}) || ui('Taom')}
                         </p>
                       </div>
                       <div className="pos-line-details min-w-0">
@@ -1706,7 +1773,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                             </button>
                           )}
 
-                          <span className="pos-item-time">{it.item_time || '12:00'}</span>
+                          <span className="pos-item-time">{[it.item_time, it.added_by_name].filter(Boolean).join(' · ')}</span>
                           <span className="pos-item-time">•</span>
                           {(() => {
                             const sent = Math.min(it.sent_quantity || 0, it.quantity);
@@ -1786,7 +1853,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                   <p aria-label={label('Jami hisob:')} className="text-lg sm:text-xl leading-6 font-bold font-mono text-emerald-400 whitespace-nowrap">{(activeOrder?.total || 0).toLocaleString('uz-UZ')} <span className="text-[10px] font-normal text-slate-400">{label("so'm")}</span></p>
                   <p className="text-[10px] text-slate-400 truncate">{label(orderType === 'delivery' ? 'Dastavka' : 'Xizmat')}{!!activeOrder?.service_fee_percent && ` (${activeOrder.service_fee_percent}%)`}: {(activeOrder?.service_fee_amount || 0).toLocaleString('uz-UZ')}</p>
                   {orderType === 'delivery' && !activeOrder && draftDeliveryFee && <p className="text-xs text-emerald-200">{draftDeliveryFee.mode === 'none' ? label('Ustamasiz') : `${label('Tanlangan ustama')}: ${draftDeliveryFee.value.toLocaleString('uz-UZ')}${draftDeliveryFee.mode === 'percent' ? '%' : ` ${label("so'm")}`}`}</p>}
-                  {useAdminOrderModes && (orderType === 'delivery' || (activeOrder && ['dine_in', 'table'].includes(activeOrder.order_type))) && <button type="button" disabled={activeOrder?.is_paid || modeSwitchBusy || !!activeOrder?.integrity_warning} onClick={openAccountFee} className="min-h-[44px] text-xs text-emerald-300 underline disabled:opacity-40">{label(orderType === 'delivery' ? 'Ustamani o‘zgartirish' : 'Foizni o‘zgartirish')}</button>}
+                  {useAdminOrderModes && (orderType === 'delivery' || (activeOrder && ['dine_in', 'table'].includes(activeOrder.order_type))) && <button type="button" disabled={activeOrder?.is_paid || modeSwitchBusy || sendingToKitchen || !!activeOrder?.integrity_warning} onClick={openAccountFee} className="min-h-[44px] text-xs text-emerald-300 underline disabled:opacity-40">{label(orderType === 'delivery' ? 'Ustamani o‘zgartirish' : 'Foizni o‘zgartirish')}</button>}
                 </div>
                 <button onClick={() => handleSendToKitchen(false)} disabled={!activeOrder || sendingToKitchen || Boolean(activeOrder.integrity_warning)} className="pos-kitchen-action shrink-0 min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-35 flex items-center justify-center gap-1">
                   <Send size={18} /><span>{sendingToKitchen ? label('Tasdiqlanmoqda...') : label('Buyurtmani tasdiqlash')}</span>
@@ -1801,7 +1868,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                     const fresh = await api.get(`/orders/${activeOrderRef.current.id}`);
                     if (selectionKeyRef.current === scope) { setActiveOrder(fresh); setCheckoutModalOpen(true); }
                   } catch (err) { showToast(err.message, 'urgent'); }
-                }} disabled={!activeOrder || !activeOrder.items?.length || Boolean(activeOrder.integrity_warning)} className="shrink-0 min-h-[48px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-35 flex items-center justify-center gap-1"><CreditCard size={18} />{label("To'lov")}</button>}
+                }} disabled={!activeOrder || sendingToKitchen || !activeOrder.items?.length || Boolean(activeOrder.integrity_warning)} className="shrink-0 min-h-[48px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-35 flex items-center justify-center gap-1"><CreditCard size={18} />{label("To'lov")}</button>}
               </div>
               {useAdminOrderModes && feeEditor && <form onSubmit={saveAccountFee} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-600 p-2 text-xs">
                 {feeEditor.delivery && <label>{label('Dastavka ustamasi')}<select aria-label={label('Dastavka ustamasi')} value={feeMode} disabled={savingFee} onChange={event => setFeeMode(event.target.value)} className="ml-2 min-h-[44px] px-2 rounded-lg bg-slate-800 border border-slate-600">
@@ -1811,7 +1878,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 {feeEditor.delivery && <p className="w-full text-slate-300">{label('Faqat shu mijoz uchun')}</p>}
                 <button type="submit" disabled={modeSwitchBusy} className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold disabled:opacity-40">{label(savingFee ? 'Saqlanmoqda...' : 'Saqlash')}</button>
                 <button type="button" disabled={savingFee} onClick={() => setFeeEditor(null)} className="min-h-[44px] px-3">{label('Bekor qilish')}</button>
-                {feeError && <p role="alert" className="w-full text-red-300">{feeError}</p>}
+                {feeError && <p role="alert" className="w-full text-red-300">{ui(feeError)}</p>}
               </form>}
             </div>
           </div>
@@ -2002,16 +2069,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       {/* ─── Tortilgan og'irlikni kiritish (baliq 1.35 kg) ──────────── */}
       {weightModalItem && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div ref={weightDialogRef} role="dialog" aria-modal="true" aria-label="Tortiladigan taom narxi va og‘irligi" className="bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-md w-full p-5 shadow-2xl max-h-[90dvh] overflow-y-auto">
+          <div ref={weightDialogRef} role="dialog" aria-modal="true" aria-label={ui("Tortiladigan taom narxi va og‘irligi")} className="bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-md w-full p-5 shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="flex items-start justify-between mb-1">
               <div>
                 <h3 className="text-base font-black text-white">{label('Narx va og‘irlik')}</h3>
                 <p className="text-xs font-bold text-cyan-300 mt-0.5">
-                  {weightModalItem.menu_item_name || 'Taom'}
+                  {weightModalItem.menu_item_name || ui('Taom')}
                 </p>
               </div>
               <button
-                aria-label="Narx oynasini yopish"
+                aria-label={ui("Narx oynasini yopish")}
                 disabled={savingWeight}
                 onClick={() => setWeightModalItem(null)}
                 className="text-slate-400 hover:text-white p-1"
@@ -2021,11 +2088,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             </div>
 
             <p className="text-xs text-slate-400 mb-3">{label('Narx yoki og‘irlikni yozing — ikkinchisi avtomatik hisoblanadi. Oshxonaga yuborilgandan keyin ham tuzatish mumkin.')}</p>
-            {weightModalItem.quantity > 1 && <p className="text-xs text-cyan-200 mb-3">Summa — {weightModalItem.quantity} ta uchun jami; og‘irlik — bittasi uchun.</p>}
+            {weightModalItem.quantity > 1 && <p className="text-xs text-cyan-200 mb-3">{ui("Summa —")} {weightModalItem.quantity} {ui("ta uchun jami; og‘irlik — bittasi uchun.")}</p>}
 
             <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 mb-3">
               <div className="flex justify-between text-xs text-slate-300 font-semibold">
-                <span>1 {weightModalItem.unit || 'kg'} {label("narxi:")}</span>
+                <span>1 {weightModalItem.unit || ui('kg')} {label("narxi:")}</span>
                 <span className="font-mono font-black text-white">
                   {(weightModalItem.unit_price || 0).toLocaleString('uz-UZ')} {label("so'm")}</span>
               </div>
@@ -2036,7 +2103,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             <input
               type="text"
               inputMode="decimal"
-              aria-label="Taom summasi"
+              aria-label={ui("Taom summasi")}
               disabled={savingWeight}
               autoFocus
               value={priceValue}
@@ -2056,11 +2123,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               );
             })()}
 
-            <label className="block text-xs font-bold text-slate-300 mb-1.5">{label("Og'irlik (")}{weightModalItem.unit || 'kg'})</label>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">{label("Og'irlik (")}{weightModalItem.unit || ui('kg')})</label>
             <input
               type="text"
               inputMode="decimal"
-              aria-label="Taom og‘irligi"
+              aria-label={ui("Taom og‘irligi")}
               disabled={savingWeight}
               value={weightValue}
               onChange={(e) => {
@@ -2070,7 +2137,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSaveWeight();
               }}
-              placeholder="masalan: 1,5"
+              placeholder={ui("masalan: 1,5")}
               className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-base text-slate-200 font-mono font-bold text-center focus:outline-none focus:border-cyan-500 mb-4"
             />
 
@@ -2085,7 +2152,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 disabled={savingWeight}
                 className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all flex items-center justify-center"
               >
-                {savingWeight ? 'Saqlanmoqda...' : 'Saqlash'}
+                {savingWeight ? ui('Saqlanmoqda...') : ui('Saqlash')}
               </button>
             </div>
           </div>
@@ -2100,7 +2167,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               <div>
                 <h3 className="text-base font-black text-white">{label("Hajm / O'lcham")}</h3>
                 <p className="text-sm font-bold text-amber-300 mt-0.5">
-                  {sizeModalItem.menu_item_name || 'Taom'}
+                  {sizeModalItem.menu_item_name || ui('Taom')}
                 </p>
               </div>
               <button
@@ -2169,7 +2236,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 disabled={savingSize}
                 className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all flex items-center justify-center"
               >
-                {savingSize ? 'Saqlanmoqda...' : 'Saqlash'}
+                {savingSize ? ui('Saqlanmoqda...') : ui('Saqlash')}
               </button>
             </div>
           </div>

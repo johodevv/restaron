@@ -38,6 +38,7 @@ class User(Base):
     username_key = Column(String(150), unique=True, nullable=False, index=True)
     full_name = Column(String(100), nullable=False)
     phone = Column(String(20), nullable=True)
+    encrypted_staff_password = Column(String(1024), nullable=True)
     hashed_password = Column(String(255), nullable=False)
     role = Column(SAEnum(UserRole), nullable=False, default=UserRole.WAITER)
     is_active = Column(Boolean, default=True)
@@ -62,6 +63,10 @@ class User(Base):
 
     def __repr__(self):
         return f"<User {self.username} ({self.role})>"
+
+    @property
+    def has_viewable_credentials(self):
+        return bool(self.encrypted_staff_password) and self.role not in (UserRole.ADMIN, UserRole.DEVELOPER)
 
     @hybrid_property
     def employment_status(self):

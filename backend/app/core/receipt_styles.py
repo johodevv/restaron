@@ -207,11 +207,14 @@ def png_bytes(document):
     return buffer.getvalue()
 
 
+_INVERT_DOTS = bytes(reversed(range(256)))
+
+
 def raster_payload(document, cut_paper=True):
     image = render_document(document)
     stride = (image.width + 7) // 8
     # ESC/POS raster uses 1 for ink, while Pillow mode 1 uses 1 for white.
-    data = bytes(b ^ 255 for b in image.tobytes())
+    data = image.tobytes().translate(_INVERT_DOTS)
     payload = bytearray(b'\x1b@\x1ba\x00')
     for top in range(0, image.height, 256):
         height = min(256, image.height - top)

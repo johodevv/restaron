@@ -68,10 +68,12 @@ async def test_parallel_retries_apply_once(env, operation):
     responses=await asyncio.gather(*[req(method,path,body,key='same-operation') for _ in range(20)])
     assert all(r.status_code==200 for r in responses), [r.text for r in responses]
     result=(await req('GET',f"/orders/{order['id']}")).json()
-    assert result['items'][0]['quantity']==(1 if operation=='checkout' else 2)
+    assert sum(line['quantity'] for line in result['items'])==(1 if operation=='checkout' else 2)
     async with AsyncSessionLocal() as db:
         if operation=='checkout':
             assert await db.scalar(select(func.count(ReceiptArchive.id)).where(ReceiptArchive.order_id==order['id'], ReceiptArchive.receipt_type=='final_bill'))==1
+    if operation == 'add-items':
+        assert {line['added_by_name'] for line in result['items']} == {'Audit admin', 'Audit waiter'}
     if operation!='checkout':
         body = {'delta':2} if operation=='delta' else {'items':[{'menu_item_id':rid,'quantity':2}]}
         assert (await req(method,path,body,key='same-operation')).status_code==409
@@ -378,22 +380,19 @@ async def test_kds_only_new_quantity_after_prepared_dozakaz(env):
     assert final['status']=='ready' and final['items'][0]['kitchen_pending_quantity']==0
 
 
-async def test_legacy_bill_remove_sends_cancellation_atomically(env):
+async def test_legacy_bill_remove_without_printer(env):
     rid,req,create=env
     order=await create()
     oid=order['id'];iid=order['items'][0]['id']
     await req('POST',f'/orders/{oid}/send-to-kitchen',{})
     await req('PATCH',f'/restaurants/{rid}/settings',{'printer_kitchen1_name':''})
     body={'order_item_ids':[iid]}
-    assert (await req('POST',f'/tables/{rid}/remove-items',body)).status_code==400
-    assert (await req('GET',f'/orders/{oid}')).json()['subtotal']==10000
-    await req('PATCH',f'/restaurants/{rid}/settings',{'printer_kitchen1_name':'192.0.2.10'})
     response=await req('POST',f'/tables/{rid}/remove-items',body)
     assert response.status_code==200,response.text
     final=(await req('GET',f'/orders/{oid}')).json()
     assert final['status']=='cancelled' and final['subtotal']==0 and final['items']==[]
     async with AsyncSessionLocal() as db:
-        assert await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id==oid,PrintJob.ticket_type=='cancel'))==1
+        assert await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id==oid,PrintJob.ticket_type=='cancel'))==0
 
 
 async def test_orphan_legacy_print_job_never_reaches_printer(env):
@@ -410,3 +409,30 @@ async def test_orphan_legacy_print_job_never_reaches_printer(env):
     async with AsyncSessionLocal() as db:
         assert (await db.get(PrintJob,job_id)).status=='uncertain'
     assert (await req('POST',f'/receipts/print-jobs/{job_id}/resolve?action=retry')).status_code==409
+
+
+async def test_receipt_room_and_number_search_includes_kitchen_and_exact_table(env):
+    rid, req, _ = env
+    async with AsyncSessionLocal() as db:
+        for number, table in enumerate(('Zal N#1', 'Zal #1', 'N# 1 (Bar)', 'Zal 10', 'Xona #1')):
+            db.add(ReceiptArchive(restaurant_id=rid, receipt_number=f'check-{number}',
+                                  table_name=table, hall_name='Zal' if number < 4 else 'Xona'))
+        await db.commit()
+    results = await req('GET', f'/receipts/?restaurant_id={rid}&search=Zal%201')
+    assert results.status_code == 200, results.text
+    assert {row['table_name'] for row in results.json()} == {'Zal N#1', 'Zal #1', 'N# 1 (Bar)'}
+
+
+async def test_debt_payment_history_is_scoped_to_restaurant(env):
+    rid, req, _ = env
+    async with AsyncSessionLocal() as db:
+        debts = [Debt(restaurant_id=restaurant, customer_name='Local', customer_phone='0100', amount=1500)
+                 for restaurant in [rid, rid+1]]
+        db.add_all(debts)
+        await db.flush()
+        ids = [debt.id for debt in debts]
+        db.add(DebtPaymentRecord(restaurant_id=rid, debt_id=ids[0], user_id=rid, amount=500))
+        await db.commit()
+    assert (await req('GET', f'/debts/{ids[1]}/payments')).status_code == 404
+    response = await req('GET', f'/debts/{ids[0]}/payments')
+    assert response.status_code == 200 and [row['amount'] for row in response.json()] == [500]

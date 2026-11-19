@@ -1,4 +1,5 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
+from app.services.kitchen_dispatch import KitchenDispatchService
 from datetime import datetime
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +21,6 @@ from app.core.printer_queue import wake_printer_worker
 from app.websockets.manager import manager
 from app.core.idempotency import IdempotencyHandler
 from app.services.orders_support import (
-    _send_cancellation_receipt,
     build_order_response,
     load_order_full,
     recalc_order_totals,
@@ -80,6 +80,7 @@ class OrderItemService:
                 (it for it in order.items if it.menu_item_id == item_data.menu_item_id
                  and (it.special_note or None) == (item_data.special_note or None)
                          and (it.portion_size or None) == (item_data.portion_size or None)
+                         and it.added_by_user_id == current_user.id
                          and not menu_item.is_weighted
                          and it.unit_price == menu_item.price
                          and (it.name_snapshot or menu_item.name) == menu_item.name),
@@ -95,6 +96,8 @@ class OrderItemService:
             else:
                 tot_price = line_total(menu_item, item_data.quantity, item_data.weight)
                 order_item = OrderItem(
+                    added_by_user_id=current_user.id,
+                    added_by_name=current_user.full_name or current_user.username,
                     order_id=order.id,
                     menu_item_id=item_data.menu_item_id,
                     name_snapshot=menu_item.name,
@@ -215,10 +218,7 @@ class OrderItemService:
                     "table": order.table.number if order.table else None,
                 },
             )
-            set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
-            settings = set_res.scalar_one_or_none()
-            waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-            await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
+            KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
             order_item.sent_quantity = payload.quantity
 
         order_item.quantity = payload.quantity
@@ -329,10 +329,7 @@ class OrderItemService:
                         "table": order.table.number if order.table else None,
                     },
                 )
-                set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
-                settings = set_res.scalar_one_or_none()
-                waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-                await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
+                KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
 
             if order.items:
                 order.items = [i for i in order.items if i.id != item_id]
@@ -380,10 +377,7 @@ class OrderItemService:
                         "table": order.table.number if order.table else None,
                     },
                 )
-                set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
-                settings = set_res.scalar_one_or_none()
-                waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-                await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
+                KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
                 order_item.sent_quantity = new_quantity
 
             order_item.quantity = new_quantity
@@ -614,10 +608,7 @@ class OrderItemService:
                     "table": order.table.number if order.table else None,
                 },
             )
-            set_res = await db.execute(select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id))
-            settings = set_res.scalar_one_or_none()
-            waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-            await _send_cancellation_receipt(db, order, order_item, cancelled_qty, waiter_name, settings)
+            KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
 
         if order.items:
             order.items = [i for i in order.items if i.id != item_id]

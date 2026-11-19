@@ -1,6 +1,7 @@
+import { useUiLabel } from '../../context/LanguageContext';
+import {useReportPeriod} from './reports/ReportPeriodContext';
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
-import {useReportPeriod} from './reports/ReportPeriodContext';
 import { reportDateRange } from '../../utils/reportDates';
 import {
   Receipt,
@@ -20,7 +21,8 @@ import {
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
 
 export const ReceiptsArchiveTab = ({ restaurantId }) => {
-  const period=useReportPeriod();
+  const ui = useUiLabel();
+  const {revision} = useReportPeriod();
   const [receipts, setReceipts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -40,7 +42,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   };
 
   useEffect(() => {
-    if (period.shared || dateMode !== 'today') return;
+    if (dateMode !== 'today') return;
     const update = () => {
       const today = reportDateRange('today');
       if (fromDay !== today.start) {
@@ -76,8 +78,8 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
     try {
       const params = new URLSearchParams({ restaurant_id: restaurantId, limit: '100', offset: String(page * 100) });
       if (submittedSearch) params.append('search', submittedSearch);
-      if(period.shared){params.set('from_at',period.range.from);params.set('to_at',period.range.to);}
-      else {if (fromDay) params.append('from_day', fromDay);if (toDay) params.append('to_day', toDay);}
+      if (fromDay) params.append('from_day', fromDay);
+      if (toDay) params.append('to_day', toDay);
       if (receiptType) params.append('receipt_type', receiptType);
       if (paymentMethod) params.append('payment_method', paymentMethod);
 
@@ -94,7 +96,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   useEffect(() => {
     fetchReceipts();
     return () => { requestRef.current += 1; };
-  }, [restaurantId, receiptType, paymentMethod, fromDay, toDay, submittedSearch, page, period.range.from, period.range.to, period.revision]);
+  }, [restaurantId, receiptType, paymentMethod, fromDay, toDay, submittedSearch, page, revision]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -111,10 +113,10 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       setThermalRawText(res.raw_text);
       setThermalReceiptId(res.id);
       setThermalPrintDocument(res.print_document || null);
-      setThermalTitle(`Chek #${r.receipt_number} (Arxivdan)`);
+      setThermalTitle(ui("Chek #{0} (Arxivdan)", r.receipt_number));
       setThermalModalOpen(true);
     } catch (err) {
-      alert(err.message || 'Chek matnini yuklashda xatolik');
+      alert((ui(err.message) || ui('Chek matnini yuklashda xatolik')));
     } finally {
       setReprintingId(null);
     }
@@ -127,13 +129,13 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
         <div>
           <div className="flex items-center gap-2 text-theme-primary text-xs font-bold uppercase tracking-wider mb-1">
             <Archive className="w-4 h-4" />
-            <span>3 Yillik Tarixiy Xotira</span>
+            <span>{ui("3 Yillik Tarixiy Xotira")}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white">
-            Cheklar Arxivi (Xprinter Re-print)
+            {ui("Cheklar Arxivi (Xprinter Re-print)")}
           </h2>
           <p className="text-xs text-theme-muted mt-1">
-            Chiqarilgan har bir kassa cheki va oshxona begunogi 3 yilgacha arxivda saqlanadi va istalgan paytda qayta chop etiladi.
+            {ui("Chiqarilgan har bir kassa cheki va oshxona begunogi 3 yilgacha arxivda saqlanadi va istalgan paytda qayta chop etiladi.")}
           </p>
         </div>
 
@@ -142,7 +144,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
           className="self-start sm:self-auto p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs flex items-center gap-2 font-semibold transition-all"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>Yangilash</span>
+          <span>{ui("Yangilash")}</span>
         </button>
       </div>
 
@@ -150,7 +152,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-3 text-xs text-emerald-300">
         <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-400" />
         <div>
-          <span className="font-bold">O'zgarmas Xavfsiz Saqlov:</span> Har bir chekning to'liq termo-shakl matni, to'lov turlari va ofitsiant imzosi arxivlangan. Ichki tekshiruv uchun saqlangan nusxalar.
+          <span className="font-bold">{ui("O'zgarmas Xavfsiz Saqlov:")}</span> {ui("Har bir chekning to'liq termo-shakl matni, to'lov turlari va ofitsiant imzosi arxivlangan. Ichki tekshiruv uchun saqlangan nusxalar.")}
         </div>
       </div>
 
@@ -171,13 +173,13 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
         const Karta = ({ nom, qiymat, rang, soni }) => (
           <div className={`p-3.5 rounded-2xl border bg-black/30 ${rang}`}>
             <div className="text-[11px] font-bold text-theme-muted uppercase tracking-wider">
-              {nom}
+              {ui(nom)}
             </div>
             <div className="text-lg font-black text-white font-mono mt-1">
-              {Math.round(qiymat).toLocaleString()} <span className="text-xs font-bold">so'm</span>
+              {Math.round(qiymat).toLocaleString()} <span className="text-xs font-bold">{ui("so'm")}</span>
             </div>
             {soni !== undefined && (
-              <div className="text-[10px] text-theme-muted mt-0.5">{soni} ta chek</div>
+              <div className="text-[10px] text-theme-muted mt-0.5">{soni} {ui("ta chek")}</div>
             )}
           </div>
         );
@@ -186,11 +188,11 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
           <div className="p-4 rounded-2xl bg-theme-surface/70 border border-theme-border/70 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-black text-white">
-                📊 Umumiy hisobot — to'langan cheklar
+                {ui("📊 Umumiy hisobot — to'langan cheklar")}
               </h3>
               <span className="text-[11px] text-theme-muted">
-                Quyidagi ro'yxatdagi {paid.length} ta chek bo'yicha
-                {(receiptType || paymentMethod || submittedSearch || fromDay || toDay) ? ' (filtr qo\'llangan)' : ''}
+                {ui("Quyidagi ro'yxatdagi")} {paid.length} {ui("ta chek bo'yicha")}
+                {(receiptType || paymentMethod || submittedSearch || fromDay || toDay) ? ui(' (filtr qo\'llangan)') : ''}
               </span>
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
@@ -208,25 +210,25 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-2xl bg-black/40 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {!period.shared&&<><label className="text-xs text-theme-muted">Sanadan (Toshkent)
-            <input type="date" aria-label="Boshlanish sanasi" value={fromDay} onChange={e => selectDates('custom', { start: e.target.value, end: toDay })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
+          <><label className="text-xs text-theme-muted">{ui("Sanadan (Toshkent)")}
+            <input type="date" aria-label={ui("Boshlanish sanasi")} value={fromDay} onChange={e => selectDates('custom', { start: e.target.value, end: toDay })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
           </label>
-          <label className="text-xs text-theme-muted">Sanagacha (shu kun ham)
-            <input type="date" aria-label="Tugash sanasi" value={toDay} onChange={e => selectDates('custom', { start: fromDay, end: e.target.value })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
+          <label className="text-xs text-theme-muted">{ui("Sanagacha (shu kun ham)")}
+            <input type="date" aria-label={ui("Tugash sanasi")} value={toDay} onChange={e => selectDates('custom', { start: fromDay, end: e.target.value })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
           </label>
-          <button type="button" aria-pressed={dateMode === 'today'} onClick={() => selectDates('today', reportDateRange('today'))} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">Bugun</button>
-          <button type="button" aria-pressed={dateMode === 'all'} onClick={() => selectDates('all', { start: '', end: '' })} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">Barcha kunlar</button>
-          </>}
+          <button type="button" aria-pressed={dateMode === 'today'} onClick={() => selectDates('today', reportDateRange('today'))} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">{ui("Bugun")}</button>
+          <button type="button" aria-pressed={dateMode === 'all'} onClick={() => selectDates('all', { start: '', end: '' })} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">{ui("Barcha kunlar")}</button>
+          </>
           {/* Receipt Type Filter */}
           <select
             value={receiptType}
             onChange={(e) => { setReceiptType(e.target.value); setPage(0); }}
             className="px-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs focus:outline-none focus:border-theme-primary"
           >
-            <option value="">Barcha Chek Turlari</option>
-            <option value="final_bill">Hisob Cheklari (Final Bill)</option>
-            <option value="pre_check">Oraliq Cheklar (Pre-check)</option>
-            <option value="kitchen">Oshxona Begunoklari (Kitchen)</option>
+            <option value="">{ui("Barcha Chek Turlari")}</option>
+            <option value="final_bill">{ui("Hisob Cheklari (Final Bill)")}</option>
+            <option value="pre_check">{ui("Oraliq Cheklar (Pre-check)")}</option>
+            <option value="kitchen">{ui("Oshxona Begunoklari (Kitchen)")}</option>
           </select>
 
           {/* Payment Method Filter */}
@@ -235,11 +237,11 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
             onChange={(e) => { setPaymentMethod(e.target.value); setPage(0); }}
             className="px-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs focus:outline-none focus:border-theme-primary"
           >
-            <option value="">Barcha To'lovlar</option>
-            <option value="cash">Naqd pul</option>
+            <option value="">{ui("Barcha To'lovlar")}</option>
+            <option value="cash">{ui("Naqd pul")}</option>
             <option value="card">Uzcard / Humo</option>
-            <option value="click">Click / Payme</option>
-            <option value="debt">Nasiya / Qarz</option>
+            <option value="click">{ui("Click / Payme")}</option>
+            <option value="debt">{ui("Nasiya / Qarz")}</option>
           </select>
         </div>
 
@@ -249,7 +251,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
             <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-400" />
             <input
               type="text"
-              placeholder="Chek #, stol yoki ofitsiant..."
+              placeholder={ui("Chek, ofitsiant yoki Xona 2…")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-8 pr-3 py-1.5 rounded-xl bg-theme-surface border border-theme-border text-white text-xs focus:outline-none focus:border-theme-primary w-48 sm:w-64"
@@ -259,25 +261,28 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
             type="submit"
             className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
           >
-            Izlash
+            {ui("Izlash")}
           </button>
+          {(search || submittedSearch || receiptType || paymentMethod || dateMode !== 'today') && <button type="button"
+            onClick={() => { setSearch(''); setSubmittedSearch(''); setReceiptType(''); setPaymentMethod(''); selectDates('today', reportDateRange('today')); }}
+            className="underline text-xs">{ui("Filtrlarni tozalash")}</button>}
         </form>
       </div>
 
-      {error && <p role="alert" className="p-3 rounded-xl bg-red-950 text-red-200">{error}</p>}
+      {error && <p role="alert" className="p-3 rounded-xl bg-red-950 text-red-200">{ui(error)}</p>}
       {/* Receipts Table */}
       <div className="rounded-3xl glass-card border border-theme-border overflow-hidden shadow-2xl">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-black/50 text-theme-muted uppercase tracking-wider text-[11px] border-b border-theme-border">
               <tr>
-                <th className="py-3 px-3.5 font-bold">Chek Raqami</th>
-                <th className="py-3 px-3 font-bold">Sana va Vaqt</th>
-                <th className="py-3 px-3 font-bold">Stol / Xona</th>
-                <th className="py-3 px-3 font-bold">Ofitsiant</th>
-                <th className="py-3 px-3 font-bold">To'lov Turi</th>
-                <th className="py-3 px-3 font-bold text-right">Xizmat Haqi</th>
-                <th className="py-3 px-3.5 font-bold text-right text-white">Jami Summa</th>
+                <th className="py-3 px-3.5 font-bold">{ui("Chek Raqami")}</th>
+                <th className="py-3 px-3 font-bold">{ui("Sana va Vaqt")}</th>
+                <th className="py-3 px-3 font-bold">{ui("Stol / Xona")}</th>
+                <th className="py-3 px-3 font-bold">{ui("Ofitsiant")}</th>
+                <th className="py-3 px-3 font-bold">{ui("To'lov Turi")}</th>
+                <th className="py-3 px-3 font-bold text-right">{ui("Xizmat Haqi")}</th>
+                <th className="py-3 px-3.5 font-bold text-right text-white">{ui("Jami Summa")}</th>
                 <th className="py-3 px-3.5 font-bold text-center">Xprinter</th>
               </tr>
             </thead>
@@ -286,13 +291,13 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-theme-muted font-sans text-xs">
                     <RefreshCw className="w-6 h-6 mx-auto animate-spin mb-2 text-theme-primary" />
-                    <span>Arxiv cheklari yuklanmoqda...</span>
+                    <span>{ui("Arxiv cheklari yuklanmoqda...")}</span>
                   </td>
                 </tr>
               ) : receipts.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-theme-muted font-sans text-xs">
-                    Ushbu parametrlar bo'yicha arxiv cheklari topilmadi
+                    {ui("Ushbu parametrlar bo'yicha arxiv cheklari topilmadi")}
                   </td>
                 </tr>
               ) : (
@@ -318,14 +323,14 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
                           {pMethod === 'card' && <CreditCard className="w-3 h-3 text-blue-400" />}
                           {pMethod === 'click' && <Smartphone className="w-3 h-3 text-cyan-400" />}
                           {pMethod === 'debt' && <Wallet className="w-3 h-3 text-amber-400" />}
-                          <span>{pMethod === 'cash' ? 'Naqd' : pMethod === 'card' ? 'Karta' : pMethod === 'click' ? 'Click' : pMethod === 'debt' ? 'Nasiya' : pMethod || '—'}</span>
+                          <span>{pMethod === 'cash' ? ui('Naqd') : pMethod === 'card' ? ui('Karta') : pMethod === 'click' ? 'Click' : pMethod === 'debt' ? ui('Nasiya') : pMethod || '—'}</span>
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right text-zinc-400">
                         {r.service_fee_amount > 0 ? `${r.service_fee_amount.toLocaleString()}${r.service_fee_percent ? ` (${r.service_fee_percent}%)` : ''}` : '0%'}
                       </td>
                       <td className="py-3 px-3.5 text-right font-black text-white text-sm">
-                        {r.total_amount?.toLocaleString()} so'm
+                        {r.total_amount?.toLocaleString()} {ui("so'm")}
                       </td>
                       <td className="py-3 px-3.5 text-center font-sans">
                         <button
@@ -334,7 +339,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
                           className="px-3 py-1.5 rounded-xl bg-theme-primary/15 hover:bg-theme-primary/25 border border-theme-primary/40 text-theme-primary hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95 disabled:opacity-50 mx-auto"
                         >
                           <Printer className={`w-3.5 h-3.5 ${reprintingId === r.id ? 'animate-pulse' : ''}`} />
-                          <span>{reprintingId === r.id ? 'Yuklanmoqda...' : 'Ko‘rish / chop etish'}</span>
+                          <span>{reprintingId === r.id ? ui('Yuklanmoqda...') : ui('Ko‘rish / chop etish')}</span>
                         </button>
                       </td>
                     </tr>
@@ -347,9 +352,9 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       </div>
 
       <div className="flex items-center justify-between gap-3 text-sm">
-        <button type="button" disabled={loading || page === 0} onClick={() => setPage(p => p - 1)} className="min-h-[44px] px-4 rounded-xl bg-theme-surface border border-theme-border disabled:opacity-40">Oldingi</button>
-        <span>{page + 1}-sahifa · {receipts.length} ta chek</span>
-        <button type="button" disabled={loading || receipts.length < 100} onClick={() => setPage(p => p + 1)} className="min-h-[44px] px-4 rounded-xl bg-theme-surface border border-theme-border disabled:opacity-40">Keyingi</button>
+        <button type="button" disabled={loading || page === 0} onClick={() => setPage(p => p - 1)} className="min-h-[44px] px-4 rounded-xl bg-theme-surface border border-theme-border disabled:opacity-40">{ui("Oldingi")}</button>
+        <span>{page + 1}{ui("-sahifa ·")} {receipts.length} {ui("ta chek")}</span>
+        <button type="button" disabled={loading || receipts.length < 100} onClick={() => setPage(p => p + 1)} className="min-h-[44px] px-4 rounded-xl bg-theme-surface border border-theme-border disabled:opacity-40">{ui("Keyingi")}</button>
       </div>
       {/* Realistic Thermal Receipt Modal for Xprinter */}
       <ThermalReceiptModal

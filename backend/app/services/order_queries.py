@@ -166,6 +166,8 @@ class OrderQueryService:
                             special_note=it.special_note,
                             portion_size=it.portion_size,
                             item_time=it.item_time,
+                            added_by_name=it.added_by_name,
+                            added_by_user_id=it.added_by_user_id,
                             weight=it.weight,
                             manual_price=it.manual_price,
                             is_weighted=bool(getattr(m_item, "is_weighted", False)) if m_item else False,

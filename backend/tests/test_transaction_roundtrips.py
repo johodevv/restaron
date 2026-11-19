@@ -15,7 +15,7 @@ from test_audit_regressions import env
 pytestmark = pytest.mark.anyio
 
 
-async def test_new_reservation_has_one_read_and_still_rolls_back(env):
+async def test_new_reservation_needs_no_separate_read_and_still_rolls_back(env):
     rid, _, _ = env
     operations = []
     def capture(conn, cursor, statement, parameters, context, executemany):
@@ -34,7 +34,7 @@ async def test_new_reservation_has_one_read_and_still_rolls_back(env):
     async with AsyncSessionLocal() as db:
         assert await db.scalar(select(func.count(IdempotencyKey.id))) == 0
     assert operations.count('INSERT') == 1
-    assert operations.count('SELECT') == 1, operations
+    assert operations.count('SELECT') == 0, operations
 
 
 async def test_reserved_response_is_durable_and_hash_mismatch_is_rejected(env):
@@ -85,6 +85,31 @@ async def test_same_client_key_is_separate_for_user_and_endpoint(env):
         assert await db.scalar(select(func.count(IdempotencyKey.id))) == 3
 
 
+async def test_pos_kitchen_reply_matches_saved_order_and_replays_without_new_tickets(env):
+    rid, req, create = env
+    order = await create(items=[{'menu_item_id': rid, 'quantity': 2}])
+    path = f"/orders/{order['id']}/send-to-kitchen?pos=true"
+    sent = await req('POST', path, {}, role='waiter', key='pos-send')
+    assert sent.status_code == 200, sent.text
+    reply = sent.json()
+    assert reply['order']['items'][0]['sent_quantity'] == 2
+    assert reply['order']['version'] == (await req('GET', f"/orders/{order['id']}", role='waiter')).json()['version']
+    assert len(reply['tickets']) == 1 and reply['tickets'][0]['job_id']
+    assert 'raw_text' not in reply['tickets'][0]
+    replay = await req('POST', path, {}, role='waiter', key='pos-send')
+    assert replay.json() == reply
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id == order['id'])) == 1
+    added = await req('POST', f"/orders/{order['id']}/add-items",
+                      {'items': [{'menu_item_id': rid, 'quantity': 1}]}, role='waiter')
+    assert added.status_code == 200, added.text
+    again = await req('POST', path, {}, role='waiter', key='pos-second-send')
+    assert again.status_code == 200, again.text
+    second = again.json()['order']
+    assert second['version'] > added.json()['version']
+    assert sum(item['sent_quantity'] for item in second['items']) == 3
+
+
 async def test_three_station_tickets_share_one_flush_and_replay_once(env):
     rid, req, create = env
     order = await create(items=[{'menu_item_id': identity, 'quantity': 1} for identity in (rid, rid+2, rid+3)])
@@ -109,7 +134,10 @@ async def test_three_station_tickets_share_one_flush_and_replay_once(env):
         jobs = (await db.scalars(select(PrintJob).where(PrintJob.order_id == order['id']))).all()
         assert {job.id for job in jobs} == {ticket['job_id'] for ticket in tickets}
         assert {job.printer_name for job in jobs} == {'192.0.2.10', '192.0.2.11', 'TEST-USB'}
-        assert await db.scalar(select(func.count(ReceiptArchive.id)).where(ReceiptArchive.order_id == order['id'])) == 3
+        archives = (await db.scalars(select(ReceiptArchive).where(ReceiptArchive.order_id == order['id']))).all()
+        assert {job.id: job.options['archive_id'] for job in jobs} == {
+            archive.kitchen_dispatch['job_id']: archive.id for archive in archives}
+        assert len(archives) == 3
         assert list((await db.scalars(select(OrderItem.sent_quantity).where(OrderItem.order_id == order['id']))).all()) == [1, 1, 1]
     assert job_batches == [3], job_batches
 

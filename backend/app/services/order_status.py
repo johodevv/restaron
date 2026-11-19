@@ -1,4 +1,5 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
+from app.services.kitchen_dispatch import KitchenDispatchService
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +17,6 @@ from app.schemas.order import OrderStatusUpdate, OrderDeliverRequest, PrepareIte
 from app.core.printer_queue import wake_printer_worker
 from app.websockets.manager import manager
 from app.services.orders_support import (
-    _send_cancellation_receipt,
     build_order_response,
     create_notification,
     load_order_full,
@@ -270,14 +270,8 @@ class OrderStatusService:
             sent_items = [i for i in (order.items or []) if kitchen_sent_quantity(i) > 0]
             sent_items_count = len(sent_items)
 
-            if sent_items_count > 0:
-                set_res = await db.execute(
-                    select(RestaurantSettings).where(RestaurantSettings.restaurant_id == order.restaurant_id)
-                )
-                settings = set_res.scalar_one_or_none()
-                waiter_name = (order.waiter.full_name or order.waiter.username) if order.waiter else (current_user.full_name or current_user.username)
-                for item in sent_items:
-                    await _send_cancellation_receipt(db, order, item, kitchen_sent_quantity(item), waiter_name, settings)
+            for item in sent_items:
+                KitchenDispatchService.reduce_dispatched_quantity(item, kitchen_sent_quantity(item))
 
             from app.core.audit import log_audit_event
             await log_audit_event(

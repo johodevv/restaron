@@ -1,24 +1,14 @@
+import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
 import {useReportPeriod} from './reports/ReportPeriodContext';
 import PeriodFilter from './reports/PeriodFilter';
 import ReportWorkspace from './reports/ReportWorkspace';
 import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
-import { tashkentDate, reportDateRange } from '../../utils/reportDates';
-import {
-  Trophy,
-  Users,
-  DollarSign,
-  TrendingUp,
-  Award,
-  Calendar,
-  RefreshCw,
-  ShoppingBag,
-  Percent,
-  Coins
-} from 'lucide-react';
+import { Award, DollarSign, RefreshCw } from 'lucide-react';
 
 export const WaiterKpiTab = ({ restaurantId }) => {
+  const ui = useUiLabel();
   const [waiterList, setWaiterList] = useState([]);
   const [staffStatus, setStaffStatus] = useState('active');
   const [loading, setLoading] = useState(true);
@@ -52,7 +42,6 @@ export const WaiterKpiTab = ({ restaurantId }) => {
 
   // Aggregate totals
   const totalSalesAll = waiterList.reduce((acc, w) => acc + (w.total_sales || 0), 0);
-  const totalCommissionsAll = waiterList.reduce((acc, w) => acc + (w.earned_share || 0), 0);
   const totalOrdersAll = waiterList.reduce((acc, w) => acc + (w.orders_count || 0), 0);
 
   // Sorted by sales desc
@@ -60,20 +49,12 @@ export const WaiterKpiTab = ({ restaurantId }) => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {reportError && <div role="alert" className="p-4 rounded-xl bg-red-500/10 text-red-300">{reportError}</div>}
+      {reportError && <div role="alert" className="p-4 rounded-xl bg-red-500/10 text-red-300">{ui(reportError)}</div>}
       {/* Header */}
       <div className="p-6 rounded-3xl glass-card border border-theme-border bg-theme-surface/85 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider mb-1">
-            <Trophy className="w-4 h-4" />
-            <span>Xodimlar Samaradorligi</span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white">
-            Ofitsiantlar KPI va Tushum Hisoboti
-          </h2>
-          <p className="text-xs text-theme-muted mt-1">
-            Xodimlarning xizmat ko'rsatgan buyurtmalari, umumiy tushumi va ularga hisoblangan komissiya (choychaqa) daromadlari.
-          </p>
+          <h2 className="text-xl sm:text-2xl font-black text-white">{ui("Ofitsiantlar savdosi")}</h2>
+          <p className="text-xs text-theme-muted mt-1">{ui("Tanlangan davrda yopilgan buyurtmalar bo‘yicha.")}</p>
         </div>
 
         <button
@@ -81,7 +62,7 @@ export const WaiterKpiTab = ({ restaurantId }) => {
           className="self-start sm:self-auto p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs flex items-center gap-2 font-semibold transition-all"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>Yangilash</span>
+          <span>{ui("Yangilash")}</span>
         </button>
       </div>
 
@@ -89,32 +70,19 @@ export const WaiterKpiTab = ({ restaurantId }) => {
       <StaffStatusFilter value={staffStatus} onChange={setStaffStatus} />
       {/* Metric Cards */}
       {!reportError && <>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
             <DollarSign className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xs text-theme-muted font-bold uppercase">Tanlangan ofitsiantlar savdosi</div>
+            <div className="text-xs text-theme-muted font-bold uppercase">{ui("Jami ofitsiantlar savdosi")}</div>
             <div className="text-xl font-black text-white font-mono mt-0.5">
-              {totalSalesAll.toLocaleString()} so'm
+              {totalSalesAll.toLocaleString()} {ui("so'm")}
             </div>
             <div className="text-[11px] text-emerald-400 font-semibold mt-0.5">
-              {totalOrdersAll} ta xizmat ko'rsatilgan buyurtma
+              {totalOrdersAll} {ui("ta yopilgan buyurtma")}
             </div>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-3xl glass-card border border-theme-border bg-theme-surface flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-purple-500/20 text-purple-400 flex items-center justify-center shrink-0">
-            <Coins className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-theme-muted font-bold uppercase">Hisoblangan ofitsiant ulushi</div>
-            <div className="text-xl font-black text-purple-300 font-mono mt-0.5">
-              {totalCommissionsAll.toLocaleString()} so'm
-            </div>
-            <div className="text-[11px] text-theme-muted mt-0.5">Yopilgan savdolarda qayd etilgan ulush</div>
           </div>
         </div>
 
@@ -123,126 +91,53 @@ export const WaiterKpiTab = ({ restaurantId }) => {
             <Award className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xs text-theme-muted font-bold uppercase">Tanlangan davr yetakchisi</div>
+            <div className="text-xs text-theme-muted font-bold uppercase">{ui("Tanlangan davr yetakchisi")}</div>
             <div className="text-lg font-black text-amber-300 mt-0.5 truncate max-w-[200px]">
-              {sortedWaiters[0] ? (sortedWaiters[0].full_name || sortedWaiters[0].username) : '—'}
+              {sortedWaiters[0]?.total_sales > 0 ? (sortedWaiters[0].full_name || sortedWaiters[0].username) : '—'}
             </div>
             <div className="text-[11px] text-zinc-400 mt-0.5 font-mono">
-              {sortedWaiters[0] ? `${sortedWaiters[0].total_sales?.toLocaleString()} so'm savdo` : 'Hozircha ma\'lumot yo\'q'}
+              {sortedWaiters[0]?.total_sales > 0 ? ui("{0} so'm savdo", sortedWaiters[0].total_sales?.toLocaleString()) : ui('Hozircha ma\'lumot yo\'q')}
             </div>
           </div>
         </div>
       </div>
 
       {/* Waiters KPI Grid Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {loading ? (
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-start gap-4">
+        {loading && !waiterList.length ? (
           <div className="col-span-full py-12 text-center text-theme-muted">
             <RefreshCw className="w-6 h-6 mx-auto animate-spin mb-2 text-theme-primary" />
-            <span>KPI ko'rsatkichlari hisoblanmoqda...</span>
+            <span>{ui("KPI ko'rsatkichlari hisoblanmoqda...")}</span>
           </div>
         ) : sortedWaiters.length === 0 ? (
           <div className="col-span-full py-12 text-center text-theme-muted">
-            Ushbu davrda ofitsiantlar buyurtmasi mavjud emas
+            {ui("Ushbu davrda ofitsiantlar buyurtmasi mavjud emas")}
           </div>
         ) : (
-          sortedWaiters.map((w, index) => {
+          sortedWaiters.map(w => {
             const avgCheck = w.orders_count > 0 ? Math.round(w.total_sales / w.orders_count) : 0;
-            const isTop1 = index === 0;
-
             return (
-              <div
-                key={w.waiter_id}
-                className={`p-5 rounded-3xl glass-card border transition-all flex flex-col justify-between gap-4 shadow-xl ${
-                  isTop1
-                    ? 'border-amber-500/50 bg-amber-950/10'
-                    : 'border-theme-border bg-theme-surface/80'
-                }`}
-              >
-                <div>
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`w-10 h-10 rounded-2xl flex items-center justify-center font-black text-sm ${
-                          isTop1
-                            ? 'bg-gradient-to-tr from-amber-500 to-amber-300 text-black shadow-lg shadow-amber-500/20'
-                            : 'bg-white/10 text-white'
-                        }`}
-                      >
-                        {isTop1 ? '👑' : `#${index + 1}`}
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-sm text-white">
-                          {w.full_name || w.username}
-                        </h4>
-                        <div className="text-[11px] text-theme-muted font-mono">
-                          @{w.username} · {staffStatuses[w.employment_status]}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="px-2.5 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-extrabold">
-                      {w.commission_percent}% stavka
-                    </div>
-                  </div>
-
-                  {/* Metrics summary */}
-                  <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t border-theme-border/60">
-                    <div className="p-2.5 rounded-xl bg-black/30 border border-theme-border/50">
-                      <div className="text-[10px] text-theme-muted font-semibold uppercase">Buyurtmalar</div>
-                      <div className="text-base font-black text-white font-mono mt-0.5">
-                        {w.orders_count} ta
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-black/30 border border-theme-border/50">
-                      <div className="text-[10px] text-theme-muted font-semibold uppercase">O'rtacha Chek</div>
-                      <div className="text-base font-black text-white font-mono mt-0.5">
-                        {avgCheck.toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-amber-200 mt-3">Bekor qilish hodisalari: {w.cancellation_events??'Qayd etilmagan'}</p>
-                  <div className="p-3 rounded-2xl bg-black/40 border border-theme-border/60 mt-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-theme-muted">Keltirilgan Tushum:</span>
-                      <span className="font-black text-emerald-400 font-mono">
-                        {w.total_sales?.toLocaleString()} so'm
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-theme-muted">Ofitsiant Daromadi:</span>
-                      <span className="font-black text-purple-300 font-mono text-sm">
-                        {w.earned_share?.toLocaleString()} so'm
-                      </span>
-                    </div>
-                  </div>
+              <details key={w.waiter_id} className="p-4 rounded-2xl glass-card border border-theme-border bg-theme-surface">
+                <summary className="cursor-pointer font-semibold">
+                  {w.full_name || w.username}
+                  <span className="block mt-1 text-emerald-400">
+                    {ui("Savdo ·")} <strong className="tabular-nums">{w.total_sales.toLocaleString('uz-UZ')} {ui("so‘m")}</strong>
+                  </span>
+                  <span className="block text-xs text-theme-muted mt-1">
+                    {w.orders_count} {ui("buyurtma ·")} {w.cancellation_events ?? 0} {ui("bekor qilish")}
+                  </span>
+                </summary>
+                <div className="mt-3 pt-3 border-t border-theme-border text-sm">
+                  <p className="text-theme-muted">@{w.username} · {ui(staffStatuses[w.employment_status])}</p>
+                  <p>{ui("O‘rtacha chek ·")} {avgCheck.toLocaleString('uz-UZ')} {ui("so‘m")}</p>
                 </div>
-
-                {/* Progress bar compared to total */}
-                <div>
-                  <div className="flex items-center justify-between text-[10px] text-theme-muted mb-1 font-semibold">
-                    <span>Umumiy tushumdagi ulushi</span>
-                    <span>{totalSalesAll > 0 ? Math.round((w.total_sales / totalSalesAll) * 100) : 0}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-theme-primary to-amber-400 transition-all duration-500"
-                      style={{
-                        width: `${totalSalesAll > 0 ? (w.total_sales / totalSalesAll) * 100 : 0}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
+              </details>
             );
           })
         )}
       </div>
       </>}
-      <details className="p-3 rounded-xl border border-theme-border"><summary className="min-h-[44px] cursor-pointer font-semibold">Tarixiy xodimlar savdosi va tegishli cheklar</summary><p className="text-sm text-theme-muted mb-3">Savdoda qayd etilgan ism saqlanadi. Bu jadval o‘chirilgan akkauntlar hamda boshqa rollardagi xodimlar savdosini ham qamrab oladi.</p><ReportWorkspace fixedKind="employees" restaurantId={restaurantId} canSave={false}/></details>
+      <details className="p-3 rounded-xl border border-theme-border"><summary className="min-h-[44px] cursor-pointer font-semibold">{ui("Tarixiy xodimlar savdosi va tegishli cheklar")}</summary><p className="text-sm text-theme-muted mb-3">{ui("Savdoda qayd etilgan ism saqlanadi. Bu jadval o‘chirilgan akkauntlar hamda boshqa rollardagi xodimlar savdosini ham qamrab oladi.")}</p><ReportWorkspace fixedKind="employees" restaurantId={restaurantId} canSave={false}/></details>
     </div>
   );
 };

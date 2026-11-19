@@ -1,72 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-// Lotin alifbosidan Kirill alifbosiga avtomatik o'girish (O'zbekcha)
-export const latinToCyrillic = (text) => {
-  if (!text || typeof text !== 'string') return text || '';
-
-  let res = text.replace(/([oOgG])[‘’ʻʼ`]/g, "$1'");
-
-  // Murakkab harflar (2 ta harfli)
-  const map2 = [
-    { l: "o'", c: 'ў' },
-    { l: "O'", c: 'Ў' },
-    { l: "g'", c: 'ғ' },
-    { l: "G'", c: 'Ғ' },
-    { l: 'sh', c: 'ш' },
-    { l: 'Sh', c: 'Ш' },
-    { l: 'SH', c: 'Ш' },
-    { l: 'ch', c: 'ч' },
-    { l: 'Ch', c: 'Ч' },
-    { l: 'CH', c: 'Ч' },
-    { l: 'yo', c: 'ё' },
-    { l: 'Yo', c: 'Ё' },
-    { l: 'YO', c: 'Ё' },
-    { l: 'yu', c: 'ю' },
-    { l: 'Yu', c: 'Ю' },
-    { l: 'YU', c: 'Ю' },
-    { l: 'ya', c: 'я' },
-    { l: 'Ya', c: 'Я' },
-    { l: 'YA', c: 'Я' },
-    { l: 'ye', c: 'е' },
-    { l: 'Ye', c: 'Е' },
-    { l: 'YE', c: 'Е' },
-  ];
-
-  map2.forEach(({ l, c }) => {
-    res = res.replaceAll(l, c);
-  });
-
-  // Yagona harflar
-  const map1 = {
-    a: 'а', A: 'А',
-    b: 'б', B: 'Б',
-    d: 'д', D: 'Д',
-    e: 'е', E: 'Е',
-    f: 'ф', F: 'Ф',
-    g: 'г', G: 'Г',
-    h: 'ҳ', H: 'Ҳ',
-    i: 'и', I: 'И',
-    j: 'ж', J: 'Ж',
-    k: 'к', K: 'К',
-    l: 'л', L: 'Л',
-    m: 'м', M: 'М',
-    n: 'н', N: 'Н',
-    o: 'о', O: 'О',
-    p: 'п', P: 'П',
-    q: 'қ', Q: 'Қ',
-    r: 'р', R: 'Р',
-    s: 'с', S: 'С',
-    t: 'т', T: 'Т',
-    u: 'у', U: 'У',
-    v: 'в', V: 'В',
-    x: 'х', X: 'Х',
-    y: 'й', Y: 'Й',
-    z: 'з', Z: 'З',
-  };
-
-  res = res.replace(/(^|[^\p{L}])([eE])/gu, (_, prefix, letter) => prefix + (letter === 'E' ? 'Э' : 'э'));
-  return res.split('').map((char) => map1[char] || char).join('');
-};
+import { latinToCyrillic } from '../utils/latinToCyrillic';
+import { formatUiLabel } from '../utils/posLabels';
+import { menuNameFallback } from '../utils/menuNames';
+export { latinToCyrillic };
 
 // 4 xil til lug'ati: uz (Lotin), oz (Kirill - Салом), ru (Русский), en (English)
 const translations = {
@@ -240,12 +177,19 @@ const translations = {
   },
 };
 
-const LanguageContext = createContext();
+const LanguageContext = createContext({ lang: 'uz', ui: (text, ...values) => formatUiLabel(text, 'uz', ...values) });
 
 export const LanguageProvider = ({ children }) => {
   const [lang, setLangState] = useState(() => {
-    return localStorage.getItem('restaron_language') || 'uz';
+    const saved = localStorage.getItem('restaron_language');
+    return Object.hasOwn(translations, saved) ? saved : 'uz';
   });
+
+  useEffect(() => {
+    document.documentElement.lang = { uz: 'uz-Latn', oz: 'uz-Cyrl', ru: 'ru', en: 'en' }[lang];
+    document.title = formatUiLabel('Dunyo Choyxonasi — Rasmiy Menyu', lang);
+  }, [lang]);
+  const ui = React.useCallback((text, ...values) => formatUiLabel(text, lang, ...values), [lang]);
 
   const setLang = (newLang) => {
     if (['uz', 'oz', 'ru', 'en'].includes(newLang)) {
@@ -259,7 +203,7 @@ export const LanguageProvider = ({ children }) => {
   };
 
   // Taom yoki kategoriya nomini joriy tilda chiqarish yordamchisi
-  const getLocalizedName = (item) => {
+  const getLocalizedName = React.useCallback((item) => {
     if (!item) return '';
     if (lang === 'ru' && item.name_ru) return item.name_ru;
     if (lang === 'en' && item.name_en) return item.name_en;
@@ -267,10 +211,10 @@ export const LanguageProvider = ({ children }) => {
       if (item.name_cyrillic) return item.name_cyrillic;
       return latinToCyrillic(item.name || '');
     }
-    return item.name || '';
-  };
+    return menuNameFallback(item.name, lang);
+  }, [lang]);
 
-  const getLocalizedDesc = (item) => {
+  const getLocalizedDesc = React.useCallback((item) => {
     if (!item) return '';
     if (lang === 'ru' && item.description_ru) return item.description_ru;
     if (lang === 'en' && item.description_en) return item.description_en;
@@ -279,13 +223,14 @@ export const LanguageProvider = ({ children }) => {
       return latinToCyrillic(item.description || '');
     }
     return item.description || '';
-  };
+  }, [lang]);
 
   return (
     <LanguageContext.Provider
       value={{
         lang,
         setLang,
+        ui,
         t,
         getLocalizedName,
         getLocalizedDesc,
@@ -303,3 +248,5 @@ export const LanguageProvider = ({ children }) => {
 };
 
 export const useLanguage = () => useContext(LanguageContext);
+
+export const useUiLabel = () => useLanguage().ui;

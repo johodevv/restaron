@@ -1,3 +1,4 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X, Copy, Check, Zap, AlertCircle, CheckCircle } from 'lucide-react';
@@ -18,6 +19,7 @@ export const ThermalReceiptModal = ({
   restaurantId = 1,
   receiptId = null,
 }) => {
+  const ui = useUiLabel();
   const { user } = useAuth();
   const canRawPrint = ['admin', 'developer'].includes(user?.role);
   paperWidth = printDocument?.paper_width || paperWidth;
@@ -137,11 +139,11 @@ export const ThermalReceiptModal = ({
           data-paper={paperWidth >= 80 ? '80' : '58'}
           style={{ fontSize: `${printFontMm}mm` }}
         >
-          {printDocument ? (image && <img src={image} alt="Chek" style={{ width: '100%', display: 'block' }} />) : <ReceiptText text={rawText} />}
+          {printDocument ? (image && <img src={image} alt={ui("Chek")} style={{ width: '100%', display: 'block' }} />) : <ReceiptText text={rawText} />}
         </div>,
         printRoot
       )}
-    {createPortal(<div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+    {createPortal(<div role="dialog" aria-modal="true" aria-label={ui(title)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-slate-800/80 border-b border-slate-700/60 flex items-center justify-between">
@@ -150,8 +152,8 @@ export const ThermalReceiptModal = ({
               <Printer className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-white font-bold text-sm leading-tight">{title}</h3>
-              <p className="text-[11px] text-slate-400">Xprinter ({paperWidth}mm termal qog'oz)</p>
+              <h3 className="text-white font-bold text-sm leading-tight">{ui(title)}</h3>
+              <p className="text-[11px] text-slate-400">Xprinter ({paperWidth}{ui("mm termal qog'oz)")}</p>
             </div>
           </div>
           <button
@@ -187,7 +189,7 @@ export const ThermalReceiptModal = ({
             className="w-full bg-white text-black p-5 rounded shadow-lg font-mono text-[12px] leading-tight select-text whitespace-pre overflow-x-auto border-t-4 border-dashed border-slate-300"
             style={{ maxWidth: paperWidth >= 80 ? '340px' : '260px', fontSize: `${previewFontPx}px` }}
           >
-            {printDocument ? imageError ? <p className="text-red-700 whitespace-normal">{imageError}</p> : image ? <img src={image} alt="Tanlangan chek ko‘rinishi" onLoad={() => setImageReady(true)} onError={() => setImageError('Namuna rasmi ochilmadi')} style={{ width: '100%', display: 'block' }} /> : <p className="whitespace-normal">Chek tayyorlanmoqda…</p> : <ReceiptText text={rawText} />}
+            {printDocument ? imageError ? <p className="text-red-700 whitespace-normal">{imageError}</p> : image ? <img src={image} alt={ui("Tanlangan chek ko‘rinishi")} onLoad={() => setImageReady(true)} onError={() => setImageError('Namuna rasmi ochilmadi')} style={{ width: '100%', display: 'block' }} /> : <p className="whitespace-normal">{ui("Chek tayyorlanmoqda…")}</p> : <ReceiptText text={rawText} />}
           </div>
         </div>
 
@@ -199,7 +201,7 @@ export const ThermalReceiptModal = ({
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-300 bg-slate-700/60 hover:bg-slate-700 rounded-xl transition-colors"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Nusxalandi' : 'Nusxa'}</span>
+            <span>{copied ? ui('Nusxalandi') : ui('Nusxa')}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -209,10 +211,10 @@ export const ThermalReceiptModal = ({
               onClick={handleUsbDirectPrint}
               disabled={usbPrinting || !!(printDocument && !imageReady)}
               className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-xl shadow-md transition-all active:scale-95"
-              title="USB orqali ulangan Xprinterga to'g'ridan-to'g'ri chop etish"
+              title={ui("USB orqali ulangan Xprinterga to'g'ridan-to'g'ri chop etish")}
             >
               <Zap className="w-3.5 h-3.5 text-amber-300" />
-              <span>{usbPrinting ? 'Yuborilmoqda...' : 'USB Xprinter'}</span>
+              <span>{usbPrinting ? ui('Yuborilmoqda...') : 'USB Xprinter'}</span>
             </button>}
 
             {/* Standard Browser Print */}
@@ -223,7 +225,7 @@ export const ThermalReceiptModal = ({
               className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Chop etish</span>
+              <span>{ui("Chop etish")}</span>
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState, useEffect } from 'react';
 import { useWebSocket } from '../../context/WebSocketContext';
 import api from '../../utils/api';
@@ -21,6 +22,7 @@ const STATUS_STEPS = [
 ];
 
 export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill, onBackToMenu }) => {
+  const ui = useUiLabel();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const { addEventListener } = useWebSocket();
@@ -64,7 +66,7 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
     return (
       <div className="py-20 flex flex-col items-center justify-center text-theme-muted">
         <RefreshCw className="w-8 h-8 animate-spin mb-3 text-theme-primary" />
-        <p className="text-sm">Buyurtma ma'lumotlari yuklanmoqda...</p>
+        <p className="text-sm">{ui("Buyurtma ma'lumotlari yuklanmoqda...")}</p>
       </div>
     );
   }
@@ -72,12 +74,12 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
   if (!order) {
     return (
       <div className="py-16 text-center text-theme-muted">
-        <p>Buyurtma topilmadi.</p>
+        <p>{ui("Buyurtma topilmadi.")}</p>
         <button
           onClick={onBackToMenu}
           className="mt-4 px-4 py-2 rounded-xl bg-theme-primary text-white text-xs font-semibold"
         >
-          Menyuga qaytish
+          {ui("Menyuga qaytish")}
         </button>
       </div>
     );
@@ -92,20 +94,20 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
       <div className="p-6 rounded-2xl glass-card border border-theme-border bg-gradient-to-br from-theme-surface to-black/40 text-center relative overflow-hidden">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-theme-primary/10 border border-theme-primary/30 text-theme-primary text-xs font-bold mb-3">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Jonli Kuzatuv</span>
+          <span>{ui("Jonli Kuzatuv")}</span>
         </div>
 
         <h2 className="text-2xl font-black text-white tracking-tight">
           {order.order_number}
         </h2>
         <p className="text-xs text-theme-muted mt-1">
-          Stol #{order.table_number || order.table_id} • Ofitsiant: {order.waiter_name || 'Tayinlanmoqda...'}
+          {ui("Stol #")}{order.table_number || order.table_id} {ui("• Ofitsiant:")} {order.waiter_name || ui('Tayinlanmoqda...')}
         </p>
 
         {order.status === 'served' && (
           <div className="mt-4 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2">
             <CheckCircle2 className="w-4 h-4" />
-            <span>Ofitsiant taomingizni stolga yetkazib berdi! Yoqimli ishtaha!</span>
+            <span>{ui("Ofitsiant taomingizni stolga yetkazib berdi! Yoqimli ishtaha!")}</span>
           </div>
         )}
       </div>
@@ -113,7 +115,7 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
       {/* Progress Steps */}
       <div className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/70 space-y-6">
         <h3 className="text-xs font-bold text-theme-muted uppercase tracking-wider">
-          Buyurtma Jarayoni
+          {ui("Buyurtma Jarayoni")}
         </h3>
 
         <div className="relative">
@@ -153,11 +155,11 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
                           isCurrent ? 'text-white text-base' : isPast ? 'text-zinc-200' : 'text-zinc-500'
                         }`}
                       >
-                        {step.label}
+                        {ui(step.label)}
                       </h4>
                       {isCurrent && (
                         <span className="text-[10px] uppercase font-extrabold px-2 py-0.5 rounded-full bg-theme-primary/20 text-theme-primary">
-                          Hozirgi holat
+                          {ui("Hozirgi holat")}
                         </span>
                       )}
                     </div>
@@ -175,14 +177,14 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
       {/* Ordered Items summary */}
       <div className="p-5 rounded-2xl glass-card border border-theme-border bg-theme-surface/70 space-y-3">
         <h3 className="text-xs font-bold text-theme-muted uppercase tracking-wider">
-          Taomlar Ro'yxati ({order.items?.length || 0})
+          {ui("Taomlar Ro'yxati (")}{order.items?.length || 0})
         </h3>
         <div className="divide-y divide-theme-border/40">
           {order.items?.map((item) => (
             <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold text-white">
-                  {item.quantity}x {item.menu_item_name || `Taom #${item.menu_item_id}`}
+                  {item.quantity}x {item.menu_item_name || ui("Taom #{0}", item.menu_item_id)}
                 </div>
                 {item.special_note && (
                   <div className="text-[11px] text-amber-400 italic">
@@ -192,18 +194,18 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
               </div>
               <div className="text-right">
                 <div className="text-xs font-bold text-theme-primary">
-                  {(item.total_price || 0).toLocaleString()} so'm
+                  {(item.total_price || 0).toLocaleString()} {ui("so'm")}
                 </div>
                 <div className="text-[10px] text-theme-muted">
-                  {item.is_prepared ? '✅ Tayyor' : '⏳ Pishirilmoqda'}
+                  {item.is_prepared ? ui('✅ Tayyor') : ui('⏳ Pishirilmoqda')}
                 </div>
               </div>
             </div>
           ))}
         </div>
         <div className="pt-3 border-t border-theme-border flex items-center justify-between font-bold text-sm">
-          <span>Jami:</span>
-          <span className="text-base text-white">{(order.total || 0).toLocaleString()} so'm</span>
+          <span>{ui("Jami:")}</span>
+          <span className="text-base text-white">{(order.total || 0).toLocaleString()} {ui("so'm")}</span>
         </div>
       </div>
 
@@ -215,7 +217,7 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
             className="flex-1 py-3.5 rounded-xl border border-theme-border/80 hover:border-theme-primary bg-white/5 hover:bg-white/10 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md"
           >
             <Receipt className="w-4 h-4 text-theme-primary" />
-            <span>Mening Hisobim (Chek)</span>
+            <span>{ui("Mening Hisobim (Chek)")}</span>
           </button>
         )}
 
@@ -225,7 +227,7 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
             className="flex-1 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-sm shadow-lg shadow-orange-500/20 flex items-center justify-center gap-2 active:scale-98 transition-all"
           >
             <Star className="w-4 h-4 fill-white text-white" />
-            <span>Xizmatga Baho Berish</span>
+            <span>{ui("Xizmatga Baho Berish")}</span>
           </button>
         )}
 
@@ -233,7 +235,7 @@ export const OrderTracker = ({ orderId, qrToken = null, onOpenReview, onOpenBill
           onClick={onBackToMenu}
           className="flex-1 py-3.5 rounded-xl border border-theme-border hover:border-theme-primary/60 bg-white/5 hover:bg-white/10 text-white font-semibold text-xs transition-all text-center"
         >
-          Menyuni ko'rish
+          {ui("Menyuni ko'rish")}
         </button>
       </div>
     </div>

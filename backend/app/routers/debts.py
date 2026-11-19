@@ -77,6 +77,20 @@ async def get_debt(
     return await DebtService(db).get_debt(debt_id=debt_id, current_user=current_user)
 
 
+@router.get("/{debt_id}/payments")
+async def debt_payment_history(
+    debt_id: int, db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+):
+    debt = await DebtService(db).get_debt(debt_id, current_user)
+    rows = await db.execute(
+        select(DebtPaymentRecord.created_at, DebtPaymentRecord.amount)
+        .where(DebtPaymentRecord.debt_id == debt.id, DebtPaymentRecord.restaurant_id == debt.restaurant_id)
+        .order_by(DebtPaymentRecord.created_at.desc(), DebtPaymentRecord.id.desc())
+    )
+    return [dict(row) for row in rows.mappings()]
+
+
 @router.patch("/{debt_id}/pay", response_model=DebtResponse, summary="Qarzni to'lash (qisman yoki to'liq)")
 async def pay_debt(
     debt_id: int,

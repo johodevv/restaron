@@ -9,12 +9,12 @@ const sections = [
   { title: 'Sozlash', items: [['settings', 'Restoran sozlamalari', Settings], ['themes', 'Dizayn va temalar', Palette]] },
 ];
 const reportSections = [
-  { title: 'Hisobotlar', items: [['overview', 'Xulosa', LayoutDashboard], ['waiter_kpi', 'Ofitsiantlar KPI', Trophy], ['payments', 'Batafsil hisobotlar', FileSpreadsheet], ['receipts', 'Cheklar arxivi', Archive], ['kitchen_cancellations', 'Taom bekor qilishlar', Archive], ['debts', 'Qarzlar', Wallet]] },
+  { title: 'Hisobotlar', items: [['overview', 'Xulosa', LayoutDashboard], ['waiter_kpi', 'Ofitsiantlar KPI', Trophy], ['receipts', 'Cheklar arxivi', Archive], ['kitchen_cancellations', 'Taom bekor qilishlar', Archive], ['debts', 'Qarzlar', Wallet]] },
 ];
 const allowed = (role, key) => key === 'receipts' ? role === 'admin' : role !== 'cashier' || ['pos', 'debts', 'payments'].includes(key);
 
 export function isReportTab(tab) {
-  return reportSections[0].items.some(([key]) => key === tab);
+  return tab === 'payments' || reportSections[0].items.some(([key]) => key === tab);
 }
 
 export function isManagementTab(tab) {
@@ -22,6 +22,7 @@ export function isManagementTab(tab) {
 }
 
 function NavButton({ id, title, icon: Icon, tab, onNavigate, active = tab === id, primary = false }) {
+
   return <button type="button" data-tab={id} id={`admin-${primary ? 'primary' : 'tab'}-${id}`} aria-current={active ? 'page' : undefined} onClick={() => onNavigate(id)} className="admin-nav-button"><Icon size={20} /><span>{title}</span></button>;
 }
 export function AdminPrimaryNavigation({ tab, onNavigate, role, onRefresh }) {

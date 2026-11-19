@@ -100,6 +100,11 @@ export const AuthProvider = ({ children }) => {
     token,
     loading,
     login,
+    updateOwnProfile: updated => {
+      setUser(updated);
+      localStorage.setItem(CACHE_KEY, JSON.stringify(updated));
+    },
+    closeSession: clearCredentials,
     logout,
     isWaiter: user?.role === 'waiter',
     isChef: user?.role === 'chef',

@@ -1,4 +1,4 @@
-"""Kill only an isolated test server immediately before/after checkout commit.
+"""Stop an isolated test server immediately before/after a kitchen or checkout commit.
 
 No live database, physical printing, Windows service or production process is used.
 """
@@ -39,7 +39,7 @@ def serve(state, port):
         flag = request.headers.get('X-Test-Crash', '')
         if flag:
             if (request.headers.get('X-Test-Secret') != marker['secret'] or
-                    flag not in ('before','after') or not request.url.path.endswith('/checkout')):
+                    flag not in ('before','after') or not request.url.path.endswith('/' + marker['operation'])):
                 from fastapi.responses import JSONResponse
                 return JSONResponse(status_code=403,content={'detail':'Invalid isolated crash request'})
         token = mode.set(flag)
@@ -80,10 +80,10 @@ def inventory(state):
                 'responses':db.execute('SELECT COUNT(*) FROM idempotency_keys WHERE status_code=200').fetchone()[0]}
 
 
-def run_case(state, port, phase):
+def run_case(state, port, phase, operation):
     import httpx
     state.mkdir(parents=True,exist_ok=False)
-    marker={'kind':'isolated_checkout_crash','secret':secrets.token_hex(32),'run_id':secrets.token_hex(16)}
+    marker={'kind':'isolated_checkout_crash','secret':secrets.token_hex(32),'run_id':secrets.token_hex(16),'operation':operation}
     (state/'crash-marker.json').write_text(json.dumps(marker))
     process = None
     log=(state/'server.log').open('w',encoding='utf-8')
@@ -116,16 +116,25 @@ def run_case(state, port, phase):
             'items':[{'menu_item_id':i,'quantity':1} for i in (1,2,3)]})
         assert created.status_code==201,created.text
         oid=created.json()['id']
-        sent=client.post(f'/api/v1/orders/{oid}/send-to-kitchen',headers=waiter,json={})
-        assert sent.status_code==200,sent.text
-        deadline=time.monotonic()+30
-        while inventory(state)['done'] != 3 and time.monotonic()<deadline: time.sleep(.1)
+        path=f'/api/v1/orders/{oid}/{operation}'
+        if operation == 'checkout':
+            sent=client.post(f'/api/v1/orders/{oid}/send-to-kitchen',headers=waiter,json={})
+            assert sent.status_code==200,sent.text
+            deadline=time.monotonic()+30
+            while inventory(state)['done'] != 3 and time.monotonic()<deadline: time.sleep(.1)
+            initial_jobs, expected_jobs = 3, 4
+            expected_order = (1,1,49500,49500)
+            payload={'payment_method':'cash','cash_amount':49500,'print_receipt':True}
+            headers={**admin,'Idempotency-Key':'crash-replay-checkout'}
+        else:
+            initial_jobs, expected_jobs = 0, 3
+            expected_order = (1,0,49500,0)
+            payload={}
+            headers={**waiter,'Idempotency-Key':'crash-replay-kitchen'}
         baseline=inventory(state)
-        assert baseline['orders']==(1,0,49500,0) and baseline['jobs']==baseline['done']==baseline['receipts']==3,baseline
-        payload={'payment_method':'cash','cash_amount':49500,'print_receipt':True}
-        headers={**admin,'Idempotency-Key':'crash-replay-checkout'}
+        assert baseline['orders']==(1,0,49500,0) and baseline['jobs']==baseline['done']==baseline['receipts']==initial_jobs,baseline
         try:
-            response=client.post(f'/api/v1/orders/{oid}/checkout',json=payload,
+            response=client.post(path,json=payload,
                 headers={**headers,'X-Test-Crash':phase,'X-Test-Secret':marker['secret']})
             raise AssertionError(f'Expected deliberate process death, received {response.status_code}')
         except httpx.TransportError:
@@ -136,17 +145,17 @@ def run_case(state, port, phase):
         if phase=='before':
             assert interrupted==baseline,(interrupted,baseline)
         else:
-            assert interrupted['orders']==(1,1,49500,49500) and interrupted['jobs']==interrupted['receipts']==4,interrupted
+            assert interrupted['orders']==expected_order and interrupted['jobs']==interrupted['receipts']==expected_jobs,interrupted
         start()
-        replay=client.post(f'/api/v1/orders/{oid}/checkout',json=payload,headers=headers)
+        replay=client.post(path,json=payload,headers=headers)
         assert replay.status_code==200,replay.text
-        repeat=client.post(f'/api/v1/orders/{oid}/checkout',json=payload,headers=headers)
+        repeat=client.post(path,json=payload,headers=headers)
         assert repeat.status_code==200 and repeat.json()==replay.json()
         deadline=time.monotonic()+30
-        while inventory(state)['done'] != 4 and time.monotonic()<deadline: time.sleep(.1)
+        while inventory(state)['done'] != expected_jobs and time.monotonic()<deadline: time.sleep(.1)
         final=inventory(state)
-        assert final['orders']==(1,1,49500,49500) and final['jobs']==final['done']==final['receipts']==4,final
-        result={'phase':phase,'before':baseline,'interrupted':interrupted,'after_replay':final,'verified':True,
+        assert final['orders']==expected_order and final['jobs']==final['done']==final['receipts']==expected_jobs,final
+        result={'phase':phase,'operation':operation,'before':baseline,'interrupted':interrupted,'after_replay':final,'verified':True,
                 'expected_process_exit':91 if phase=='before' else 92,'physical_printing':False}
         (state/'results.json').write_text(json.dumps(result,indent=2))
         print(json.dumps(result),flush=True)
@@ -167,6 +176,7 @@ def run_case(state, port, phase):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state',required=True);parser.add_argument('--port',type=int,default=18088)
+    parser.add_argument('--operation', choices=['checkout', 'send-to-kitchen'], default='checkout')
     parser.add_argument('--serve',action='store_true');args=parser.parse_args()
     state=Path(args.state).resolve()
     if not state.is_relative_to(ROOT/'scratch') or 'test' not in state.name:
@@ -174,7 +184,7 @@ def main():
     if args.serve: serve(state,args.port)
     else:
         if state.exists(): parser.error('Refusing an existing state directory')
-        for phase in ('before','after'): run_case(state/('test_'+phase),args.port,phase)
+        for phase in ('before','after'): run_case(state/('test_'+phase),args.port,phase,args.operation)
 
 
 if __name__=='__main__': main()

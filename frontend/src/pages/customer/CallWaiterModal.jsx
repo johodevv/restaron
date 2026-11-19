@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import api from '../../utils/api';
 import { BellRing, X, CheckCircle, Clock } from 'lucide-react';
-import { useLanguage } from '../../context/LanguageContext';
+import { useUiLabel, useLanguage } from '../../context/LanguageContext';
 import { tableDisplayName } from '../../utils/tableDirectory';
 import { posLabel } from '../../utils/posLabels';
 
@@ -14,6 +14,7 @@ const QUICK_REASONS = [
 ];
 
 export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableInfo, qrToken }) => {
+  const ui = useUiLabel();
   const { lang } = useLanguage();
   const tableName = tableDisplayName(tableInfo || { number: tableNumber }, text => posLabel(text, lang));
   const [selectedReason, setSelectedReason] = useState('');
@@ -42,7 +43,7 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableIn
         setSelectedReason('');
       }, 2200);
     } catch (err) {
-      alert(err.message || 'Xatolik yuz berdi');
+      alert((ui(err.message) || ui('Xatolik yuz berdi')));
     } finally {
       setLoading(false);
     }
@@ -64,10 +65,10 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableIn
               <CheckCircle className="w-10 h-10" />
             </div>
             <h3 className="text-xl font-bold text-white mb-2">
-              Ofitsiantga xabar yuborildi!
+              {ui("Ofitsiantga xabar yuborildi!")}
             </h3>
             <p className="text-sm text-theme-muted">
-              Xodimimiz hoziroq {tableName} tomon yo'l olmoqda.
+              {ui("Xodimimiz hoziroq")} {tableName} {ui("tomon yo'l olmoqda.")}
             </p>
           </div>
         ) : (
@@ -78,16 +79,16 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableIn
               </div>
               <div>
                 <h3 className="text-lg font-bold text-white">
-                  Ofitsiantni chaqirish
+                  {ui("Ofitsiantni chaqirish")}
                 </h3>
                 <p className="text-xs text-theme-muted">
-                  {tableName} uchun xizmat ko'rsatish
+                  {tableName} {ui("uchun xizmat ko'rsatish")}
                 </p>
               </div>
             </div>
 
             <label className="block text-xs font-semibold text-theme-muted uppercase mb-2">
-              Tezkor sabablar:
+              {ui("Tezkor sabablar:")}
             </label>
             <div className="flex flex-wrap gap-2 mb-4">
               {QUICK_REASONS.map((reason) => (
@@ -110,13 +111,13 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableIn
             </div>
 
             <label className="block text-xs font-semibold text-theme-muted uppercase mb-2">
-              Qo'shimcha izoh (ixtiyoriy):
+              {ui("Qo'shimcha izoh (ixtiyoriy):")}
             </label>
             <textarea
               rows={2}
               value={customNote}
               onChange={(e) => setCustomNote(e.target.value)}
-              placeholder="Masalan: 2 ta qo'shimcha chashka olib keling..."
+              placeholder={ui("Masalan: 2 ta qo'shimcha chashka olib keling...")}
               className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary transition-colors mb-5 resize-none"
             />
 
@@ -130,7 +131,7 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableIn
               ) : (
                 <BellRing className="w-4 h-4" />
               )}
-              <span>{loading ? 'Yuborilmoqda...' : 'Chaqirish'}</span>
+              <span>{loading ? ui('Yuborilmoqda...') : ui('Chaqirish')}</span>
             </button>
           </form>
         )}

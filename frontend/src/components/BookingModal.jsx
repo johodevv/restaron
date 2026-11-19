@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import api from '../utils/api';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import { useLanguage } from '../context/LanguageContext';
+import { useUiLabel, useLanguage } from '../context/LanguageContext';
 import { tableDisplayName } from '../utils/tableDirectory';
 import { posLabel } from '../utils/posLabels';
 
@@ -37,6 +37,7 @@ export const BookingModal = ({
   onBookingConfirmed,
   appearance = 'default',
 }) => {
+  const ui = useUiLabel();
   const { lang } = useLanguage();
   const displayName = table => tableDisplayName(table, text => posLabel(text, lang));
   const [selectedTableId, setSelectedTableId] = useState('');
@@ -125,7 +126,7 @@ export const BookingModal = ({
 
   return (
     <div style={{ margin: 0 }} className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto ${appearance === 'tables' ? 'tables-workspace table-booking' : ''}`}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Stolni bron qilish" className="relative w-full max-w-lg rounded-2xl sm:rounded-3xl glass-card border border-theme-border bg-theme-surface p-4 sm:p-7 shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col justify-between overflow-hidden">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={ui("Stolni bron qilish")} className="relative w-full max-w-lg rounded-2xl sm:rounded-3xl glass-card border border-theme-border bg-theme-surface p-4 sm:p-7 shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col justify-between overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 sm:pb-4 border-b border-theme-border/60 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -134,17 +135,17 @@ export const BookingModal = ({
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>Stol Bron Qilish (Rezervatsiya)</span>
+                <span>{ui("Stol Bron Qilish (Rezervatsiya)")}</span>
               </h3>
               <p className="text-[11px] sm:text-xs text-theme-muted">
-                {currentTable ? displayName(currentTable) : 'Stol tanlang'}
+                {currentTable ? displayName(currentTable) : ui('Stol tanlang')}
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            aria-label="Bron oynasini yopish"
+            aria-label={ui("Bron oynasini yopish")}
             disabled={loading}
             onClick={onClose}
             className="p-2 rounded-xl text-theme-muted hover:text-white hover:bg-white/10 transition-colors"
@@ -157,21 +158,21 @@ export const BookingModal = ({
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto custom-scrollbar py-3 sm:py-4 space-y-3.5 pr-1 text-xs">
           {error && (
             <div className="p-2.5 rounded-xl bg-red-950/80 border border-red-600 text-red-200 font-bold text-xs">
-              ⚠️ {error}
+              ⚠️ {ui(error)}
             </div>
           )}
 
           {success && (
             <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-bold text-xs text-center flex items-center justify-center gap-2">
               <CheckCircle2 className="w-4 h-4" />
-              <span>Stol muvaffaqiyatli bron qilindi!</span>
+              <span>{ui("Stol muvaffaqiyatli bron qilindi!")}</span>
             </div>
           )}
 
           {/* Stolni tanlash (agar bir nechta bo'lsa) */}
           {!table && <div>
             <label className="block text-[11px] font-bold text-slate-300 mb-1">
-              Qaysi stol: *
+              {ui("Qaysi stol: *")}
             </label>
             <select
               value={selectedTableId}
@@ -181,7 +182,7 @@ export const BookingModal = ({
             >
               {tables.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {displayName(t)} ({t.capacity || 4} kishilik) [{t.status === 'occupied' ? 'Band' : t.status === 'reserved' ? 'Bron' : "Bo'sh"}]
+                  {displayName(t)} ({t.capacity || 4} {ui("kishilik) [")}{t.status === 'occupied' ? ui('Band') : t.status === 'reserved' ? ui('Bron') : ui("Bo'sh")}]
                 </option>
               ))}
             </select>
@@ -191,13 +192,13 @@ export const BookingModal = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                Mijoz ismi: *
+                {ui("Mijoz ismi: *")}
               </label>
               <div className="relative">
                 <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
-                  placeholder="masalan: Alisher Navoiy"
+                  placeholder={ui("masalan: Alisher Navoiy")}
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   className="w-full pl-8.5 pr-3 py-2.5 rounded-xl bg-slate-900 border border-theme-border text-white text-xs placeholder-slate-500 focus:outline-none focus:border-amber-400 font-medium"
@@ -208,7 +209,7 @@ export const BookingModal = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                Telefon raqami:
+                {ui("Telefon raqami:")}
               </label>
               <div className="relative">
                 <Phone className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -227,7 +228,7 @@ export const BookingModal = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                Bron sanasi: *
+                {ui("Bron sanasi: *")}
               </label>
               <div className="relative">
                 <Calendar className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -243,7 +244,7 @@ export const BookingModal = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                Kelish vaqti: *
+                {ui("Kelish vaqti: *")}
               </label>
               <div className="relative">
                 <Clock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -262,7 +263,7 @@ export const BookingModal = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                Mehmonlar soni:
+                {ui("Mehmonlar soni:")}
               </label>
               <div className="relative">
                 <Users className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -279,13 +280,13 @@ export const BookingModal = ({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                Zakalat / Avans (so'm):
+                {ui("Zakalat / Avans (so'm):")}
               </label>
               <div className="relative">
                 <DollarSign className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
-                  placeholder="masalan: 100 000"
+                  placeholder={ui("masalan: 100 000")}
                   value={depositAmount}
                   onChange={(e) => setDepositAmount(e.target.value)}
                   className="w-full pl-8.5 pr-3 py-2.5 rounded-xl bg-slate-900 border border-theme-border text-white text-xs font-mono placeholder-slate-500 focus:outline-none focus:border-amber-400 font-bold"
@@ -297,13 +298,13 @@ export const BookingModal = ({
           {/* Qo'shimcha Izoh */}
           <div>
             <label className="block text-[11px] font-bold text-slate-300 mb-1">
-              Qo'shimcha izoh / istaklar:
+              {ui("Qo'shimcha izoh / istaklar:")}
             </label>
             <div className="relative">
               <MessageSquare className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-500" />
               <textarea
                 rows="2"
-                placeholder="masalan: Tug'ilgan kun, gul yoki shamlar bilan bezatilsin..."
+                placeholder={ui("masalan: Tug'ilgan kun, gul yoki shamlar bilan bezatilsin...")}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 className="w-full pl-8.5 pr-3 py-2 rounded-xl bg-slate-900 border border-theme-border text-white text-xs placeholder-slate-500 focus:outline-none focus:border-amber-400 font-medium resize-none"
@@ -319,7 +320,7 @@ export const BookingModal = ({
               disabled={loading}
               className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs sm:text-sm active:scale-95 transition-all"
             >
-              Bekor qilish
+              {ui("Bekor qilish")}
             </button>
             <button
               type="submit"
@@ -327,7 +328,7 @@ export const BookingModal = ({
               className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-black text-xs sm:text-sm shadow-md active:scale-95 transition-all flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{loading ? 'Saqlanmoqda...' : '✅ Bronni tasdiqlash'}</span>
+              <span>{loading ? ui('Saqlanmoqda...') : ui('✅ Bronni tasdiqlash')}</span>
             </button>
           </div>
         </form>

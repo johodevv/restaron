@@ -55,14 +55,15 @@ async def test_cashier_can_remove_only_unsent_additions(env):
     rid, req, create = env
     order = await create([{'menu_item_id': rid, 'quantity': 2}]); oid = order['id']; iid = order['items'][0]['id']
     assert (await req('POST', f'/orders/{oid}/send-to-kitchen', {})).status_code == 200
-    assert (await req('POST', f'/orders/{oid}/add-items', {'items': [{'menu_item_id': rid, 'quantity': 1}, {'menu_item_id': rid+3, 'quantity': 1}]}, 'cashier')).status_code == 200
-    reduced = await req('PATCH', f'/orders/{oid}/items/{iid}/delta', {'delta': -1}, 'cashier')
-    assert reduced.status_code == 200, reduced.text
-    sent = next(item for item in reduced.json()['items'] if item['id'] == iid)
-    assert sent['quantity'] == sent['sent_quantity'] == 2
+    response = await req('POST', f'/orders/{oid}/add-items', {'items': [{'menu_item_id': rid, 'quantity': 1}, {'menu_item_id': rid+3, 'quantity': 1}]}, 'cashier')
+    assert response.status_code == 200, response.text
+    fresh = [i for i in response.json()['items'] if i['id'] != iid]
+    assert len(fresh) == 2 and all(i['added_by_name'] == 'Audit cashier' for i in fresh)
     assert (await req('PATCH', f'/orders/{oid}/items/{iid}/delta', {'delta': -1}, 'cashier')).status_code == 403
-    fresh = next(item for item in reduced.json()['items'] if item['id'] != iid)
-    assert (await req('DELETE', f"/orders/{oid}/items/{fresh['id']}", role='cashier')).status_code == 200
+    for item in fresh:
+        assert (await req('DELETE', f"/orders/{oid}/items/{item['id']}", role='cashier')).status_code == 200
+    remaining = (await req('GET', f'/orders/{oid}')).json()['items']
+    assert len(remaining) == 1 and remaining[0]['quantity'] == remaining[0]['sent_quantity'] == 2
 
 
 @pytest.mark.parametrize('operation,action', [('delete','delete_kitchen_item'), ('delta','cancel_kitchen_item_qty'), ('quantity','cancel_kitchen_item_qty'), ('cancel','order_cancelled'), ('bill','remove_kitchen_bill_item'), ('price','edit_kitchen_item_price')])
@@ -151,7 +152,7 @@ async def test_concurrent_send_and_delete_cannot_erase_sent_food(env):
 
 
 @pytest.mark.parametrize('operation,action', [('delete','delete_kitchen_item'), ('delta_delete','delete_kitchen_item'), ('delta','cancel_kitchen_item_qty'), ('quantity','cancel_kitchen_item_qty')])
-async def test_waiter_can_cancel_sent_items_with_durable_ticket_and_audit(env, operation, action):
+async def test_waiter_can_cancel_sent_items_with_audit_only(env, operation, action):
     rid, req, create = env
     order = await create([{'menu_item_id':rid,'quantity':2}])
     oid = order['id']; iid = order['items'][0]['id']; path = f'/orders/{oid}/items/{iid}'
@@ -169,11 +170,7 @@ async def test_waiter_can_cancel_sent_items_with_durable_ticket_and_audit(env, o
         audit = await db.scalar(select(AuditLog).where(AuditLog.restaurant_id==rid, AuditLog.action==action))
         assert audit is not None and audit.user_id == rid+1
         jobs = (await db.scalars(select(PrintJob).where(PrintJob.order_id==oid, PrintJob.ticket_type=='cancel'))).all()
-        assert len(jobs) == 1
-        assert 'Ош' in jobs[0].raw_text
-        assert 'БЕКОР ҚИЛИНДИ (ОТМЕНА)' in jobs[0].raw_text
-        assert order['order_number'] in jobs[0].raw_text
-        assert f"-{2 if removed else 1}" in jobs[0].raw_text
+        assert not jobs
         assert audit.details['cancelled_qty'] == (2 if removed else 1)
 
 
@@ -193,7 +190,7 @@ async def test_simultaneous_waiter_deletions_emit_one_cancellation(env):
     assert sum(result.status_code == 200 for result in results) == 1
     assert all(result.status_code in (200,400,404) for result in results)
     async with AsyncSessionLocal() as db:
-        assert await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id==oid, PrintJob.ticket_type=='cancel')) == 1
+        assert await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id==oid, PrintJob.ticket_type=='cancel')) == 0
         assert await db.scalar(select(func.count(AuditLog.id)).where(AuditLog.restaurant_id==rid, AuditLog.action=='delete_kitchen_item')) == 1
 
 
@@ -214,7 +211,7 @@ async def test_waiter_cannot_delete_foreign_restaurant_sent_item(env):
     assert len((await req('GET', f'/orders/{oid}')).json()['items']) == 1
 
 
-async def test_missing_cancellation_printer_rolls_back_waiter_deletion(env):
+async def test_cancellation_without_printer_keeps_audit(env):
     from app.models import RestaurantSettings
     rid, req, create = env
     order = await create(); oid = order['id']; iid = order['items'][0]['id']
@@ -223,10 +220,10 @@ async def test_missing_cancellation_printer_rolls_back_waiter_deletion(env):
         settings = await db.scalar(select(RestaurantSettings).where(RestaurantSettings.restaurant_id==rid))
         settings.printer_kitchen1_name = ''
         await db.commit()
-    assert (await req('DELETE', f'/orders/{oid}/items/{iid}', role='waiter')).status_code == 400
-    assert len((await req('GET', f'/orders/{oid}')).json()['items']) == 1
+    assert (await req('DELETE', f'/orders/{oid}/items/{iid}', role='waiter')).status_code == 200
+    assert len((await req('GET', f'/orders/{oid}')).json()['items']) == 0
     async with AsyncSessionLocal() as db:
-        assert await db.scalar(select(func.count(AuditLog.id)).where(AuditLog.restaurant_id==rid, AuditLog.action=='delete_kitchen_item')) == 0
+        assert await db.scalar(select(func.count(AuditLog.id)).where(AuditLog.restaurant_id==rid, AuditLog.action=='delete_kitchen_item')) == 1
 
 
 async def test_bill_identifies_zone_when_table_numbers_repeat(env):

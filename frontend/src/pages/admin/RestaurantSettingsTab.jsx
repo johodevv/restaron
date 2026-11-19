@@ -1,3 +1,5 @@
+import { useUiLabel } from '../../context/LanguageContext';
+import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import ReceiptStyleSettings, { receiptAppearance } from '../../components/ReceiptStyleSettings';
@@ -89,6 +91,7 @@ const SettingsSection = ({ section, active, title, icon: Icon, children, accentC
 );
 
 export const RestaurantSettingsTab = ({ restaurantId }) => {
+  const ui = useUiLabel();
   const [settingsPage, setSettingsPage] = useState('restaurant');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -167,7 +170,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         setDetectedPrinters(res.printers);
       }
     } catch (e) {
-      alert("Printerlarni aniqlashda xatolik: " + (e.message || ''));
+      alert((ui("Printerlarni aniqlashda xatolik: ") + (ui(e.message) || '')));
     } finally {
       setDetectingPrinters(false);
     }
@@ -181,16 +184,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       const res = await api.post('/receipts/printers/codepage-test', {});
       if (res?.success) {
         alert(
-          "Sinov cheki chiqarildi.\n\n" +
-          "Qog'ozga qarang: har qatorda [raqam] va kirill alifbosi bor.\n" +
-          "QAYSI QATOR TO'G'RI o'qilsa, o'sha raqamni pastdagi\n" +
-          "\"Kirill kod sahifasi\" maydoniga yozing va Saqlang."
+          (((ui("Sinov cheki chiqarildi.\n\n") + ui("Qog'ozga qarang: har qatorda [raqam] va kirill alifbosi bor.\n")) + ui("QAYSI QATOR TO'G'RI o'qilsa, o'sha raqamni pastdagi\n")) + ui("\"Kirill kod sahifasi\" maydoniga yozing va Saqlang."))
         );
       } else {
-        alert('Chop etib bo\'lmadi: ' + (res?.message || ''));
+        alert((ui('Chop etib bo\'lmadi: ') + (ui(res?.message) || '')));
       }
     } catch (e) {
-      alert('Xatolik: ' + (e.message || ''));
+      alert((ui('Xatolik: ') + (ui(e.message) || '')));
     } finally {
       setTestingCodepage(false);
     }
@@ -204,15 +204,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       setLanPrinters(res?.printers || []);
       if (!res?.printers?.length) {
         alert(
-          "Tarmoqdan printer topilmadi.\n\n" +
-          "Tekshiring:\n" +
-          "- Printer yoqilganmi va LAN kabeli routerga ulanganmi?\n" +
-          "- Printer va server BIR XIL Wi-Fi/tarmoqda turibdimi?\n" +
-          "- Printerda tarmoq (Ethernet) moduli bormi?"
+          ((((ui("Tarmoqdan printer topilmadi.\n\n") + ui("Tekshiring:\n")) + ui("- Printer yoqilganmi va LAN kabeli routerga ulanganmi?\n")) + ui("- Printer va server BIR XIL Wi-Fi/tarmoqda turibdimi?\n")) + ui("- Printerda tarmoq (Ethernet) moduli bormi?"))
         );
       }
     } catch (e) {
-      alert('Tarmoqni skanerlashda xatolik: ' + (e.message || ''));
+      alert((ui('Tarmoqni skanerlashda xatolik: ') + (ui(e.message) || '')));
     } finally {
       setScanningLan(false);
     }
@@ -220,7 +216,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
   const handleTestPrint = async (printerKey, printerName, title) => {
     if (!printerName) {
-      alert("Iltimos printer nomini kiriting yoki ro'yxatdan tanlang");
+      alert(ui("Iltimos printer nomini kiriting yoki ro'yxatdan tanlang"));
       return;
     }
     setTestPrintLoading((prev) => ({ ...prev, [printerKey]: true }));
@@ -243,9 +239,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         receipt_style: receiptStyles[printerKey === 'p1' ? 'customer' : 'kitchen'].style,
         appearance: receiptAppearance(printerKey === 'p1' ? 'customer' : 'kitchen', receiptStyles[printerKey === 'p1' ? 'customer' : 'kitchen'].options),
       });
-      alert(`✅ ${printerName} printeriga test cheki muvaffaqiyatli yuborildi!`);
+      alert(ui("✅ {0} printeriga test cheki muvaffaqiyatli yuborildi!", printerName));
     } catch (err) {
-      alert(`❌ Chop etishda xatolik (${printerName}): ` + (err.message || 'Printer ulanmagan yoki Windows drayveri topilmadi'));
+      alert((ui("❌ Chop etishda xatolik ({0}): ", printerName) + (ui(err.message) || ui('Printer ulanmagan yoki Windows drayveri topilmadi'))));
     } finally {
       setTestPrintLoading((prev) => ({ ...prev, [printerKey]: false }));
     }
@@ -381,7 +377,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       setSavedOk(true);
       setTimeout(() => setSavedOk(false), 3500);
     } catch (err) {
-      alert(err.message || 'Sozlamalarni saqlashda xatolik yuz berdi');
+      alert((ui(err.message) || ui('Sozlamalarni saqlashda xatolik yuz berdi')));
     } finally {
       setSaving(false);
     }
@@ -391,7 +387,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
     return (
       <div className="flex items-center justify-center py-20 text-theme-muted">
         <RefreshCw className="w-6 h-6 animate-spin mr-2 text-theme-primary" />
-        <span className="text-sm">Sozlamalar yuklanmoqda...</span>
+        <span className="text-sm">{ui("Sozlamalar yuklanmoqda...")}</span>
       </div>
     );
   }
@@ -403,13 +399,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         <div>
           <div className="flex items-center gap-2 text-theme-primary text-xs font-bold uppercase tracking-wider mb-1">
             <Settings className="w-4 h-4" />
-            <span>Restoran Sozlamalari</span>
+            <span>{ui("Restoran Sozlamalari")}</span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold text-white">
-            Kassa, Chek & Integratsiya Sozlamalari
+            {ui("Kassa, Chek & Integratsiya Sozlamalari")}
           </h2>
           <p className="text-xs text-theme-muted mt-1">
-            Xizmat haqi foizi, Xprinter konfiguratsiyasi, SMS va Telegram bot integratsiyalari, va boshqa muhim sozlamalar.
+            {ui("Xizmat haqi foizi, Xprinter konfiguratsiyasi, SMS va Telegram bot integratsiyalari, va boshqa muhim sozlamalar.")}
           </p>
         </div>
 
@@ -417,7 +413,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           {savedOk && (
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold animate-fade-in">
               <CheckCircle className="w-4 h-4" />
-              <span>Saqlandi!</span>
+              <span>{ui("Saqlandi!")}</span>
             </div>
           )}
           <button
@@ -426,22 +422,21 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             className="px-5 py-2.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow flex items-center gap-2 disabled:opacity-50 transition-all active:scale-95"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'Saqlanmoqda...' : 'Sozlamalarni Saqlash'}</span>
+            <span>{saving ? ui('Saqlanmoqda...') : ui('Sozlamalarni Saqlash')}</span>
           </button>
         </div>
       </div>
 
       {/* Dastur versiyasi — yangilanish yetib kelganini tekshirish uchun */}
       {appVersion && (
-        <details className="admin-connection-details"><summary>Dastur versiyasi: {appVersion.version || 'nomalum'}</summary>
+        <details className="admin-connection-details"><summary>{ui("Dastur versiyasi:")} {appVersion.version || 'nomalum'}</summary>
         <div className="p-3.5 rounded-2xl bg-black/30 border border-theme-border/70 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="text-base">🔖</span>
             <div>
-              <div className="text-xs font-bold text-white">Dastur versiyasi</div>
+              <div className="text-xs font-bold text-white">{ui("Dastur versiyasi")}</div>
               <div className="text-[11px] text-theme-muted">
-                Yangilagandan keyin bu raqam o'zgarishi kerak. O'zgarmasa —
-                yangilanish server'ga yetib bormagan.
+                {ui("Yangilagandan keyin bu raqam o'zgarishi kerak. O'zgarmasa — yangilanish server'ga yetib bormagan.")}
               </div>
             </div>
           </div>
@@ -460,15 +455,15 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       )}
 
       <div className="settings-workspace">
-        <nav className="settings-navigation" aria-label="Sozlamalar bo‘limlari">
-          {SETTINGS_PAGES.map(([id, title]) => <button key={id} id={`settings-tab-${id}`} type="button" aria-controls={`settings-panel-${id}`} aria-pressed={settingsPage === id} onClick={() => setSettingsPage(id)}>{title}</button>)}
+        <nav className="settings-navigation" aria-label={ui("Sozlamalar bo‘limlari")}>
+          {SETTINGS_PAGES.map(([id, title]) => <button key={id} id={`settings-tab-${id}`} type="button" aria-controls={`settings-panel-${id}`} aria-pressed={settingsPage === id} onClick={() => setSettingsPage(id)}>{ui(title)}</button>)}
         </nav>
         <div className="min-w-0">
       {/* ─── Section 1: Restoran Ma'lumotlari ─────────────────────────── */}
-      <SettingsSection section="restaurant" active={settingsPage} title="Restoran Ma'lumotlari" icon={Globe}>
+      <SettingsSection section="restaurant" active={settingsPage} title={ui("Restoran Ma'lumotlari")} icon={Globe}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-[11px] font-semibold text-theme-muted mb-1">Restoran Nomi:</label>
+            <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Restoran Nomi:")}</label>
             <input
               type="text"
               value={restaurantName}
@@ -477,7 +472,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-theme-muted mb-1">Telefon Raqami:</label>
+            <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Telefon Raqami:")}</label>
             <input
               type="text"
               placeholder="+998 ..."
@@ -487,17 +482,17 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-theme-muted mb-1">Manzil:</label>
+            <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Manzil:")}</label>
             <input
               type="text"
-              placeholder="Masalan: Toshkent, Chilonzor ko'chasi 12"
+              placeholder={ui("Masalan: Toshkent, Chilonzor ko'chasi 12")}
               value={restaurantAddress}
               onChange={(e) => setRestaurantAddress(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white focus:outline-none focus:border-theme-primary"
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-theme-muted mb-1">Tavsif (ixtiyoriy):</label>
+            <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Tavsif (ixtiyoriy):")}</label>
             <textarea
               rows={2}
               value={restaurantDescription}
@@ -509,12 +504,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 2: Xizmat Haqi va Kassa ─────────────────────────── */}
-      <SettingsSection section="service" active={settingsPage} title="💰 Xizmat Haqi (Service Fee) & Kassa Sozlamalari" icon={Percent} accentColor="text-amber-400">
+      <SettingsSection section="service" active={settingsPage} title={ui("💰 Xizmat Haqi (Service Fee) & Kassa Sozlamalari")} icon={Percent} accentColor="text-amber-400">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {/* Service Fee with live preview like Ali Poster */}
           <div className="sm:col-span-2">
             <label className="block text-[11px] font-semibold text-theme-muted mb-2">
-              Xizmat Haqi Foizi (Service Fee %):
+              {ui("Xizmat Haqi Foizi (Service Fee %):")}
             </label>
             <div className="flex items-center gap-4">
               <div className="relative flex-1 max-w-[160px]">
@@ -531,39 +526,39 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 <span className="absolute right-3 top-3 text-amber-400 font-black text-xl">%</span>
               </div>
               <div className="text-xs text-theme-muted space-y-1">
-                <div>Masalan: 100 000 so'm buyurtmaga</div>
+                <div>{ui("Masalan: 100 000 so'm buyurtmaga")}</div>
                 <div className="text-amber-300 font-bold font-mono">
-                  + {Math.round(100000 * (parseFloat(serviceFeePercent) || 0) / 100).toLocaleString()} so'm xizmat haqi
+                  + {Math.round(100000 * (parseFloat(serviceFeePercent) || 0) / 100).toLocaleString()} {ui("so'm xizmat haqi")}
                 </div>
                 <div className="text-white font-bold font-mono">
-                  = {Math.round(100000 * (1 + (parseFloat(serviceFeePercent) || 0) / 100)).toLocaleString()} so'm jami
+                  = {Math.round(100000 * (1 + (parseFloat(serviceFeePercent) || 0) / 100)).toLocaleString()} {ui("so'm jami")}
                 </div>
               </div>
             </div>
             <p className="text-[11px] text-theme-muted mt-2 leading-relaxed">
-              Bu foiz stolda ovqatlanish uchun qo‘llanadi. Olib ketishda ustama doim 0 so‘m.
+              {ui("Bu foiz stolda ovqatlanish uchun qo‘llanadi. Olib ketishda ustama doim 0 so‘m.")}
             </p>
           </div>
 
           <div className="space-y-2">
-            <label className="block text-sm font-bold" htmlFor="delivery-fee-mode">Dastavka tarifi</label>
+            <label className="block text-sm font-bold" htmlFor="delivery-fee-mode">{ui("Dastavka tarifi")}</label>
             <select id="delivery-fee-mode" value={deliveryMode} onChange={e => { setDeliveryMode(e.target.value); setDeliveryValue(0); }}
               className="w-full rounded-xl bg-theme-surface border border-theme-border p-3">
-              <option value="none">Ustamasiz</option>
-              <option value="percent">Buyurtma summasidan foiz</option>
-              <option value="fixed">Har buyurtmaga qat’iy summa</option>
+              <option value="none">{ui("Ustamasiz")}</option>
+              <option value="percent">{ui("Buyurtma summasidan foiz")}</option>
+              <option value="fixed">{ui("Har buyurtmaga qat’iy summa")}</option>
             </select>
             {deliveryMode !== 'none' && <>
-              <label className="block text-sm" htmlFor="delivery-fee-value">{deliveryMode === 'percent' ? 'Dastavka foizi (%)' : 'Dastavka summasi (so‘m)'}</label>
+              <label className="block text-sm" htmlFor="delivery-fee-value">{deliveryMode === 'percent' ? ui('Dastavka foizi (%)') : ui('Dastavka summasi (so‘m)')}</label>
               <input id="delivery-fee-value" type="number" required min="0" max={deliveryMode === 'percent' ? 100 : 1000000000}
                 step="0.01" value={deliveryValue} onChange={e => setDeliveryValue(e.target.value)}
                 className="w-full rounded-xl bg-theme-surface border border-theme-border p-3" />
             </>}
-            <p className="text-xs text-theme-muted">Tarif saqlangandan keyin ochilgan dastavka buyurtmalariga qo‘llanadi.</p>
+            <p className="text-xs text-theme-muted">{ui("Tarif saqlangandan keyin ochilgan dastavka buyurtmalariga qo‘llanadi.")}</p>
           </div>
           {/* Quick presets */}
           <div>
-            <label className="block text-[11px] font-semibold text-theme-muted mb-2">Tezkor Foizlar:</label>
+            <label className="block text-[11px] font-semibold text-theme-muted mb-2">{ui("Tezkor Foizlar:")}</label>
             <div className="grid grid-cols-2 gap-2">
               {[0, 5, 10, 12, 13, 15].map((pct) => (
                 <button
@@ -585,13 +580,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 3: Xprinter (Thermal Printer) ────────────────────── */}
-      <SettingsSection section="receipt" active={settingsPage} title="🖨️ Xprinter Termoprinter Sozlamalari" icon={Printer} accentColor="text-blue-400">
+      <SettingsSection section="receipt" active={settingsPage} title={ui("🖨️ Xprinter Termoprinter Sozlamalari")} icon={Printer} accentColor="text-blue-400">
         <ReceiptStyleSettings value={receiptStyles} onChange={setReceiptStyles} paperWidth={printerPaperWidth} restaurantId={restaurantId} header={receiptHeader} footer={receiptFooter} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Paper Width */}
           <div>
             <label className="block text-[11px] font-semibold text-theme-muted mb-2">
-              Qog'oz Kengligi (mm):
+              {ui("Qog'oz Kengligi (mm):")}
             </label>
             <div className="flex items-center gap-2.5">
               {[58, 80].map((w) => (
@@ -605,19 +600,19 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                       : 'bg-black/30 border-theme-border text-zinc-400 hover:border-blue-400/40'
                   }`}
                 >
-                  {w}mm
+                  {w}{ui("mm")}
                 </button>
               ))}
             </div>
             <p className="text-[11px] text-theme-muted mt-2">
-              58mm — kichik cheklar. 80mm — standart termal cheklar.
+              {ui("58mm — kichik cheklar. 80mm — standart termal cheklar.")}
             </p>
           </div>
 
           {/* Archive Retention */}
           <div>
             <label className="block text-[11px] font-semibold text-theme-muted mb-2">
-              Arxiv Saqlash Muddati (yil):
+              {ui("Arxiv Saqlash Muddati (yil):")}
             </label>
             <div className="flex items-center gap-2">
               {[1, 2, 3, 5, 7].map((yr) => (
@@ -631,12 +626,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                       : 'bg-black/30 border-theme-border text-zinc-400 hover:border-blue-400/40'
                   }`}
                 >
-                  {yr}y
+                  {yr}{ui("y")}
                 </button>
               ))}
             </div>
             <p className="text-[11px] text-theme-muted mt-2">
-              Standart: 3 yil. Soliq talablari uchun 5 yil tavsiya etiladi.
+              {ui("Standart: 3 yil. Soliq talablari uchun 5 yil tavsiya etiladi.")}
             </p>
           </div>
         </div>
@@ -647,10 +642,10 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             <div>
               <h4 className="text-sm font-bold text-white flex items-center gap-2">
                 <FileText className="w-4 h-4 text-blue-400" />
-                <span>🧾 Chek Shabloni & Jonli Ko'rinishi (Live Preview)</span>
+                <span>{ui("🧾 Chek Shabloni & Jonli Ko'rinishi (Live Preview)")}</span>
               </h4>
               <p className="text-[11px] text-theme-muted">
-                Dunyo uslubining matn namunasi. AliPoster uslubining haqiqiy ko‘rinishi uchun yuqoridagi «Namuna chekni ko‘rish» tugmasini bosing.
+                {ui("Dunyo uslubining matn namunasi. AliPoster uslubining haqiqiy ko‘rinishi uchun yuqoridagi «Namuna chekni ko‘rish» tugmasini bosing.")}
               </p>
             </div>
 
@@ -664,7 +659,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                   : 'bg-black/30 border-theme-border text-zinc-400'
               }`}
             >
-              <span>{receiptCyrillic ? '🔤 Kirillcha (Ўзбек / Рус)' : '🔤 Lotincha'}</span>
+              <span>{receiptCyrillic ? ui('🔤 Kirillcha (Ўзбек / Рус)') : ui('🔤 Lotincha')}</span>
             </button>
           </div>
 
@@ -674,11 +669,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                    Restoran Sarlavhasi (Header):
+                    {ui("Restoran Sarlavhasi (Header):")}
                   </label>
                   <input
                     type="text"
-                    placeholder="Masalan: RestAron Chorsu"
+                    placeholder={ui("Masalan: RestAron Chorsu")}
                     value={receiptHeader}
                     onChange={(e) => setReceiptHeader(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-blue-400"
@@ -686,11 +681,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                    Pastki Matn / Tilak (Footer):
+                    {ui("Pastki Matn / Tilak (Footer):")}
                   </label>
                   <input
                     type="text"
-                    placeholder="Masalan: Tashrifingiz uchun rahmat! Yana keling!"
+                    placeholder={ui("Masalan: Tashrifingiz uchun rahmat! Yana keling!")}
                     value={receiptFooter}
                     onChange={(e) => setReceiptFooter(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-blue-400"
@@ -698,11 +693,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                    Chekdagi Manzil:
+                    {ui("Chekdagi Manzil:")}
                   </label>
                   <input
                     type="text"
-                    placeholder="Toshkent sh., Navoiy ko'chasi, 21-uy"
+                    placeholder={ui("Toshkent sh., Navoiy ko'chasi, 21-uy")}
                     value={receiptAddress}
                     onChange={(e) => setReceiptAddress(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-theme-border text-xs text-white focus:outline-none focus:border-blue-400"
@@ -710,7 +705,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                    Chekdagi Telefon:
+                    {ui("Chekdagi Telefon:")}
                   </label>
                   <input
                     type="text"
@@ -722,11 +717,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                    Wi-Fi Login va Paroli (Mijoz chekida ko'rinadi):
+                    {ui("Wi-Fi Login va Paroli (Mijoz chekida ko'rinadi):")}
                   </label>
                   <input
                     type="text"
-                    placeholder="Masalan: Wi-Fi: RestAron_Guest | Parol: 88889999"
+                    placeholder={ui("Masalan: Wi-Fi: RestAron_Guest | Parol: 88889999")}
                     value={receiptWifiPass}
                     onChange={(e) => setReceiptWifiPass(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-blue-400"
@@ -736,11 +731,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
               {/* Shablondagi qo'shimcha parametrlar */}
               <div className="p-3.5 rounded-2xl bg-black/30 border border-theme-border/60 text-xs space-y-2">
-                <span className="text-[11px] font-bold text-white block">💡 Chek sozlamalari ko'rsatmasi:</span>
+                <span className="text-[11px] font-bold text-white block">{ui("💡 Chek sozlamalari ko'rsatmasi:")}</span>
                 <ul className="text-[11px] text-theme-muted space-y-1 list-disc list-inside">
-                  <li>Chekdagi barcha matnlar Xprinter termal printerlariga mos ravishda <strong>kirill harflarida (CP866)</strong> chop etiladi.</li>
-                  <li>Oshxona begunog'i (2 va 3-printer) da taom nomi, miqdori va maxsus izohi chiqadi.</li>
-                  <li>Mijoz chekida (1-printer) esa har bir taom narxi, umumiy hisob, {serviceFeePercent}% servis va yakuniy summa ko'rsatiladi.</li>
+                  <li>{ui("Chekdagi barcha matnlar Xprinter termal printerlariga mos ravishda")} <strong>{ui("kirill harflarida (CP866)")}</strong> {ui("chop etiladi.")}</li>
+                  <li>{ui("Oshxona begunog'i (2 va 3-printer) da taom nomi, miqdori va maxsus izohi chiqadi.")}</li>
+                  <li>{ui("Mijoz chekida (1-printer) esa har bir taom narxi, umumiy hisob,")} {serviceFeePercent}{ui("% servis va yakuniy summa ko'rsatiladi.")}</li>
                 </ul>
               </div>
             </div>
@@ -750,7 +745,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="flex items-center justify-between pb-2 border-b border-white/10">
                 <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                   <Eye className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Jonli Chek Ko'rinishi ({printerPaperWidth}mm):</span>
+                  <span>{ui("Jonli Chek Ko'rinishi (")}{printerPaperWidth}{ui("mm):")}</span>
                 </span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-400">
                   {receiptCyrillic ? 'КИРИЛЛ' : 'LOTIN'}
@@ -768,7 +763,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  🧾 1-Mijoz Cheki
+                  {ui("🧾 1-Mijoz Cheki")}
                 </button>
                 <button
                   type="button"
@@ -779,7 +774,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  🫕 1-Oshxona
+                  {ui("🫕 1-Oshxona")}
                 </button>
                 <button
                   type="button"
@@ -790,7 +785,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  🐟 2-Oshxona
+                  {ui("🐟 2-Oshxona")}
                 </button>
               </div>
 
@@ -827,7 +822,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     </div>
                     <div className="my-2 border-b border-dashed border-zinc-400" />
                     <div className="text-left font-bold text-xs mb-1">
-                      {receiptCyrillic ? 'Таомлар:' : 'Taomlar:'}
+                      {receiptCyrillic ? 'Таомлар:' : ui('Taomlar:')}
                     </div>
                     <div className="space-y-1 text-left text-[11px]">
                       <div>
@@ -862,7 +857,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     <div className="my-2 border-b border-dashed border-zinc-400" />
                     <div className="space-y-0.5 text-left text-[11px]">
                       <div className="flex justify-between text-zinc-700">
-                        <span>{receiptCyrillic ? `Хизмат ҳақи (${serviceFeePercent}%):` : `Xizmat haqi (${serviceFeePercent}%):`}</span>
+                        <span>{receiptCyrillic ? `Хизмат ҳақи (${serviceFeePercent}%):` : ui("Xizmat haqi ({0}%):", serviceFeePercent)}</span>
                         <span>{(217000 * (Number(serviceFeePercent) / 100)).toLocaleString()}</span>
                       </div>
                     </div>
@@ -873,7 +868,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     </div>
                     <div className="my-2 border-b-2 border-zinc-900" />
                     <div className="text-[10px] text-zinc-600 mt-2 italic text-center">
-                      {receiptCyrillic ? toCyrillicJS(receiptFooter || 'Ташрифингиз учун раҳмат!') : (receiptFooter || 'Tashrifingiz uchun rahmat!')}
+                      {receiptCyrillic ? toCyrillicJS(receiptFooter || 'Ташрифингиз учун раҳмат!') : (receiptFooter || ui('Tashrifingiz uchun rahmat!'))}
                     </div>
                   </div>
                 )}
@@ -948,18 +943,19 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 3.5: 3 ta Chek Printerlari va Oshxona Routing ───────────────── */}
-      <SettingsSection section="printers" active={settingsPage} title="🖨️ 3 ta Chek Printerlari va Oshxona Routing Sozlamasi" icon={Printer} accentColor="text-amber-400">
+      <SettingsSection section="printers" active={settingsPage} title={ui("🖨️ 3 ta Chek Printerlari va Oshxona Routing Sozlamasi")} icon={Printer} accentColor="text-amber-400">
+        {settingsPage === 'printers' && <PrinterStatusBanner />}
         {printerKitchen1Name?.trim() && printerKitchen1Name.trim().toLowerCase() === printerKitchen2Name?.trim().toLowerCase() && (
           <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-            Ikkala oshxona bir xil printer manziliga ulangan. Ikki alohida LAN printer ishlatilsa, har biriga alohida IP manzil kiriting.
+            {ui("Ikkala oshxona bir xil printer manziliga ulangan. Ikki alohida LAN printer ishlatilsa, har biriga alohida IP manzil kiriting.")}
           </p>
         )}
         <div className="space-y-4">
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-bold text-amber-300">Tizimga ulangan Windows printerlarni aniqlash</div>
+              <div className="text-xs font-bold text-amber-300">{ui("Tizimga ulangan Windows printerlarni aniqlash")}</div>
               <div className="text-[11px] text-theme-muted mt-0.5">
-                Kompyuteringizga USB orqali ulangan barcha Xprinter yoki kassa printerlarini avtomatik qidiradi.
+                {ui("Kompyuteringizga USB orqali ulangan barcha Xprinter yoki kassa printerlarini avtomatik qidiradi.")}
               </div>
             </div>
             <button
@@ -969,17 +965,15 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0 flex items-center gap-1.5 transition-all shadow-md disabled:opacity-50"
             >
               <Search className={`w-3.5 h-3.5 ${detectingPrinters ? 'animate-spin' : ''}`} />
-              <span>{detectingPrinters ? 'Qidirilmoqda...' : 'Printerlarni aniqlash'}</span>
+              <span>{detectingPrinters ? ui('Qidirilmoqda...') : ui('Printerlarni aniqlash')}</span>
             </button>
           </div>
 
           {/* Kirill kod sahifasi */}
           <div className="p-3.5 rounded-2xl bg-black/30 border border-theme-border/50 space-y-2.5">
-            <div className="text-xs font-bold text-white">Kirill kod sahifasi (chek harflari)</div>
+            <div className="text-xs font-bold text-white">{ui("Kirill kod sahifasi (chek harflari)")}</div>
             <div className="text-[11px] text-theme-muted">
-              Chek tushunarsiz belgilar yoki ieroglif (yaponcha/xitoycha) bo'lib chiqsa,
-              shu raqamni o'zgartiring. Ko'pchilik printerlarda <b>17</b>. Qaysi raqam
-              to'g'ri ekanini bilish uchun sinov chekini chiqaring.
+              {ui("Chek tushunarsiz belgilar yoki ieroglif (yaponcha/xitoycha) bo'lib chiqsa, shu raqamni o'zgartiring. Ko'pchilik printerlarda")} <b>17</b>{ui(". Qaysi raqam to'g'ri ekanini bilish uchun sinov chekini chiqaring.")}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -995,7 +989,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-bold text-xs flex items-center gap-1.5 shadow-md disabled:opacity-50"
               >
                 <Printer className={`w-3.5 h-3.5 ${testingCodepage ? 'animate-spin' : ''}`} />
-                <span>{testingCodepage ? 'Chiqarilmoqda...' : 'Kod sahifalarini sinash'}</span>
+                <span>{testingCodepage ? ui('Chiqarilmoqda...') : ui('Kod sahifalarini sinash')}</span>
               </button>
             </div>
           </div>
@@ -1003,9 +997,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           {/* LAN printerlarni qidirish */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-black/30 border border-theme-border/50">
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">Tarmoqdagi (LAN) printerlarni qidirish</div>
+              <div className="text-xs font-bold text-white">{ui("Tarmoqdagi (LAN) printerlarni qidirish")}</div>
               <div className="text-[11px] text-theme-muted mt-0.5">
-                LAN kabeli bilan routerga ulangan printerlarning IP manzilini topadi (5-15 soniya).
+                {ui("LAN kabeli bilan routerga ulangan printerlarning IP manzilini topadi (5-15 soniya).")}
               </div>
             </div>
             <button
@@ -1015,24 +1009,24 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs shrink-0 flex items-center gap-1.5 transition-all shadow-md disabled:opacity-50"
             >
               <Search className={`w-3.5 h-3.5 ${scanningLan ? 'animate-spin' : ''}`} />
-              <span>{scanningLan ? 'Tarmoq skanerlanmoqda...' : 'Tarmoqdan qidirish'}</span>
+              <span>{scanningLan ? ui('Tarmoq skanerlanmoqda...') : ui('Tarmoqdan qidirish')}</span>
             </button>
           </div>
 
           {lanPrinters.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30">
               <span className="text-[11px] font-bold text-sky-300 block mb-2">
-                Tarmoqda topilgan printerlar (bosib nusxalang, so'ng pastdagi maydonga qo'ying):
+                {ui("Tarmoqda topilgan printerlar (bosib nusxalang, so'ng pastdagi maydonga qo'ying):")}
               </span>
               <div className="flex flex-wrap gap-2">
                 {lanPrinters.map((p) => (
                   <span
                     key={p.ip}
                     className="px-2.5 py-1 rounded-lg bg-sky-400/20 hover:bg-sky-400/30 text-white text-xs font-mono font-bold cursor-pointer border border-sky-400/30"
-                    title="Bosib IP manzilni nusxalang"
+                    title={ui("Bosib IP manzilni nusxalang")}
                     onClick={() => {
                       navigator.clipboard?.writeText(p.ip);
-                      alert(`'${p.ip}' nusxalandi! Endi printer maydoniga qo'ying.`);
+                      alert(ui("'{0}' nusxalandi! Endi printer maydoniga qo'ying.", p.ip));
                     }}
                   >
                     🌐 {p.ip}
@@ -1044,16 +1038,16 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
           {detectedPrinters.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-black/40 border border-theme-border/60">
-              <span className="text-[11px] font-bold text-theme-muted block mb-2">Kompyuterda topilgan printerlar (bosib tanlang):</span>
+              <span className="text-[11px] font-bold text-theme-muted block mb-2">{ui("Kompyuterda topilgan printerlar (bosib tanlang):")}</span>
               <div className="flex flex-wrap gap-2">
                 {detectedPrinters.map((p) => (
                   <span
                     key={p}
                     className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer border border-white/10"
-                    title="Bosib printer nomini nusxalang"
+                    title={ui("Bosib printer nomini nusxalang")}
                     onClick={() => {
                       navigator.clipboard?.writeText(p);
-                      alert(`'${p}' nusxalandi!`);
+                      alert(ui("'{0}' nusxalandi!", p));
                     }}
                   >
                     <span>🖨️ {p}</span>
@@ -1067,25 +1061,25 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/30 space-y-2">
             <div className="flex items-center gap-2 text-xs font-bold text-blue-300">
               <Sparkles className="w-4 h-4 text-blue-400" />
-              <span>💡 3 ta Printerni Noutbukka Qanday Ulash Mumkin? (USB port yetishmasa)</span>
+              <span>{ui("💡 3 ta Printerni Noutbukka Qanday Ulash Mumkin? (USB port yetishmasa)")}</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-theme-muted pt-1">
               <div className="p-3 rounded-xl bg-black/40 border border-theme-border/60 space-y-1">
                 <div className="font-bold text-white flex items-center gap-1.5 text-xs">
                   <span className="w-5 h-5 rounded-full bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center text-[10px]">1</span>
-                  <span>LAN / Ethernet IP orqali (Tavsiya etiladi)</span>
+                  <span>{ui("LAN / Ethernet IP orqali (Tavsiya etiladi)")}</span>
                 </div>
                 <p className="text-[11px] leading-relaxed">
-                  1-Printer (Kassa) noutbukka USB kabel bilan ulanadi. 2-va 3-printerlar (Oshxona va Somsa) orqasidagi tarmoq (LAN RJ-45) kabeli orqali Wi-Fi routerga ulanadi. Noutbukka sim ulash shart emas! Sozlamada printerning IP manzilini yozasiz (masalan: <code className="text-amber-300 font-mono">192.168.1.201</code>). Tizim buyurtmani bevosita tarmoqdan oshxonaga yuboradi.
+                  {ui("1-Printer (Kassa) noutbukka USB kabel bilan ulanadi. 2-va 3-printerlar (Oshxona va Somsa) orqasidagi tarmoq (LAN RJ-45) kabeli orqali Wi-Fi routerga ulanadi. Noutbukka sim ulash shart emas! Sozlamada printerning IP manzilini yozasiz (masalan:")} <code className="text-amber-300 font-mono">192.168.1.201</code>{ui("). Tizim buyurtmani bevosita tarmoqdan oshxonaga yuboradi.")}
                 </p>
               </div>
               <div className="p-3 rounded-xl bg-black/40 border border-theme-border/60 space-y-1">
                 <div className="font-bold text-white flex items-center gap-1.5 text-xs">
                   <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center text-[10px]">2</span>
-                  <span>USB Hub (Ko'paytirgich) orqali</span>
+                  <span>{ui("USB Hub (Ko'paytirgich) orqali")}</span>
                 </div>
                 <p className="text-[11px] leading-relaxed">
-                  Agar printerlaringiz faqat USB bo'lsa: 4 portli arzon <strong>USB Hub</strong> (30-50 ming so'm) olinadi. Noutbukning 1 dona USB portiga tiqilib, 3 ta printerning barchasi unga ulanadi. Windows kompyuter ularni alohida taniydi (<code className="text-emerald-300 font-mono">XP-Q80A</code>, <code className="text-emerald-300 font-mono">XP-Q80A (Copy 1)</code>, va h.k.).
+                  {ui("Agar printerlaringiz faqat USB bo'lsa: 4 portli arzon")} <strong>{ui("USB Hub")}</strong> {ui("(30-50 ming so'm) olinadi. Noutbukning 1 dona USB portiga tiqilib, 3 ta printerning barchasi unga ulanadi. Windows kompyuter ularni alohida taniydi (")}<code className="text-emerald-300 font-mono">XP-Q80A</code>, <code className="text-emerald-300 font-mono">XP-Q80A (Copy 1)</code>{ui(", va h.k.).")}
                 </p>
               </div>
             </div>
@@ -1098,20 +1092,20 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
-                    1-Printer • Mijoz Cheki
+                    {ui("1-Printer • Mijoz Cheki")}
                   </span>
                   <Receipt className="w-4 h-4 text-emerald-400" />
                 </div>
-                <div className="text-sm font-bold text-white">Mijozlar Hisob Cheki (Kassa)</div>
+                <div className="text-sm font-bold text-white">{ui("Mijozlar Hisob Cheki (Kassa)")}</div>
                 <p className="text-[11px] text-theme-muted leading-relaxed">
-                  Mijoz nimalar yeganini narxi, servis haqi va to'lov summasi bilan kassa oldida chiqaradigan printer.
+                  {ui("Mijoz nimalar yeganini narxi, servis haqi va to'lov summasi bilan kassa oldida chiqaradigan printer.")}
                 </p>
 
                 <div className="pt-2">
-                  <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi yoki LAN IP manzili:</label>
+                  <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Printer nomi yoki LAN IP manzili:")}</label>
                   <input
                     type="text"
-                    placeholder="Masalan: X-Q80A (USB) yoki 192.168.1.201 (LAN)"
+                    placeholder={ui("Masalan: X-Q80A (USB) yoki 192.168.1.201 (LAN)")}
                     value={printerCustomerName}
                     onChange={(e) => setPrinterCustomerName(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
@@ -1140,7 +1134,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 className="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>{testPrintLoading.p1 ? 'Chop etilmoqda...' : 'Test chop etish'}</span>
+                <span>{testPrintLoading.p1 ? ui('Chop etilmoqda...') : ui('Test chop etish')}</span>
               </button>
             </div>
 
@@ -1149,32 +1143,32 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-black uppercase tracking-wider">
-                    2-Printer • 1-Oshxona
+                    {ui("2-Printer • 1-Oshxona")}
                   </span>
                   <UtensilsCrossed className="w-4 h-4 text-amber-400" />
                 </div>
-                <div className="text-sm font-bold text-white">Qozonda Pishadigan Taomlar</div>
+                <div className="text-sm font-bold text-white">{ui("Qozonda Pishadigan Taomlar")}</div>
                 <p className="text-[11px] text-theme-muted leading-relaxed">
-                  Oshxonadagi 1-printer. Faqat qozonda pishiriladigan taomlar (osh, sho'rva, qozon kabob...) buyurtmalari chiqadi.
+                  {ui("Oshxonadagi 1-printer. Faqat qozonda pishiriladigan taomlar (osh, sho'rva, qozon kabob...) buyurtmalari chiqadi.")}
                 </p>
 
                 <div className="pt-2 space-y-2">
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Oshxona nomi:</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Oshxona nomi:")}</label>
                     <input
                       type="text"
-                      placeholder="1-Oshxona (Qozon taomlari)"
+                      placeholder={ui("1-Oshxona (Qozon taomlari)")}
                       value={kitchen1Title}
                       onChange={(e) => setKitchen1Title(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-theme-border text-xs text-white focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi yoki LAN IP manzili:</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Printer nomi yoki LAN IP manzili:")}</label>
                     <input
                       type="text"
-                      aria-label="1-oshxona LAN IP manzili yoki printer nomi"
-                      placeholder="Masalan: 192.168.1.201"
+                      aria-label={ui("1-oshxona LAN IP manzili yoki printer nomi")}
+                      placeholder={ui("Masalan: 192.168.1.201")}
                       value={printerKitchen1Name}
                       onChange={(e) => setPrinterKitchen1Name(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
@@ -1204,7 +1198,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 className="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>{testPrintLoading.p2 ? 'Chop etilmoqda...' : 'Test chop etish'}</span>
+                <span>{testPrintLoading.p2 ? ui('Chop etilmoqda...') : ui('Test chop etish')}</span>
               </button>
             </div>
 
@@ -1213,32 +1207,32 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 text-[10px] font-black uppercase tracking-wider">
-                    3-Printer • 2-Oshxona
+                    {ui("3-Printer • 2-Oshxona")}
                   </span>
                   <Flame className="w-4 h-4 text-blue-400" />
                 </div>
-                <div className="text-sm font-bold text-white">Baliq va Somsa Stansiyasi</div>
+                <div className="text-sm font-bold text-white">{ui("Baliq va Somsa Stansiyasi")}</div>
                 <p className="text-[11px] text-theme-muted leading-relaxed">
-                  Oshxonadagi 2-printer. Faqat qozonda pishmaydigan taomlar (baliq, somsa, mangal...) buyurtmalari chiqadi.
+                  {ui("Oshxonadagi 2-printer. Faqat qozonda pishmaydigan taomlar (baliq, somsa, mangal...) buyurtmalari chiqadi.")}
                 </p>
 
                 <div className="pt-2 space-y-2">
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Oshxona nomi:</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Oshxona nomi:")}</label>
                     <input
                       type="text"
-                      placeholder="2-Oshxona (Baliq / Somsa)"
+                      placeholder={ui("2-Oshxona (Baliq / Somsa)")}
                       value={kitchen2Title}
                       onChange={(e) => setKitchen2Title(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-theme-border text-xs text-white focus:outline-none focus:border-blue-400"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Printer nomi yoki LAN IP manzili:</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Printer nomi yoki LAN IP manzili:")}</label>
                     <input
                       type="text"
-                      aria-label="2-oshxona LAN IP manzili yoki printer nomi"
-                      placeholder="Masalan: 192.168.1.202"
+                      aria-label={ui("2-oshxona LAN IP manzili yoki printer nomi")}
+                      placeholder={ui("Masalan: 192.168.1.202")}
                       value={printerKitchen2Name}
                       onChange={(e) => setPrinterKitchen2Name(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-blue-500/40 text-xs text-white font-mono focus:outline-none focus:border-blue-400"
@@ -1268,7 +1262,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 className="w-full py-2 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 border border-blue-500/40 text-blue-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>{testPrintLoading.p3 ? 'Chop etilmoqda...' : 'Test chop etish'}</span>
+                <span>{testPrintLoading.p3 ? ui('Chop etilmoqda...') : ui('Test chop etish')}</span>
               </button>
             </div>
 
@@ -1277,30 +1271,30 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-black uppercase tracking-wider">
-                    Ichimliklar
+                    {ui("Ichimliklar")}
                   </span>
                   <span className="text-base">🥤</span>
                 </div>
-                <div className="text-sm font-bold text-white">Bar / Ichimliklar Stansiyasi</div>
+                <div className="text-sm font-bold text-white">{ui("Bar / Ichimliklar Stansiyasi")}</div>
                 <p className="text-[11px] text-theme-muted leading-relaxed">
-                  Bar tanlangan taomlar quyida ko‘rsatilgan printerga yuboriladi. Maydon bo‘sh bo‘lsa, kassa printeridan foydalaniladi.
+                  {ui("Bar tanlangan taomlar quyida ko‘rsatilgan printerga yuboriladi. Maydon bo‘sh bo‘lsa, kassa printeridan foydalaniladi.")}
                 </p>
 
                 <div className="pt-2 space-y-2">
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">Bar nomi:</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Bar nomi:")}</label>
                     <input
                       type="text"
-                      placeholder="BAR (Ichimliklar)"
+                      placeholder={ui("BAR (Ichimliklar)")}
                       value={barTitle}
                       onChange={(e) => setBarTitle(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-theme-border text-xs text-white focus:outline-none focus:border-purple-400"
                     />
                   </div>
                   <div>
-                    <label htmlFor="settings-bar-printer" className="block text-xs text-purple-300">Bar printeri</label>
+                    <label htmlFor="settings-bar-printer" className="block text-xs text-purple-300">{ui("Bar printeri")}</label>
                     <input id="settings-bar-printer" value={printerBarName} onChange={e => setPrinterBarName(e.target.value)}
-                      placeholder={printerCustomerName || 'Windows printer nomi yoki IP manzili'} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-theme-border text-xs text-white" />
+                      placeholder={printerCustomerName || ui('Windows printer nomi yoki IP manzili')} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-theme-border text-xs text-white" />
                   </div>
                 </div>
               </div>
@@ -1312,33 +1306,30 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 className="w-full py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>{testPrintLoading.p4 ? 'Chop etilmoqda...' : 'Test chop etish'}</span>
+                <span>{testPrintLoading.p4 ? ui('Chop etilmoqda...') : ui('Test chop etish')}</span>
               </button>
             </div>
           </div>
 
           <div className="rounded-2xl border border-emerald-600/50 bg-emerald-950/20 p-4 space-y-2">
-            <h3 className="text-base font-bold text-white">O‘qishga qulay chek</h3>
-            <p className="text-sm text-theme-muted">Yirik harflar va kengroq qator oralig‘ini birga tanlash. So‘ng sozlamalarni saqlang. Qog‘ozdagi tiniqlikni bir dona namuna chek bilan tekshiring.</p>
-            <button type="button" onClick={() => { setPrinterFontSize('katta'); setPrinterCharSpacing(1); setPrinterLineSpacing('keng'); }} className="min-h-[48px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm">Yirik shriftni tanlash</button>
+            <h3 className="text-base font-bold text-white">{ui("O‘qishga qulay chek")}</h3>
+            <p className="text-sm text-theme-muted">{ui("Yirik harflar va kengroq qator oralig‘ini birga tanlash. So‘ng sozlamalarni saqlang. Qog‘ozdagi tiniqlikni bir dona namuna chek bilan tekshiring.")}</p>
+            <button type="button" onClick={() => { setPrinterFontSize('katta'); setPrinterCharSpacing(1); setPrinterLineSpacing('keng'); }} className="min-h-[48px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm">{ui("Yirik shriftni tanlash")}</button>
           </div>
 
           {/* Chek shrifti o'lchami — keksa odamlar uchun */}
           <div className="pt-3 border-t border-theme-border/50">
             <label className="block text-xs font-bold text-white mb-1">
-              🔍 Chek shrifti o'lchami
+              {ui("🔍 Chek shrifti o'lchami")}
             </label>
             <p className="text-[11px] text-theme-muted mb-2.5">
-              Tanlang va pastdagi printerning <b>"Test chop etish"</b> tugmasini
-              bosing — natijani qog'ozda darhol ko'rasiz. Hamma variant
-              <b> qalin (bold)</b> chiqadi.
+              {ui("Tanlang va pastdagi printerning")} <b>{ui("\"Test chop etish\"")}</b> {ui("tugmasini bosing — natijani qog'ozda darhol ko'rasiz. Hamma variant")}
+              <b> {ui("qalin (bold)")}</b> {ui("chiqadi.")}
               <br />
               <b className="text-amber-300">
-                Yozuv xira chiqsa — "Faqat balandroq" ni tanlamang:
+                {ui("Yozuv xira chiqsa — \"Faqat balandroq\" ni tanlamang:")}
               </b>{' '}
-              harf bo'yiga cho'zilganda chiziqlari ingichka qolib xira
-              ko'rinadi. <b>"KATTA"</b> yoki <b>"Kengroq"</b> da harf eni ham
-              kattalashadi, shuning uchun to'q va aniq chiqadi.
+              {ui("harf bo'yiga cho'zilganda chiziqlari ingichka qolib xira ko'rinadi.")} <b>{ui("\"KATTA\"")}</b> {ui("yoki")} <b>{ui("\"Kengroq\"")}</b> {ui("da harf eni ham kattalashadi, shuning uchun to'q va aniq chiqadi.")}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {[
@@ -1368,13 +1359,10 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           {/* Harflar orasidagi masofa — keksa odamlar o'qishi uchun */}
           <div className="pt-3 border-t border-theme-border/50">
             <label className="block text-xs font-bold text-white mb-1">
-              ↔️ Harflar orasidagi masofa
+              {ui("↔️ Harflar orasidagi masofa")}
             </label>
             <p className="text-[11px] text-theme-muted mb-2.5">
-              Termal printerda harflar bir-biriga yopishib chiqadi. Bu yerdan
-              har harf orasiga bo'sh joy qo'shiladi — yozuv yoyilib, ancha
-              oson o'qiladi. <b>Eslatma:</b> masofa oshsa bir qatorga
-              sig'adigan belgilar kamayadi (chek biroz uzunroq chiqadi).
+              {ui("Termal printerda harflar bir-biriga yopishib chiqadi. Bu yerdan har harf orasiga bo'sh joy qo'shiladi — yozuv yoyilib, ancha oson o'qiladi.")} <b>{ui("Eslatma:")}</b> {ui("masofa oshsa bir qatorga sig'adigan belgilar kamayadi (chek biroz uzunroq chiqadi).")}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
@@ -1403,11 +1391,10 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           {/* Qatorlar orasidagi masofa */}
           <div className="pt-3 border-t border-theme-border/50">
             <label className="block text-xs font-bold text-white mb-1">
-              ↕️ Qatorlar orasidagi masofa
+              {ui("↕️ Qatorlar orasidagi masofa")}
             </label>
             <p className="text-[11px] text-theme-muted mb-2.5">
-              Qatorlar bir-biriga yaqin bo'lsa chek siqilib ko'rinadi.
-              Bu yerdan oraliqni kengaytirasiz.
+              {ui("Qatorlar bir-biriga yaqin bo'lsa chek siqilib ko'rinadi. Bu yerdan oraliqni kengaytirasiz.")}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
@@ -1438,24 +1425,24 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             <Toggle
               checked={autoPrintKitchen}
               onChange={setAutoPrintKitchen}
-              label="Oshxonaga avtomatik chop etish"
-              description="Ofitsiant 'Buyurtmani tasdiqlash' bosganda tegishli 1 va 2-oshxona printerlariga to'g'ridan-to'g'ri chop etiladi."
+              label={ui("Oshxonaga avtomatik chop etish")}
+              description={ui("Ofitsiant 'Buyurtmani tasdiqlash' bosganda tegishli 1 va 2-oshxona printerlariga to'g'ridan-to'g'ri chop etiladi.")}
               icon={Printer}
               color="amber-400"
             />
             <Toggle
               checked={autoPrintCustomerBill}
               onChange={setAutoPrintCustomerBill}
-              label="Mijoz chekini avtomatik chop etish"
-              description="Kassada to'lov amalga oshirilganda 1-printerdan mijoz hisob cheki avtomatik chiqadi."
+              label={ui("Mijoz chekini avtomatik chop etish")}
+              description={ui("Kassada to'lov amalga oshirilganda 1-printerdan mijoz hisob cheki avtomatik chiqadi.")}
               icon={Receipt}
               color="emerald-400"
             />
             <Toggle
               checked={enableChefKds}
               onChange={setEnableChefKds}
-              label="Oshpaz KDS Ekrani (Planshet)"
-              description="O'chirilsa: oshxonaga planshet shart emas, ofitsiant zakaz olganda buyurtmalar avtomatik printerlardan begunok qog'ozda chiqadi."
+              label={ui("Oshpaz KDS Ekrani (Planshet)")}
+              description={ui("O'chirilsa: oshxonaga planshet shart emas, ofitsiant zakaz olganda buyurtmalar avtomatik printerlardan begunok qog'ozda chiqadi.")}
               icon={UtensilsCrossed}
               color="amber-400"
             />
@@ -1464,28 +1451,28 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 4: Xususiyat Togglelari ─────────────────────────── */}
-      <SettingsSection section="permissions" active={settingsPage} title="⚙️ Funksiya va Huquq Sozlamalari" icon={ShieldCheck} accentColor="text-emerald-400">
+      <SettingsSection section="permissions" active={settingsPage} title={ui("⚙️ Funksiya va Huquq Sozlamalari")} icon={ShieldCheck} accentColor="text-emerald-400">
         <div className="space-y-2">
           <Toggle
             checked={directQrAccess}
             onChange={setDirectQrAccess}
-            label="QR kod skanerlanganda ruxsatsiz to'g'ridan-to'g'ri kirish"
-            description="Mijoz stolga o'tirib QR kodni skaner qilganda hech qanday ruxsatsiz yoki PIN kodi kutilmasdan to'g'ridan-to'g'ri menyuga kiradi."
+            label={ui("QR kod skanerlanganda ruxsatsiz to'g'ridan-to'g'ri kirish")}
+            description={ui("Mijoz stolga o'tirib QR kodni skaner qilganda hech qanday ruxsatsiz yoki PIN kodi kutilmasdan to'g'ridan-to'g'ri menyuga kiradi.")}
             icon={Globe}
             color="emerald-400"
           />
           <Toggle
             checked={allowOrdersFromQr}
             onChange={setAllowOrdersFromQr}
-            label="QR Kod orqali Buyurtma berish"
-            description="Mijozlar QR menyudan to'g'ridan-to'g'ri buyurtma bera oladi. O'chirilsa — faqat ko'rish (View-only) rejimi ishlaydi."
+            label={ui("QR Kod orqali Buyurtma berish")}
+            description={ui("Mijozlar QR menyudan to'g'ridan-to'g'ri buyurtma bera oladi. O'chirilsa — faqat ko'rish (View-only) rejimi ishlaydi.")}
             icon={Globe}
           />
           <Toggle
             checked={allowDebtPayment}
             onChange={setAllowDebtPayment}
-            label="Nasiya (Qarz) to'lov usuli"
-            description="Ofitsiantlar checkout paytida 'Nasiya' to'lov turini tanlay oladi va qarz daftariga kiritiladi."
+            label={ui("Nasiya (Qarz) to'lov usuli")}
+            description={ui("Ofitsiantlar checkout paytida 'Nasiya' to'lov turini tanlay oladi va qarz daftariga kiritiladi.")}
             icon={FileText}
             color="amber-400"
           />
@@ -1493,12 +1480,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 5: Telegram Bot ──────────────────────────────────── */}
-      <SettingsSection section="telegram" active={settingsPage} title="🤖 Telegram Bot Bildirgi (Xodimlar Guruhi)" icon={Bot} accentColor="text-cyan-400">
+      <SettingsSection section="telegram" active={settingsPage} title={ui("🤖 Telegram Bot Bildirgi (Xodimlar Guruhi)")} icon={Bot} accentColor="text-cyan-400">
         <Toggle
           checked={enableTelegramNotifications}
           onChange={setEnableTelegramNotifications}
-          label="Telegram bildirishnomalarni yoqish"
-          description="Mijoz ofitsiant chaqirganda yoki chek so'raganda, xodimlarning Telegram guruhiga avtomatik xabar boradi."
+          label={ui("Telegram bildirishnomalarni yoqish")}
+          description={ui("Mijoz ofitsiant chaqirganda yoki chek so'raganda, xodimlarning Telegram guruhiga avtomatik xabar boradi.")}
           icon={Bell}
           color="cyan-400"
         />
@@ -1506,7 +1493,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 animate-fade-in">
             <div>
               <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                Bot Token (BotFather'dan):
+                {ui("Bot Token (BotFather'dan):")}
               </label>
               <input
                 type="text"
@@ -1518,7 +1505,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                Guruh / Chat ID (-100...):
+                {ui("Guruh / Chat ID (-100...):")}
               </label>
               <input
                 type="text"
@@ -1533,12 +1520,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       </SettingsSection>
 
       {/* ─── Section 6: SMS Eslatmalar ────────────────────────────────── */}
-      <SettingsSection section="sms" active={settingsPage} title="📲 SMS Eslatmalar (Nasiya Daftari)" icon={Smartphone} accentColor="text-purple-400">
+      <SettingsSection section="sms" active={settingsPage} title={ui("📲 SMS Eslatmalar (Nasiya Daftari)")} icon={Smartphone} accentColor="text-purple-400">
         <Toggle
           checked={enableSmsReminders}
           onChange={setEnableSmsReminders}
-          label="SMS eslatmalarni yoqish (Eskiz yoki boshqa provider)"
-          description="Qarzdorlarga qo'lda yoki avtomatik SMS yuborish imkoniyati. SMS provayderdan API kaliti kerak bo'ladi."
+          label={ui("SMS eslatmalarni yoqish (Eskiz yoki boshqa provider)")}
+          description={ui("Qarzdorlarga qo'lda yoki avtomatik SMS yuborish imkoniyati. SMS provayderdan API kaliti kerak bo'ladi.")}
           icon={Send}
           color="purple-400"
         />
@@ -1546,11 +1533,11 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
           <div className="space-y-3 pt-2 animate-fade-in">
             <div>
               <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                SMS Provayder API Kaliti (Eskiz.uz yoki boshqa):
+                {ui("SMS Provayder API Kaliti (Eskiz.uz yoki boshqa):")}
               </label>
               <input
                 type="password"
-                placeholder="Eskiz API key yoki boshqa provayder token..."
+                placeholder={ui("Eskiz API key yoki boshqa provayder token...")}
                 value={smsProviderApiKey}
                 onChange={(e) => setSmsProviderApiKey(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-purple-400"
@@ -1558,7 +1545,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-theme-muted mb-1">
-                SMS Shablon matni:
+                {ui("SMS Shablon matni:")}
               </label>
               <textarea
                 rows={3}
@@ -1567,7 +1554,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-purple-400 resize-none"
               />
               <p className="text-[11px] text-theme-muted mt-1">
-                O'zgaruvchilar: <code className="text-purple-300">{'{name}'}</code> (mijoz ismi), <code className="text-purple-300">{'{restaurant}'}</code>, <code className="text-purple-300">{'{amount}'}</code>, <code className="text-purple-300">{'{due_date}'}</code>
+                {ui("O'zgaruvchilar:")} <code className="text-purple-300">{'{name}'}</code> {ui("(mijoz ismi),")} <code className="text-purple-300">{'{restaurant}'}</code>, <code className="text-purple-300">{'{amount}'}</code>, <code className="text-purple-300">{'{due_date}'}</code>
               </p>
             </div>
           </div>
@@ -1580,13 +1567,13 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       <div className="sticky bottom-4 z-10">
         <div className="p-3 rounded-2xl bg-black/80 backdrop-blur-md border border-theme-border/70 flex items-center justify-between gap-4">
           <div className="text-xs text-theme-muted">
-            Barcha o'zgartirishlar saqlangandan so'ng darhol kuchga kiradi.
+            {ui("Barcha o'zgartirishlar saqlangandan so'ng darhol kuchga kiradi.")}
           </div>
           <div className="flex items-center gap-2.5">
             {savedOk && (
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
                 <CheckCircle className="w-3.5 h-3.5" />
-                <span>Saqlandi!</span>
+                <span>{ui("Saqlandi!")}</span>
               </div>
             )}
             <button
@@ -1595,7 +1582,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
               className="px-6 py-2.5 rounded-xl bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold shadow-glow flex items-center gap-2 disabled:opacity-50 active:scale-95 transition-all"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? 'Saqlanmoqda...' : 'Saqlash'}</span>
+              <span>{saving ? ui('Saqlanmoqda...') : ui('Saqlash')}</span>
             </button>
           </div>
         </div>

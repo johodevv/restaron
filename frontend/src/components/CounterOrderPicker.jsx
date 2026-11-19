@@ -1,13 +1,15 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React from 'react';
 import { ShoppingBag, Bike, Plus, User, Clock } from 'lucide-react';
 import { counterOrderLabels, openCounterOrders } from '../utils/counterOrders';
 
 export default function CounterOrderPicker({ orders, type, label, onCreate, onSelect, loading, openingOrderId, disabled }) {
+  const ui = useUiLabel();
   const Icon = type === 'delivery' ? Bike : ShoppingBag;
   const title = counterOrderLabels[type];
   const matches = openCounterOrders(orders, type);
-  return <section aria-label={title} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4" data-testid="counter-order-picker">
-    <h1 lang="ru" className="text-xl font-bold mb-4">{title} <span className="text-sm text-slate-400">({matches.length})</span></h1>
+  return <section aria-label={ui(title)} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4" data-testid="counter-order-picker">
+    <h1 lang="ru" className="text-xl font-bold mb-4">{ui(title)} <span className="text-sm text-slate-400">({matches.length})</span></h1>
     <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch">
       <button type="button" onClick={onCreate} disabled={disabled || openingOrderId != null} className="min-h-[180px] rounded-2xl border-2 border-emerald-500 bg-slate-900 text-emerald-300 flex flex-col items-center justify-center gap-4 p-4 font-bold hover:bg-emerald-900/30 disabled:opacity-50">
         <span className="relative p-4 rounded-full bg-emerald-600 text-white"><Icon size={32} /><Plus size={16} className="absolute bottom-2 right-2" /></span>

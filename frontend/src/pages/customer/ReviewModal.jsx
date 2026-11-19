@@ -1,3 +1,4 @@
+import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState } from 'react';
 import StarRating from '../../components/StarRating';
 import api from '../../utils/api';
@@ -5,6 +6,7 @@ import confetti from 'canvas-confetti';
 import { X, Heart, Send, CheckCircle2, Loader2 } from 'lucide-react';
 
 export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
+  const ui = useUiLabel();
   const [foodRating, setFoodRating] = useState(5);
   const [serviceRating, setServiceRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -38,7 +40,7 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
         onClose();
       }, 2500);
     } catch (err) {
-      alert(err.message || 'Baho yuborishda xatolik yuz berdi');
+      alert((ui(err.message) || ui('Baho yuborishda xatolik yuz berdi')));
     } finally {
       setLoading(false);
     }
@@ -60,10 +62,10 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
               <CheckCircle2 className="w-10 h-10" />
             </div>
             <h3 className="text-xl font-bold text-white mb-2">
-              Katta rahmat! ❤️
+              {ui("Katta rahmat! ❤️")}
             </h3>
             <p className="text-xs text-theme-muted max-w-xs">
-              Sizning fikringiz restoran xizmatini yanada mukammallashtirishga yordam beradi.
+              {ui("Sizning fikringiz restoran xizmatini yanada mukammallashtirishga yordam beradi.")}
             </p>
           </div>
         ) : (
@@ -71,10 +73,10 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
             <div className="text-center pb-2 border-b border-theme-border/60">
               <span className="text-3xl mb-1 block">⭐</span>
               <h3 className="text-lg font-bold text-white">
-                Fikr va Baholash
+                {ui("Fikr va Baholash")}
               </h3>
               <p className="text-xs text-theme-muted">
-                {order.order_number} buyurtmasi bo'yicha taassurotingiz
+                {order.order_number} {ui("buyurtmasi bo'yicha taassurotingiz")}
               </p>
             </div>
 
@@ -82,10 +84,10 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
             <div className="p-3.5 rounded-xl border border-theme-border bg-black/20 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-white">
-                  Taomlar sifati va mazasi:
+                  {ui("Taomlar sifati va mazasi:")}
                 </div>
                 <div className="text-[11px] text-theme-muted">
-                  Oshpaz mehnatiga baho
+                  {ui("Oshpaz mehnatiga baho")}
                 </div>
               </div>
               <StarRating rating={foodRating} onChange={setFoodRating} size={22} />
@@ -95,10 +97,10 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
             <div className="p-3.5 rounded-xl border border-theme-border bg-black/20 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-white">
-                  Ofitsiant xizmati:
+                  {ui("Ofitsiant xizmati:")}
                 </div>
                 <div className="text-[11px] text-theme-muted">
-                  {order.waiter_name ? `${order.waiter_name} xizmati` : 'Xushmuomalalik va tezlik'}
+                  {order.waiter_name ? ui("{0} xizmati", order.waiter_name) : ui('Xushmuomalalik va tezlik')}
                 </div>
               </div>
               <StarRating rating={serviceRating} onChange={setServiceRating} size={22} />
@@ -107,13 +109,13 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
             {/* Customer name */}
             <div>
               <label className="block text-xs font-semibold text-theme-muted mb-1">
-                Ismingiz (ixtiyoriy):
+                {ui("Ismingiz (ixtiyoriy):")}
               </label>
               <input
                 type="text"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Ismingiz..."
+                placeholder={ui("Ismingiz...")}
                 className="w-full text-xs px-3 py-2 rounded-xl bg-black/30 border border-theme-border text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary"
               />
             </div>
@@ -121,13 +123,13 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
             {/* Comment */}
             <div>
               <label className="block text-xs font-semibold text-theme-muted mb-1">
-                Fikr yoki taklifingiz:
+                {ui("Fikr yoki taklifingiz:")}
               </label>
               <textarea
                 rows={3}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
-                placeholder="Taomlar qanday bo'ldi? Takliflaringiz bormi?..."
+                placeholder={ui("Taomlar qanday bo'ldi? Takliflaringiz bormi?...")}
                 className="w-full text-xs px-3 py-2 rounded-xl bg-black/30 border border-theme-border text-white placeholder-zinc-500 focus:outline-none focus:border-theme-primary resize-none"
               />
             </div>
@@ -142,7 +144,7 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
               ) : (
                 <Send className="w-4 h-4" />
               )}
-              <span>{loading ? 'Yuborilmoqda...' : 'Bahoni yuborish'}</span>
+              <span>{loading ? ui('Yuborilmoqda...') : ui('Bahoni yuborish')}</span>
             </button>
           </form>
         )}

@@ -1,15 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { openSocketConnection } from '../utils/socketConnection';
 import { openHttpEventConnection } from '../utils/httpEventConnection';
 
 const WebSocketContext = createContext(null);
+const NotificationContext = createContext(null);
 
 export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, qrToken = null }) => {
   const { user, token } = useAuth();
   const [connected, setConnected] = useState(false);
   const [notifications, setNotifications] = useState([]);
-  const [lastEvent, setLastEvent] = useState(null);
   const [connectionError, setConnectionError] = useState(null);
   const [connectionPhase, setConnectionPhase] = useState('connecting');
   const connectionRef = useRef(null);
@@ -108,9 +108,9 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
     }
   }, []);
 
-  const removeNotification = (id) => {
+  const removeNotification = useCallback((id) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
-  };
+  }, []);
 
   useEffect(() => {
     const targetRestId = user?.restaurant_id || restaurantId;
@@ -160,19 +160,18 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
           window.dispatchEvent(new Event('restaron:unauthorized'));
           return;
         }
-        setLastEvent(data);
             // Audio & Toast triggers
             if (data.type === 'new_order' && !(user?.role === 'waiter' && data.waiter_id === user.id)) {
               playChime('urgent');
               addNotification({
                 type: 'urgent',
-                title: `🔔 Yangi buyurtma — Stol #${data.table_number}`,
-                message: `${data.order_number} keldi. Jami: ${(data.total || 0).toLocaleString()} so'm`,
+                title: '🔔 Yangi buyurtma — Stol #{0}', titleArgs: [data.table_number],
+                message: "{0} keldi. Jami: {1} so'm", messageArgs: [data.order_number, (data.total || 0).toLocaleString()],
               });
             } else if (data.type === 'kitchen_item_cancelled' && ['admin', 'developer'].includes(user?.role)) {
               playChime('urgent');
               addNotification({ type: 'warning', title: 'Oshxonadagi taom bekor qilindi',
-                message: `${data.waiter_name}: ${data.dish_name} × ${data.cancelled_qty}. Stol: ${data.table ?? 'stolsiz'}.` });
+                message: '{0}: {1} × {2}. Stol: {3}.', messageArgs: [data.waiter_name, data.dish_name, data.cancelled_qty, data.table ?? '—'] });
             } else if (data.type === 'call_waiter') {
               playChime('urgent');
               // 5. navigator.vibrate mavjud bo'lsa call_waiter chaqiruvida [200, 100, 200]
@@ -186,8 +185,9 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
                 eventType: 'call_waiter',
                 callId: data.id,
                 type: 'urgent',
-                title: `🙋 Ofitsiant chaqirildi — Stol #${data.table_number}`,
+                title: '🙋 Ofitsiant chaqirildi — Stol #{0}', titleArgs: [data.table_number],
                 message: data.note || "Mijoz ofitsiant yordamini kutmoqda",
+                customMessage: Boolean(data.note),
               });
             } else if (data.type === 'call_completed') {
               const resolvedIds = new Set(data.resolved_call_ids || [data.call_id]);
@@ -197,15 +197,15 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
               playChime('success');
               addNotification({
                 type: 'success',
-                title: `🍳 Ovqat tayyor — Stol #${data.table_number}`,
-                message: `${data.order_number} tayyor bo'ldi. Stolga olib boring!`,
+                title: '🍳 Ovqat tayyor — Stol #{0}', titleArgs: [data.table_number],
+                message: "{0} tayyor bo'ldi. Stolga olib boring!", messageArgs: [data.order_number],
               });
             } else if (data.type === 'order_delivered') {
               playChime('success');
               addNotification({
                 type: 'info',
-                title: `✅ Yetkazib berildi — Stol #${data.table_number}`,
-                message: data.message || `${data.order_number} mijozga topshirildi`,
+                title: '✅ Yetkazib berildi — Stol #{0}', titleArgs: [data.table_number],
+                message: data.message || '{0} mijozga topshirildi', messageArgs: data.message ? [] : [data.order_number],
               });
             }
 
@@ -272,25 +272,17 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
     };
   }, []);
 
+  const connection = useMemo(() => ({
+    connected, connectionError, connectionPhase, reconnect, addNotification, addEventListener, playChime,
+  }), [connected, connectionError, connectionPhase, reconnect, addNotification, addEventListener, playChime]);
+  const toasts = useMemo(() => ({ notifications, removeNotification }), [notifications, removeNotification]);
   return (
-    <WebSocketContext.Provider
-      value={{
-        connected,
-        connectionError,
-        connectionPhase,
-        reconnect,
-        notifications,
-        addNotification,
-        removeNotification,
-        lastEvent,
-        addEventListener,
-        playChime,
-      }}
-    >
-      {children}
+    <WebSocketContext.Provider value={connection}>
+      <NotificationContext.Provider value={toasts}>{children}</NotificationContext.Provider>
     </WebSocketContext.Provider>
   );
 };
 
 export const useWebSocket = () => useContext(WebSocketContext);
+export const useNotifications = () => useContext(NotificationContext);
 export default WebSocketContext;

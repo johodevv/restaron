@@ -1,7 +1,7 @@
 """Readers/backup must never observe a partially generated archive PDF."""
 import asyncio
 from pathlib import Path
-from threading import Event, local
+from threading import Event
 from datetime import datetime, timezone
 
 import pytest
@@ -24,17 +24,15 @@ async def test_archive_pdf_is_published_only_when_complete(tmp_path, monkeypatch
     previous = b'%PDF-synthetic previous complete receipt\n%%EOF\n'
     if existing:
         target.write_bytes(previous)
-    entered, release, thread = Event(), Event(), local()
+    entered, release = Event(), Event()
     save = canvas.Canvas.save
     def delayed_save(self):
-        thread.calls = getattr(thread, 'calls', 0)+1
-        if thread.calls == 2:
-            if isinstance(self._filename, (str, Path)):
-                # Emulate pausing halfway through ReportLab's direct file write.
-                Path(self._filename).write_bytes(b'%PDF-incomplete')
-            entered.set()
-            if not release.wait(10):
-                raise RuntimeError('Test release timed out')
+        if isinstance(self._filename, (str, Path)):
+            # Emulate pausing halfway through ReportLab's direct file write.
+            Path(self._filename).write_bytes(b'%PDF-incomplete')
+        entered.set()
+        if not release.wait(10):
+            raise RuntimeError('Test release timed out')
         return save(self)
     monkeypatch.setattr(canvas.Canvas, 'save', delayed_save)
     task = asyncio.create_task(asyncio.to_thread(pdf.generate_checkout_receipt_pdf_sync, DATA))

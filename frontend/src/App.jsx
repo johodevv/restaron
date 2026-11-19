@@ -1,3 +1,4 @@
+import { useUiLabel } from './context/LanguageContext';
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
@@ -27,6 +28,7 @@ const PageLoader = () => (
 );
 
 export const App = () => {
+  const ui = useUiLabel();
   const { user, isWaiter, isChef, isAdmin, isCashier, isDev, loading: authLoading } = useAuth();
   const [currentView, setCurrentView] = useState('menu'); // 'menu' | 'login'
   const [waiterOrderOpen, setWaiterOrderOpen] = useState(false);
@@ -112,7 +114,7 @@ export const App = () => {
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-semibold tracking-wider uppercase text-theme-text">
-            Dunyo Choyxonasi Yuklanmoqda...
+            {ui("Dunyo Choyxonasi Yuklanmoqda...")}
           </p>
         </div>
       </div>
@@ -150,10 +152,9 @@ export const App = () => {
                   {isDev ? <DeveloperDashboard /> : ((isAdmin || isCashier) && <AdminDashboard />)}
                   {!isWaiter && !isChef && !isAdmin && !isCashier && !isDev && (
                     <div className="max-w-md mx-auto mt-20 p-6 rounded-2xl bg-theme-card border border-theme-border text-center space-y-2">
-                      <p className="text-lg font-bold text-theme-text">Bu hisob uchun panel yo'q</p>
+                      <p className="text-lg font-bold text-theme-text">{ui("Bu hisob uchun panel yo'q")}</p>
                       <p className="text-sm text-theme-muted">
-                        Oshpaz paneli olib tashlangan — buyurtmalar to'g'ridan-to'g'ri
-                        oshxona printeriga chiqadi. Admin bilan bog'laning.
+                        {ui("Oshpaz paneli olib tashlangan — buyurtmalar to'g'ridan-to'g'ri oshxona printeriga chiqadi. Admin bilan bog'laning.")}
                       </p>
                     </div>
                   )}

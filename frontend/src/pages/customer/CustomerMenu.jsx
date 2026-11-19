@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../utils/api';
 import { preloadImages, collectImageUrls } from '../../utils/preloadImages';
 import { useWebSocket } from '../../context/WebSocketContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useUiLabel, useLanguage } from '../../context/LanguageContext';
 import { tableDisplayName } from '../../utils/tableDirectory';
 import { posLabel } from '../../utils/posLabels';
 import {
@@ -24,6 +24,7 @@ export const CustomerMenu = ({
   onOpenCallWaiter,
   onReturnToLanding,
 }) => {
+  const ui = useUiLabel();
   const { lang, getLocalizedName, getLocalizedDesc } = useLanguage();
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
@@ -84,14 +85,14 @@ export const CustomerMenu = ({
   const displayedItems = searchQuery.trim()
     ? allItems.filter(
         (item) =>
-          item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (item.description && item.description.toLowerCase().includes(searchQuery.toLowerCase()))
+          getLocalizedName(item).toLowerCase().includes(searchQuery.toLowerCase()) || item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          getLocalizedDesc(item).toLowerCase().includes(searchQuery.toLowerCase())
       )
     : activeCategory?.items || [];
 
   return (
     <div className="min-h-screen pb-36 bg-slate-950 text-slate-100">
-      {loadError && <div role="alert" className="m-4 p-4 bg-amber-950 border border-amber-600 rounded-xl">{loadError} <button onClick={fetchMenu} className="ml-3 underline min-h-[44px]">Qayta urinish</button></div>}
+      {loadError && <div role="alert" className="m-4 p-4 bg-amber-950 border border-amber-600 rounded-xl">{ui(loadError)} <button onClick={fetchMenu} className="ml-3 underline min-h-[44px]">{ui("Qayta urinish")}</button></div>}
       {/* Hero Header */}
       <div className="max-w-7xl mx-auto px-4 pt-4 sm:pt-6">
         <div className="p-5 sm:p-7 rounded-3xl border border-slate-800 bg-gradient-to-r from-slate-900 via-slate-950 to-slate-900 shadow-2xl relative overflow-hidden">
@@ -109,15 +110,15 @@ export const CustomerMenu = ({
                     onClick={onReturnToLanding}
                     className="text-xs text-slate-400 hover:text-white underline transition-colors"
                   >
-                    ← Bosh sahifaga
+                    {ui("← Bosh sahifaga")}
                   </button>
                 )}
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Xush kelibsiz! 🍽️
+                {ui("Xush kelibsiz! 🍽️")}
               </h1>
               <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-lg">
-                Menyudan taomlarni ko'rib chiqing. Buyurtmani ofitsiant stolingizga kelib qabul qiladi.
+                {ui("Menyudan taomlarni ko'rib chiqing. Buyurtmani ofitsiant stolingizga kelib qabul qiladi.")}
               </p>
             </div>
 
@@ -129,7 +130,7 @@ export const CustomerMenu = ({
                   className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition-all shadow-lg shadow-amber-500/25 active:scale-95"
                 >
                   <BellRing className="w-4 h-4" />
-                  <span>Ofitsiantni chaqirish</span>
+                  <span>{ui("Ofitsiantni chaqirish")}</span>
                 </button>
               )}
             </div>
@@ -142,7 +143,7 @@ export const CustomerMenu = ({
         <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300/90 text-xs">
           <Info className="w-4 h-4 shrink-0 text-amber-400" />
           <span>
-            <b>Eslatma:</b> Taomlar buyurtmasi ofitsiant orqali olinadi. Ma'qul taomlarni tanlab, pastdagi <b>"Ofitsiantni chaqirish"</b> tugmasini bosing.
+            <b>{ui("Eslatma:")}</b> {ui("Taomlar buyurtmasi ofitsiant orqali olinadi. Ma'qul taomlarni tanlab, pastdagi")} <b>{ui("\"Ofitsiantni chaqirish\"")}</b> {ui("tugmasini bosing.")}
           </span>
         </div>
       </div>
@@ -155,7 +156,7 @@ export const CustomerMenu = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Taom yoki ichimlik qidirish..."
+            placeholder={ui("Taom yoki ichimlik qidirish...")}
             className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-900 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500/60 transition-colors shadow-inner"
           />
           {searchQuery && (
@@ -217,8 +218,8 @@ export const CustomerMenu = ({
         ) : displayedItems.length === 0 ? (
           <div className="text-center py-16 px-4 bg-slate-900/40 rounded-3xl border border-slate-800">
             <Utensils className="w-12 h-12 mx-auto text-slate-600 mb-3" />
-            <h3 className="text-base font-bold text-white">Hech narsa topilmadi</h3>
-            <p className="text-xs text-slate-400 mt-1">Boshqa so'z bilan qidirib ko'ring</p>
+            <h3 className="text-base font-bold text-white">{ui("Hech narsa topilmadi")}</h3>
+            <p className="text-xs text-slate-400 mt-1">{ui("Boshqa so'z bilan qidirib ko'ring")}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
@@ -246,19 +247,19 @@ export const CustomerMenu = ({
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center text-slate-600">
                           <ImageIcon className="w-8 h-8 mb-1" />
-                          <span className="text-[11px]">Rasm yo'q</span>
+                          <span className="text-[11px]">{ui("Rasm yo'q")}</span>
                         </div>
                       )}
 
                       {/* Stop-List or Available Tag */}
                       {isUnavailable ? (
                         <div className="absolute top-3 left-3 px-3 py-1 rounded-full bg-red-600/90 text-white text-[11px] font-extrabold shadow-md backdrop-blur-sm">
-                          Tugagan (Stop-list)
+                          {ui("Tugagan (Stop-list)")}
                         </div>
                       ) : item.is_featured ? (
                         <div className="absolute top-3 left-3 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-[11px] font-extrabold shadow-md flex items-center gap-1">
                           <Sparkles className="w-3 h-3" />
-                          Hit Taom
+                          {ui("Hit Taom")}
                         </div>
                       ) : null}
 
@@ -266,7 +267,7 @@ export const CustomerMenu = ({
                       {item.prep_time_minutes && (
                         <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-xl bg-black/60 backdrop-blur-md text-slate-200 text-[11px] font-medium flex items-center gap-1 border border-white/10">
                           <Clock className="w-3 h-3 text-amber-400" />
-                          <span>{item.prep_time_minutes} daq</span>
+                          <span>{item.prep_time_minutes} {ui("daq")}</span>
                         </div>
                       )}
                     </div>
@@ -287,9 +288,9 @@ export const CustomerMenu = ({
                   {/* Price Bar */}
                   <div className="p-4 pt-0 sm:p-5 sm:pt-0 flex items-center justify-between border-t border-slate-800/60 mt-3 pt-3">
                     <div>
-                      <span className="text-xs text-slate-400 block font-medium">Narxi:</span>
+                      <span className="text-xs text-slate-400 block font-medium">{ui("Narxi:")}</span>
                       <span className="text-lg sm:text-xl font-black text-emerald-400">
-                        {item.price.toLocaleString('uz-UZ')} so'm
+                        {item.price.toLocaleString('uz-UZ')} {ui("so'm")}
                       </span>
                     </div>
 
@@ -301,7 +302,7 @@ export const CustomerMenu = ({
                       }}
                       className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold border border-slate-700 transition-colors"
                     >
-                      Batafsil
+                      {ui("Batafsil")}
                     </button>
                   </div>
                 </div>
@@ -320,7 +321,7 @@ export const CustomerMenu = ({
               className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 text-white font-extrabold text-sm shadow-xl shadow-amber-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5"
             >
               <BellRing className="w-5 h-5 animate-bounce-subtle" />
-              <span>Ofitsiantni chaqirish</span>
+              <span>{ui("Ofitsiantni chaqirish")}</span>
             </button>
           )}
 
@@ -342,7 +343,7 @@ export const CustomerMenu = ({
               <div className="h-64 w-full bg-black overflow-hidden relative">
                 <img
                   src={activeItemDetail.image_url}
-                  alt={activeItemDetail.name}
+                  alt={getLocalizedName(activeItemDetail)}
                   loading="lazy"
                   decoding="async"
                   className="w-full h-full object-cover"
@@ -350,7 +351,7 @@ export const CustomerMenu = ({
                 {activeItemDetail.is_stop_list && (
                   <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center">
                     <span className="px-4 py-1.5 rounded-full bg-red-600 text-white text-xs font-extrabold">
-                      Hozirda mavjud emas (Stop-list)
+                      {ui("Hozirda mavjud emas (Stop-list)")}
                     </span>
                   </div>
                 )}
@@ -362,7 +363,7 @@ export const CustomerMenu = ({
                 <div>
                   <h2 className="text-xl font-extrabold text-white">{getLocalizedName(activeItemDetail)}</h2>
                   <p className="text-emerald-400 font-black text-lg mt-1">
-                    {activeItemDetail.price.toLocaleString('uz-UZ')} so'm
+                    {activeItemDetail.price.toLocaleString('uz-UZ')} {ui("so'm")}
                   </p>
                 </div>
               </div>
@@ -378,21 +379,21 @@ export const CustomerMenu = ({
                 {activeItemDetail.prep_time_minutes && (
                   <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs">
                     <Clock className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Tayyorlash: {activeItemDetail.prep_time_minutes} daqiqa</span>
+                    <span>{ui("Tayyorlash:")} {activeItemDetail.prep_time_minutes} {ui("daqiqa")}</span>
                   </div>
                 )}
 
                 {activeItemDetail.calories && (
                   <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs">
                     <Flame className="w-3.5 h-3.5 text-orange-400" />
-                    <span>{activeItemDetail.calories} kkal</span>
+                    <span>{activeItemDetail.calories} {ui("kkal")}</span>
                   </div>
                 )}
 
                 {activeItemDetail.weight_grams && (
                   <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs">
                     <Scale className="w-3.5 h-3.5 text-blue-400" />
-                    <span>{activeItemDetail.weight_grams} gr</span>
+                    <span>{activeItemDetail.weight_grams} {ui("gr")}</span>
                   </div>
                 )}
               </div>
@@ -402,7 +403,7 @@ export const CustomerMenu = ({
                   onClick={() => setActiveItemDetail(null)}
                   className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors"
                 >
-                  Yopish
+                  {ui("Yopish")}
                 </button>
                 {onOpenCallWaiter && (
                   <button
@@ -413,7 +414,7 @@ export const CustomerMenu = ({
                     className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition-colors flex items-center justify-center gap-2"
                   >
                     <BellRing className="w-4 h-4" />
-                    <span>Ofitsiantni chaqirish</span>
+                    <span>{ui("Ofitsiantni chaqirish")}</span>
                   </button>
                 )}
               </div>

@@ -17,6 +17,24 @@ START='2026-11-15T19:00:00Z'
 END='2026-11-16T19:00:00Z'
 
 
+async def test_overview_ranks_dishes_by_quantity_before_limiting_to_ten(env):
+    rid, req, _ = env
+    order_id = await history(rid)
+    async with AsyncSessionLocal() as db:
+        receipt = await db.scalar(select(ReceiptArchive).where(ReceiptArchive.order_id == order_id))
+        def line(name, quantity, total):
+            return dict(name=name, quantity=quantity, total_price=total, unit='dona', is_weighted=False)
+        receipt.items_json = [line('Somsa', 2, 30000), line('Somsa', 4, 60000), line('Stek', 1, 190000),
+                              *(line(f'Taom {i}', 2, 100000) for i in range(9))]
+        await db.commit()
+    response = await req('GET', f'/stats/report-overview?restaurant_id={rid}' + PERIOD)
+    assert response.status_code == 200, response.text
+    rows = response.json()['top_dishes']
+    assert len(rows) == 10
+    assert (rows[0]['name'], rows[0]['quantity'], rows[0]['sales_amount']) == ('Somsa', '6', '90000.00')
+    assert 'Stek' not in [row['name'] for row in rows]
+
+
 async def test_new_category_history_survives_menu_edits_and_legacy_is_unknown(env):
     rid,req,create=env
     before=await create()

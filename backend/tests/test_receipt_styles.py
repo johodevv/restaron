@@ -220,7 +220,7 @@ async def test_customer_fee_shows_only_percent_but_total_keeps_fee(available_fon
     assert ['Итого', '97 440'] in cells
 
 
-async def test_cancellation_uses_kitchen_style_and_marks_negative_quantity(env, available_fonts):
+async def test_styled_kitchen_ticket_has_no_cancellation_copy(env, available_fonts):
     rid, req, create = env
     assert (await req('PATCH', f'/restaurants/{rid}/settings', {'kitchen_receipt_style': 'aliposter'})).status_code == 200
     order = await create()
@@ -229,10 +229,7 @@ async def test_cancellation_uses_kitchen_style_and_marks_negative_quantity(env, 
     assert response.status_code == 200, response.text
     async with AsyncSessionLocal() as db:
         job = await db.scalar(select(PrintJob).where(PrintJob.order_id == order['id'], PrintJob.ticket_type == 'cancel'))
-        assert job.options['print_document']['kind'] == 'kitchen'
-        rows = [b.get('cells') for b in job.options['print_document']['blocks']]
-        assert ['БЕКОР ҚИЛИНДИ (ОТМЕНА)'] in rows
-        assert any(row and row[-1] == '-1' for row in rows)
+        assert job is None
 
 
 async def test_regular_font_is_not_black_variant(available_fonts):

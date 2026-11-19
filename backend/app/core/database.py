@@ -101,7 +101,11 @@ async def get_db(request: Request = None) -> AsyncSession:
         loop = asyncio.get_running_loop()
         gate = _sqlite_write_gates.setdefault(loop, SQLiteWriterGate())
         waiting = perf_counter()
-        await gate.acquire(priority=bool(request.scope.get('_sqlite_print_priority')))
+        # Opening a waiter table is an interactive claim. Queue it alongside short
+        # printer writes so a burst of kitchen submissions does not block navigation.
+        route = request.scope.get('route')
+        opening_table = request.method == 'POST' and getattr(route, 'path', '').endswith('/tables/{table_id}/open')
+        await gate.acquire(priority=bool(request.scope.get('_sqlite_print_priority')) or opening_table)
         gate_owned = True
         acquired_at = perf_counter()
         add_timing('gate_ms', perf_counter() - waiting)
@@ -260,6 +264,8 @@ def _sync_schema_migrations(sync_conn):
         ],
         "order_items": [
             ("name_snapshot", "VARCHAR(200)"),
+            ("added_by_name", "VARCHAR(100)"),
+            ("added_by_user_id", "INTEGER"),
             ("category_name_snapshot", "VARCHAR(200)"),
             ("kitchen_dispatches", "JSON DEFAULT NULL"),
             ("prepared_quantity", "INTEGER NOT NULL DEFAULT 0"),
@@ -282,6 +288,7 @@ def _sync_schema_migrations(sync_conn):
             ("unit", "VARCHAR(10) DEFAULT 'dona'"),
         ],
         "users": [
+            ("encrypted_staff_password", "VARCHAR(1024)"),
             ("is_dismissed", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("released_username", "VARCHAR(50)"),
             ("pos_favorites", "JSON"),

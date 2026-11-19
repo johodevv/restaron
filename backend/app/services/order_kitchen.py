@@ -18,6 +18,7 @@ from app.core.printer_queue import enqueue_print_job, wake_printer_worker
 from app.websockets.manager import manager
 from app.core.idempotency import IdempotencyHandler
 from app.services.orders_support import (
+    build_order_response,
     load_order_full,
 )
 
@@ -32,9 +33,10 @@ class OrderKitchenService:
         reprint: bool = False,
         current_user: User = None,
         idempotency: IdempotencyHandler = None,
+        pos: bool = False,
     ):
         db = self.db
-        return await self._send_to_kitchen(order_id, reprint, current_user, idempotency)
+        return await self._send_to_kitchen(order_id, reprint, current_user, idempotency, pos=pos)
 
     async def _send_to_kitchen(
         self,
@@ -44,6 +46,7 @@ class OrderKitchenService:
         idempotency,
         *,
         finalize = True,
+        pos = False,
     ):
         """
         Ofitsiant 'На кухню' tugmasini bosadi:
@@ -120,6 +123,10 @@ class OrderKitchenService:
             order.status = OrderStatus.PREPARING
             order.preparing_at = now_utc
             order.ready_at = None
+        elif pending:
+            # Later kitchen rounds may only change item rows. Give the updated
+            # cart a newer version so a delayed pre-send snapshot cannot replace it.
+            order.version += 1
 
         table_num = order.table.number if order.table else "—"
         room_name = order.table.room if order.table else ""
@@ -141,12 +148,13 @@ class OrderKitchenService:
 
         prepared_tickets = []
         combined_texts = []
+        kitchen_layout = layout_settings(settings, 'kitchen')
 
         for (station_key, station_title, station_printer), station_items in station_items_by_route.items():
             prefix = routes[station_key][0]
 
             ticket_text = format_kitchen_ticket(
-                layout=layout_settings(settings, 'kitchen'),
+                layout=kitchen_layout,
                 order_number=order.order_number,
                 order_type=order.order_type,
                 hall_name=None if order.table else order.hall_name,
@@ -192,6 +200,9 @@ class OrderKitchenService:
                 "ticket_text": ticket_text,
             })
 
+        # Assign archive IDs before inserting jobs. Each job writes its full
+        # receipt document once, with the archive link already present.
+        await db.flush()
         generated_tickets = []
         ticket_jobs = []
         for item_data in prepared_tickets:
@@ -213,7 +224,8 @@ class OrderKitchenService:
                     ticket_type=t_type,
                     printer_name=st_printer,
                     raw_text=ticket_text,
-                    options={**popts, 'station': st_key, 'station_title': st_title, 'is_reprint': bool(reprint)},
+                    options={**popts, 'station': st_key, 'station_title': st_title,
+                             'is_reprint': bool(reprint), 'archive_id': item_data['archive'].id},
                     flush=False,
                 )
             else:
@@ -239,8 +251,6 @@ class OrderKitchenService:
         await db.flush()
         for ticket, job, prepared in zip(generated_tickets, ticket_jobs, prepared_tickets):
             ticket['job_id'] = job.id if job is not None else None
-            if job:
-                job.options = {**job.options, 'archive_id': prepared['archive'].id}
             prepared['archive'].kitchen_dispatch = {
                 'station': ticket['station'], 'title': ticket['station_title'],
                 'printer': ticket['printer_name'], 'job_id': ticket['job_id'], 'options': popts,
@@ -250,26 +260,26 @@ class OrderKitchenService:
         documents = [t['print_document'] for t in generated_tickets if t.get('print_document')]
         if documents:
             print_document = {**documents[0], 'blocks': [b for doc in documents for b in doc['blocks']]}
-        res = {
-            "success": True,
-            "order_id": order.id,
-            "items_count": sum(q for _it, q in target_items),
-            "nothing_new": False,
-            "tickets": generated_tickets,
-            "raw_text": "\n------------------------------------------\n".join(combined_texts),
-            "print_document": print_document,
-        }
+        main_raw_text = "\n------------------------------------------\n".join(combined_texts)
+        if pos:
+            res = {
+                "success": True, "nothing_new": False, "order_id": order.id,
+                "order": build_order_response(order).model_dump(mode='json'),
+                "tickets": [{key: ticket[key] for key in ('station', 'station_title', 'job_id', 'status')}
+                            for ticket in generated_tickets],
+            }
+        else:
+            res = {
+                "success": True, "order_id": order.id,
+                "items_count": sum(q for _it, q in target_items), "nothing_new": False,
+                "tickets": generated_tickets, "raw_text": main_raw_text, "print_document": print_document,
+            }
         await idempotency.save_response(current_user.id, res)
         # Order, print jobs and replay response commit atomically.
         if finalize:
             await db.commit()
             release_committed_writer(db)
             wake_printer_worker()
-
-
-        main_raw_text = "\n------------------------------------------\n".join(combined_texts) if combined_texts else ""
-
-        if finalize:
             await manager.broadcast_to_roles(
                 order.restaurant_id,
                 ["chef", "admin", "cashier", "developer"],
@@ -287,13 +297,4 @@ class OrderKitchenService:
                 }
             )
 
-        res = {
-            "success": True,
-            "order_id": order.id,
-            "items_count": sum(q for _it, q in target_items),
-            "nothing_new": False,
-            "tickets": generated_tickets,
-            "raw_text": main_raw_text,
-            "print_document": print_document,
-        }
         return res

@@ -1,6 +1,9 @@
 """Summarize a completed isolated run; accounting and speed are separate gates."""
 import argparse
 import json
+import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 
@@ -11,6 +14,31 @@ def percentile(values, fraction=.95):
     index=(len(values)-1)*fraction
     lower=int(index)
     return round(values[lower]+(values[min(lower+1,len(values)-1)]-values[lower])*(index-lower),3)
+
+
+def kitchen_confirmation_time(state, jobs):
+    """Both processes run locally and timestamp events with perf_counter()."""
+    requests = state / 'requests.json'
+    database = state / 'acceptance_test.db'
+    if not requests.is_file() or not database.is_file():
+        return None
+    starts = {}
+    for row in json.loads(requests.read_text(encoding='utf-8')):
+        match = re.fullmatch(r'/orders/(\d+)/send-to-kitchen', row['path'].partition('?')[0])
+        if match and row['status'] == 200 and 'started_monotonic_seconds' in row:
+            starts[int(match[1])] = row['started_monotonic_seconds']
+    if not starts:
+        return None
+    ends = {}
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        for identity, order in db.execute("SELECT id, order_id FROM print_jobs WHERE ticket_type IN ('kitchen','bar')"):
+            timestamps = jobs.get(identity, {}).get('transport_end', [])
+            if order in starts and len(timestamps) == 1:
+                ends.setdefault(order, []).append(timestamps[0])
+    # This load fixture routes each confirmed order to exactly three stations.
+    durations = [(max(times) - starts[order]) * 1000 for order, times in ends.items() if len(times) == 3]
+    return {'orders': len(durations), 'complete': len(durations) == len(starts),
+            'p95_ms': percentile(durations), 'max_ms': round(max(durations), 3) if durations else None}
 
 
 def summarize(state):
@@ -45,6 +73,7 @@ def summarize(state):
             'discarded_events':metrics['discarded'],
             'printer_queue_provisional_10s_pass':len(complete)==expected and not metrics['discarded']
                 and intervals['queue_wait']['p95_ms'] is not None and intervals['queue_wait']['p95_ms']<=10000,
+            'kitchen_request_to_last_transport':kitchen_confirmation_time(state, jobs),
             'physical_printing_verified':False}
 
 

@@ -1,3 +1,4 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React from 'react';
 import {
   Clock,
@@ -91,6 +92,7 @@ export const OrderCard = ({
   onPrint,
   onCheckout,
 }) => {
+  const ui = useUiLabel();
   if (!order) return null;
 
   const stCfg = STATUS_CONFIG[order.merged_into_order_id ? 'merged' : (order.status || '').toLowerCase()] || STATUS_CONFIG.pending;
@@ -120,17 +122,17 @@ export const OrderCard = ({
               {isDelivery ? (
                 <>
                   <Bike className="w-3 h-3 text-cyan-400" />
-                  <span>Dastavka</span>
+                  <span>{ui("Dastavka")}</span>
                 </>
               ) : isTakeaway ? (
                 <>
                   <ShoppingBag className="w-3 h-3 text-amber-400" />
-                  <span>Olib ketish</span>
+                  <span>{ui("Olib ketish")}</span>
                 </>
               ) : (
                 <>
                   <UtensilsCrossed className="w-3 h-3 text-emerald-400" />
-                  <span>Stol #{order.table_number || order.table_id || '—'}</span>
+                  <span>{ui("Stol #")}{order.table_number || order.table_id || '—'}</span>
                 </>
               )}
             </span>
@@ -147,7 +149,7 @@ export const OrderCard = ({
             className={`px-2.5 py-1 rounded-full text-xs font-black border flex items-center gap-1.5 shrink-0 ${stCfg.bg} ${stCfg.text} ${stCfg.border}`}
           >
             <span className={`w-2 h-2 rounded-full ${stCfg.dot} animate-pulse`} />
-            <span className="whitespace-nowrap">{stCfg.label}</span>
+            <span className="whitespace-nowrap">{ui(stCfg.label)}</span>
           </span>
         </div>
 
@@ -158,7 +160,7 @@ export const OrderCard = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400 font-semibold flex items-center gap-1.5 shrink-0">
                   <User className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Mijoz:</span>
+                  <span>{ui("Mijoz:")}</span>
                 </span>
                 <span className="font-extrabold text-white truncate text-right">
                   {order.customer_name}
@@ -170,7 +172,7 @@ export const OrderCard = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400 font-semibold flex items-center gap-1.5 shrink-0">
                   <Phone className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Telefon:</span>
+                  <span>{ui("Telefon:")}</span>
                 </span>
                 <a
                   href={`tel:${order.customer_phone}`}
@@ -185,7 +187,7 @@ export const OrderCard = ({
               <div className="pt-1.5 border-t border-slate-800">
                 <span className="text-[10px] text-amber-400/90 font-black uppercase flex items-center gap-1 mb-0.5">
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
-                  <span>Yetkazish manzili:</span>
+                  <span>{ui("Yetkazish manzili:")}</span>
                 </span>
                 <p className="text-xs text-slate-200 font-medium leading-relaxed bg-black/40 p-2 rounded-xl border border-slate-800 break-words">
                   {order.delivery_address}
@@ -195,7 +197,7 @@ export const OrderCard = ({
 
             {order.kitchen_note && (
               <div className="pt-1 text-[11px] text-teal-300 italic border-t border-slate-800/60 truncate">
-                💬 Izoh: {order.kitchen_note}
+                {ui("💬 Izoh:")} {order.kitchen_note}
               </div>
             )}
           </div>
@@ -209,21 +211,21 @@ export const OrderCard = ({
           <div className="flex items-center justify-between mb-1.5 px-0.5">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
               <Tag className="w-3 h-3 text-theme-primary" />
-              <span>Taomlar ro'yxati ({itemsCount} ta):</span>
+              <span>{ui("Taomlar ro'yxati (")}{itemsCount} {ui("ta):")}</span>
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
-              {items.length > 0 ? `${items.length} xil` : ''}
+              {items.length > 0 ? ui("{0} xil", items.length) : ''}
             </span>
           </div>
 
           <div className="max-h-48 overflow-y-auto custom-scrollbar overflow-x-hidden rounded-xl bg-slate-950/70 border border-slate-800/80 p-2 space-y-1.5">
             {items.length === 0 ? (
               <div className="p-3 text-center text-xs text-slate-400 italic">
-                {order.items_count ? `${order.items_count} ta taom buyurtma qilingan` : "Taomlar ro'yxati mavjud emas"}
+                {order.items_count ? ui("{0} ta taom buyurtma qilingan", order.items_count) : ui("Taomlar ro'yxati mavjud emas")}
               </div>
             ) : (
               items.map((it, idx) => {
-                const dishName = it.menu_item_name || it.name || `Taom #${it.menu_item_id || idx + 1}`;
+                const dishName = it.menu_item_name || it.name || ui("Taom #{0}", it.menu_item_id || idx + 1);
                 const itemTotal = it.total_price || ((it.unit_price || 0) * (it.quantity || 1));
                 const isItemPrepared = it.is_prepared;
 
@@ -265,7 +267,7 @@ export const OrderCard = ({
                       </div>
                       {isItemPrepared && (
                         <span className="text-[9px] text-emerald-400 font-bold block">
-                          ✓ Tayyor
+                          {ui("✓ Tayyor")}
                         </span>
                       )}
                     </div>
@@ -278,9 +280,9 @@ export const OrderCard = ({
 
         {/* ─── Financial Summary: Total Amount ─────────────────────────────── */}
         <div className="flex items-center justify-between mb-3 px-1 py-1 bg-slate-900/50 rounded-xl border border-slate-800/60">
-          <span className="text-xs text-slate-300 font-bold">Jami to'lov:</span>
+          <span className="text-xs text-slate-300 font-bold">{ui("Jami to'lov:")}</span>
           <span className="text-base sm:text-lg font-black text-emerald-400 font-mono">
-            {Math.round(order.total || 0).toLocaleString('uz-UZ')} <span className="text-xs font-normal">so'm</span>
+            {Math.round(order.total || 0).toLocaleString('uz-UZ')} <span className="text-xs font-normal">{ui("so'm")}</span>
           </span>
         </div>
       </div>
@@ -300,7 +302,7 @@ export const OrderCard = ({
               className="col-span-2 min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-1.5 active:scale-95 transition-all"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-200" />
-              <span>✅ Tasdiqlash</span>
+              <span>{ui("✅ Tasdiqlash")}</span>
             </button>
           )}
 
@@ -312,7 +314,7 @@ export const OrderCard = ({
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium w-full rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-extrabold flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all"
             >
               <Flame className="w-4 h-4 shrink-0" />
-              <span>Oshxonaga</span>
+              <span>{ui("Oshxonaga")}</span>
             </button>
           )}
 
@@ -324,7 +326,7 @@ export const OrderCard = ({
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all"
             >
               <Check className="w-4 h-4 shrink-0" />
-              <span>Tayyor</span>
+              <span>{ui("Tayyor")}</span>
             </button>
           )}
 
@@ -337,7 +339,7 @@ export const OrderCard = ({
               className="min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium w-full rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-extrabold flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all"
             >
               {isDelivery ? <Bike className="w-4 h-4 shrink-0" /> : <PackageCheck className="w-4 h-4 shrink-0" />}
-              <span>{order.status === 'served' ? 'Yetkazilgan' : isDelivery ? 'Yetkazildi' : 'Mijoz oldi'}</span>
+              <span>{order.status === 'served' ? ui('Yetkazilgan') : isDelivery ? ui('Yetkazildi') : ui('Mijoz oldi')}</span>
             </button>
           )}
 
@@ -351,7 +353,7 @@ export const OrderCard = ({
               }`}
             >
               <Receipt className="w-4 h-4 shrink-0" />
-              <span>Chek</span>
+              <span>{ui("Chek")}</span>
             </button>
           )}
 
@@ -363,14 +365,14 @@ export const OrderCard = ({
               className="col-span-2 min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 active:scale-95 transition-all"
             >
               <CreditCard className="w-4 h-4 shrink-0" />
-              <span>To'lovni qabul qilish / Yopish</span>
+              <span>{ui("To'lovni qabul qilish / Yopish")}</span>
             </button>
           )}
 
           {/* 7. To'langan belgisi */}
           {order.is_paid && (
             <div className="col-span-2 min-h-[44px] px-3 py-2 text-xs sm:text-sm font-medium w-full text-center font-black text-emerald-400 bg-emerald-500/10 rounded-xl border border-emerald-500/20 flex items-center justify-center gap-1.5">
-              <span>✅ To'langan ({order.payment_method || 'naqd'})</span>
+              <span>{ui("✅ To'langan (")}{order.payment_method || 'naqd'})</span>
             </div>
           )}
         </div>

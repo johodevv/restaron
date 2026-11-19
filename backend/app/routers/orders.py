@@ -64,7 +64,6 @@ from app.services.orders_support import (
     logger,
     _bg_tasks,
     create_bg_task,
-    _send_cancellation_receipt,
     generate_order_number,
     get_next_order_sequence,
     create_notification,
@@ -288,7 +287,7 @@ async def print_order_bill(
 
 @router.post("/{order_id}/send-to-kitchen", summary="Oshxonaga yuborish (Xprinter Begunok)")
 async def send_to_kitchen(
-    order_id: int, reprint: bool = False,
+    order_id: int, reprint: bool = False, pos: bool = False,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
     idempotency: IdempotencyHandler = Depends(get_idempotency_handler),
@@ -296,6 +295,7 @@ async def send_to_kitchen(
     return await OrderKitchenService(db).send_to_kitchen(
         order_id=order_id,
         reprint=reprint,
+        pos=pos,
         current_user=current_user,
         idempotency=idempotency,
     )

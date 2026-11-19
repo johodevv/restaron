@@ -5,11 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.kitchen_history import restore_legacy_routes
-from app.core.kitchen_permissions import kitchen_sent_quantity
 from app.core.kitchen_stations import kitchen_route
-from app.core.printer_queue import enqueue_print_job
-from app.core.printer_service import format_kitchen_ticket, printer_options
-from app.core.receipt_styles import layout_settings
 from app.models.order import Order, OrderItem
 from app.models.restaurant import RestaurantSettings
 
@@ -99,37 +95,8 @@ class KitchenDispatchService:
 
         return station_items_by_route
 
-    async def send_cancellation(
-        self,
-        order: Order,
-        order_item: OrderItem,
-        cancelled_qty: int,
-        waiter_name: str,
-    ):
-        routes = self.routes
-        db, settings = self.db, self.settings
-        totals = {}
-        if cancelled_qty > sum(batch['quantity'] for batch in (order_item.kitchen_dispatches or [])):
-            await restore_legacy_routes(db, order, order_item, kitchen_sent_quantity(order_item))
-        for quantity, targets in self.dispatch_batches(order_item, cancelled_qty, consume=True):
-            for target in targets:
-                if target['printer']:
-                    if not routes[target['station']][2]:
-                        raise HTTPException(400, "Bekor qilish chekini yuborish uchun oshxona printerini sozlang")
-                    key = (target['station'], target['title'], target['printer'])
-                    totals[key] = totals.get(key, 0) + quantity
-        dish_name = order_item.name_snapshot or getattr(order_item.menu_item, 'name', 'Taom')
-        layout = layout_settings(settings, 'kitchen')
-        options = printer_options(settings)
-        for (station, title, printer), quantity in totals.items():
-            text = format_kitchen_ticket(
-                hall_name=None if order.table else order.hall_name,
-                room_name=order.table.room if order.table else None,
-                table_number=order.table.number if order.table else None,
-                waiter_name=waiter_name, items=[{'name': dish_name, 'quantity': -quantity}],
-                notice='БЕКОР ҚИЛИНДИ (ОТМЕНА)', order_number=order.order_number, order_type=order.order_type,
-                paper_width=getattr(settings, 'printer_paper_width', 80) or 80, layout=layout,
-                font_size=options['font_size'], char_spacing=options['char_spacing'])
-            await enqueue_print_job(db, restaurant_id=order.restaurant_id, order_id=order.id,
-                ticket_type='cancel', printer_name=printer, raw_text=text,
-                options={**options, 'station': station, 'station_title': title})
+    @classmethod
+    def reduce_dispatched_quantity(cls, order_item: OrderItem, cancelled_qty: int):
+        """Retain original destinations for reprints of portions still on the bill."""
+        recorded = sum(batch['quantity'] for batch in (order_item.kitchen_dispatches or []))
+        cls.dispatch_batches(order_item, min(recorded, cancelled_qty), consume=True)

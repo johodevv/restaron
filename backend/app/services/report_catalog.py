@@ -255,7 +255,7 @@ class ReportCatalogService:
             raise HTTPException(422, 'Taqqoslash davrining ikkala chegarasi kerak')
         current=await self.build('summary',rid,user,from_at,to_at)
         previous=await self.build('summary',rid,user,compare_from,compare_to) if compare_from else None
-        dishes=await self.build('dishes',rid,user,from_at,to_at)
+        dishes=await self.build('dishes',rid,user,from_at,to_at,sort='-quantity')
         rid=scope(user,rid)
         open_orders=await self.bounded(select(Order).where(Order.restaurant_id==rid,Order.is_paid==False,
             Order.status.notin_([OrderStatus.PAID,OrderStatus.CANCELLED]),Order.items.any()).order_by(Order.id))

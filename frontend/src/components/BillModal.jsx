@@ -1,3 +1,4 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../utils/api';
 import { useWebSocket } from '../context/WebSocketContext';
@@ -28,6 +29,7 @@ export const BillModal = ({
   qrToken = null,
   onTableCleared,
 }) => {
+  const ui = useUiLabel();
   const [bill, setBill] = useState(null);
   const [loading, setLoading] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -104,7 +106,7 @@ export const BillModal = ({
     if (!node) return;
     const win = window.open('', '_blank', 'width=820,height=900');
     if (!win) {
-      alert("Chop etish oynasi ochilmadi. Brauzerda pop-up oynalarga ruxsat bering.");
+      alert(ui("Chop etish oynasi ochilmadi. Brauzerda pop-up oynalarga ruxsat bering."));
       return;
     }
     win.document.write(`<!doctype html><html lang="uz"><head><meta charset="utf-8">
@@ -144,9 +146,9 @@ ${node.innerHTML}
     setPrintingThermal(true);
     try {
       const res = await api.post(`/tables/${tableId}/print-bill`);
-      alert(`✅ Chek ${res.printer_name || 'Printer 1'} ga muvaffaqiyatli yuborildi!`);
+      alert(ui("✅ Chek {0} ga muvaffaqiyatli yuborildi!", res.printer_name || 'Printer 1'));
     } catch (err) {
-      alert(`❌ Chek chiqarishda xatolik: ` + (err.message || ''));
+      alert((ui(`❌ Chek chiqarishda xatolik: `) + (ui(err.message) || '')));
     } finally {
       setPrintingThermal(false);
     }
@@ -163,26 +165,25 @@ ${node.innerHTML}
       ? [item.order_item_id]
       : [];
     if (!ids.length) {
-      alert("Bu qatorni olib tashlab bo'lmaydi (hisob yopilgan bo'lishi mumkin)");
+      alert(ui("Bu qatorni olib tashlab bo'lmaydi (hisob yopilgan bo'lishi mumkin)"));
       return;
     }
 
     let qty = item.quantity || 1;
     if (qty > 1) {
       const answer = window.prompt(
-        `"${item.name}" — hisobda ${qty} ta bor.\n` +
-          `Nechtasi qaytarildi? (hammasi uchun ${qty} yozing)`,
+        (ui("\"{0}\" — hisobda {1} ta bor.\n", item.name, qty) + ui("Nechtasi qaytarildi? (hammasi uchun {0} yozing)", qty)),
         String(qty)
       );
       if (answer === null) return;
       const n = parseInt(String(answer).trim(), 10);
       if (!n || n < 1 || n > qty) {
-        alert(`1 dan ${qty} gacha son kiriting`);
+        alert(ui("1 dan {0} gacha son kiriting", qty));
         return;
       }
       qty = n;
     } else if (
-      !window.confirm(`"${item.name}" hisobdan olib tashlansinmi?`)
+      !window.confirm(ui("\"{0}\" hisobdan olib tashlansinmi?", item.name))
     ) {
       return;
     }
@@ -195,7 +196,7 @@ ${node.innerHTML}
       });
       await fetchBill();
     } catch (err) {
-      alert(err.message || "Taomni olib tashlashda xatolik");
+      alert((ui(err.message) || ui("Taomni olib tashlashda xatolik")));
     } finally {
       setRemovingId(null);
     }
@@ -207,7 +208,7 @@ ${node.innerHTML}
   const handleSaveFee = async () => {
     const v = parseFloat(String(feeValue).replace(',', '.'));
     if (isNaN(v) || v < 0 || v > 100) {
-      alert('Foizni 0 dan 100 gacha kiriting (masalan: 12)');
+      alert(ui('Foizni 0 dan 100 gacha kiriting (masalan: 12)'));
       return;
     }
     setSavingFee(true);
@@ -216,7 +217,7 @@ ${node.innerHTML}
       setFeeEditOpen(false);
       await fetchBill();
     } catch (err) {
-      alert(err.message || "Xizmat haqini o'zgartirishda xatolik");
+      alert((ui(err.message) || ui("Xizmat haqini o'zgartirishda xatolik")));
     } finally {
       setSavingFee(false);
     }
@@ -228,7 +229,7 @@ ${node.innerHTML}
     if (!weightEdit || weightSaveLock.current) return;
     let body;
     try { body = weightedUpdatePayload(weightEdit, weightEditedField, priceValue, weightValue); }
-    catch (error) { alert(error.message); return; }
+    catch (error) { alert(ui(error.message)); return; }
     weightSaveLock.current = true;
     setSavingWeight(true);
     try {
@@ -241,7 +242,7 @@ ${node.innerHTML}
       setPriceValue('');
       await fetchBill();
     } catch (err) {
-      alert(err.message || 'Narxni saqlashda xatolik');
+      alert((ui(err.message) || ui('Narxni saqlashda xatolik')));
     } finally {
       weightSaveLock.current = false;
       setSavingWeight(false);
@@ -249,7 +250,7 @@ ${node.innerHTML}
   };
 
   const handleCheckoutAndClear = async () => {
-    if (!window.confirm(`Stol #${bill?.table_number || tableNumber} hisobini yopish va stolni bo'shatishni tasdiqlaysizmi?`)) {
+    if (!window.confirm(ui("Stol #{0} hisobini yopish va stolni bo'shatishni tasdiqlaysizmi?", bill?.table_number || tableNumber))) {
       return;
     }
 
@@ -264,7 +265,7 @@ ${node.innerHTML}
       onClose();
     } catch (err) {
       closingRef.current = false;
-      alert(err.message || 'Hisobni yopishda xatolik yuz berdi');
+      alert((ui(err.message) || ui('Hisobni yopishda xatolik yuz berdi')));
     } finally {
       setCheckoutLoading(false);
     }
@@ -280,7 +281,7 @@ ${node.innerHTML}
       setCallSuccess(true);
       setTimeout(() => setCallSuccess(false), 3000);
     } catch (err) {
-      alert(err.message || 'Xatolik yuz berdi');
+      alert((ui(err.message) || ui('Xatolik yuz berdi')));
     } finally {
       setCallLoading(false);
     }
@@ -292,7 +293,7 @@ ${node.innerHTML}
       <div className="scrollable-dialog bg-slate-900 border-2 border-cyan-600/60 rounded-3xl max-w-sm w-full p-5 shadow-2xl">
         <div className="flex items-start justify-between mb-1">
           <div>
-            <h3 className="text-base font-black text-white">💰 Narxni tuzatish</h3>
+            <h3 className="text-base font-black text-white">{ui("💰 Narxni tuzatish")}</h3>
             <p className="text-xs font-bold text-cyan-300 mt-0.5">{weightEdit.name}</p>
           </div>
           <button onClick={() => setWeightEdit(null)} className="text-slate-400 hover:text-white p-1">
@@ -300,28 +301,27 @@ ${node.innerHTML}
           </button>
         </div>
         <p className="text-[11px] text-slate-400 mb-3">
-          Narx yoki og‘irlikni yozing — ikkinchisi avtomatik hisoblanadi.
-          Hisob va chek saqlangan qiymatga mos yangilanadi.
+          {ui("Narx yoki og‘irlikni yozing — ikkinchisi avtomatik hisoblanadi. Hisob va chek saqlangan qiymatga mos yangilanadi.")}
         </p>
         <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 mb-3 flex justify-between text-xs font-semibold text-slate-300">
-          <span>1 {weightEdit.unit} narxi:</span>
+          <span>1 {weightEdit.unit} {ui("narxi:")}</span>
           <span className="font-mono font-black text-white">
-            {(weightEdit.unit_price || 0).toLocaleString()} so'm
+            {(weightEdit.unit_price || 0).toLocaleString()} {ui("so'm")}
           </span>
         </div>
         <label className="block text-[10px] font-black text-emerald-400 uppercase tracking-wider mb-1.5">
-          Summa (so‘m)
+          {ui("Summa (so‘m)")}
         </label>
         <input
           type="text"
           inputMode="decimal"
-          aria-label="Taom summasi"
+          aria-label={ui("Taom summasi")}
           disabled={savingWeight}
           autoFocus
           value={priceValue}
           onChange={event => { const values = convertWeightedInput(weightEdit, 'price', event.target.value); setWeightEditedField('price'); setPriceValue(values.price); setWeightValue(values.weight); }}
           onKeyDown={(e) => { if (e.key === 'Enter') handleSaveWeight(); }}
-          placeholder="masalan: 204000"
+          placeholder={ui("masalan: 204000")}
           className="w-full p-3.5 rounded-xl bg-slate-950 border-2 border-emerald-600 text-3xl text-white font-mono font-black text-center focus:outline-none focus:border-emerald-400 mb-1"
         />
         {(() => {
@@ -329,17 +329,17 @@ ${node.innerHTML}
           if (pr <= 0) return <div className="mb-3" />;
           return (
             <p className="text-center text-sm font-black text-emerald-400 font-mono mb-3">
-              {pr.toLocaleString(undefined, { maximumFractionDigits: 2 })} so'm
+              {pr.toLocaleString(undefined, { maximumFractionDigits: 2 })} {ui("so'm")}
             </p>
           );
         })()}
         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
-          Og‘irlik ({weightEdit.unit})
+          {ui("Og‘irlik (")}{weightEdit.unit})
         </label>
         <input
           type="text"
           inputMode="decimal"
-          aria-label="Taom og‘irligi"
+          aria-label={ui("Taom og‘irligi")}
           disabled={savingWeight}
           value={weightValue}
           onChange={(e) => {
@@ -347,7 +347,7 @@ ${node.innerHTML}
             setWeightEditedField('weight'); setWeightValue(values.weight); setPriceValue(values.price);
           }}
           onKeyDown={(e) => { if (e.key === 'Enter') handleSaveWeight(); }}
-          placeholder="masalan: 1.7"
+          placeholder={ui("masalan: 1.7")}
           className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-base text-slate-200 font-mono font-bold text-center focus:outline-none focus:border-cyan-500 mb-4"
         />
         <div className="flex items-center gap-2">
@@ -355,14 +355,14 @@ ${node.innerHTML}
             onClick={() => setWeightEdit(null)}
             className="px-3 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300"
           >
-            Bekor
+            {ui("Bekor")}
           </button>
           <button
             onClick={handleSaveWeight}
             disabled={savingWeight}
             className="flex-1 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all"
           >
-            {savingWeight ? 'Saqlanmoqda...' : 'Saqlash va narxni tuzatish'}
+            {savingWeight ? ui('Saqlanmoqda...') : ui('Saqlash va narxni tuzatish')}
           </button>
         </div>
       </div>
@@ -383,19 +383,19 @@ ${node.innerHTML}
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <span>Stol #{bill?.table_number || tableNumber} Hisob Cheki</span>
+                <span>{ui("Stol #")}{bill?.table_number || tableNumber} {ui("Hisob Cheki")}</span>
                 {bill?.is_paid ? (
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                    To'langan
+                    {ui("To'langan")}
                   </span>
                 ) : (
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                    To'lanmagan
+                    {ui("To'lanmagan")}
                   </span>
                 )}
               </h3>
               <p className="text-xs text-theme-muted">
-                {bill?.room || 'Asosiy zal'} • {new Date().toLocaleDateString('uz-UZ')}
+                {bill?.room || ui('Asosiy zal')} • {new Date().toLocaleDateString('uz-UZ')}
               </p>
             </div>
           </div>
@@ -403,14 +403,14 @@ ${node.innerHTML}
           <div className="flex items-center gap-1.5">
             <button
               onClick={fetchBill}
-              title="Yangilash"
+              title={ui("Yangilash")}
               className="p-2 rounded-xl text-theme-muted hover:text-white hover:bg-white/10 transition-colors"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
             <button
               onClick={onClose}
-              title="Yopish"
+              title={ui("Yopish")}
               className="p-2 rounded-xl text-theme-muted hover:text-white hover:bg-white/10 transition-colors"
             >
               <X className="w-5 h-5" />
@@ -423,13 +423,13 @@ ${node.innerHTML}
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center text-theme-muted">
               <RefreshCw className="w-7 h-7 animate-spin mb-2 text-theme-primary" />
-              <p className="text-xs font-semibold">Chek ma'lumotlari yuklanmoqda...</p>
+              <p className="text-xs font-semibold">{ui("Chek ma'lumotlari yuklanmoqda...")}</p>
             </div>
           ) : !bill || bill.items.length === 0 ? (
             <div className="py-12 text-center text-theme-muted space-y-2">
               <UtensilsCrossed className="w-10 h-10 mx-auto opacity-30" />
-              <p className="text-sm font-semibold text-white">Ushbu stolda hali buyurtmalar yo'q</p>
-              <p className="text-xs">Mijoz taom buyurtma qilgandan so'ng hisob bu yerda paydo bo'ladi.</p>
+              <p className="text-sm font-semibold text-white">{ui("Ushbu stolda hali buyurtmalar yo'q")}</p>
+              <p className="text-xs">{ui("Mijoz taom buyurtma qilgandan so'ng hisob bu yerda paydo bo'ladi.")}</p>
             </div>
           ) : (
             <div id="printable-bill" className="space-y-4">
@@ -444,14 +444,13 @@ ${node.innerHTML}
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs font-black text-white">
-                          Xizmat haqi:{' '}
+                          {ui("Xizmat haqi:")}{' '}
                           <span className="text-amber-300 font-mono">
-                            {bill.mixed_service_fees ? 'Turli foizlar' : `${bill.service_fee_percent ?? 0}%`}
+                            {bill.mixed_service_fees ? ui('Turli foizlar') : `${bill.service_fee_percent ?? 0}%`}
                           </span>
                         </div>
                         <div className="text-[10px] text-theme-muted mt-0.5">
-                          Shu stol uchun boshqa foiz kerak bo'lsa o'zgartiring.
-                          Tegmasangiz shu foiz qolaveradi.
+                          {ui("Shu stol uchun boshqa foiz kerak bo'lsa o'zgartiring. Tegmasangiz shu foiz qolaveradi.")}
                         </div>
                       </div>
                       <button
@@ -462,13 +461,13 @@ ${node.innerHTML}
                         }}
                         className="shrink-0 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition-all active:scale-95"
                       >
-                        O'zgartirish
+                        {ui("O'zgartirish")}
                       </button>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
                       <div className="text-xs font-black text-white">
-                        Shu hisob uchun xizmat haqi foizi
+                        {ui("Shu hisob uchun xizmat haqi foizi")}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {[0, 5, 10, 12, 15, 20].map((v) => (
@@ -509,14 +508,14 @@ ${node.innerHTML}
                           disabled={savingFee}
                           className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-black transition-all active:scale-95"
                         >
-                          {savingFee ? 'Saqlanmoqda...' : 'Saqlash'}
+                          {savingFee ? ui('Saqlanmoqda...') : ui('Saqlash')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setFeeEditOpen(false)}
                           className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300"
                         >
-                          Bekor
+                          {ui("Bekor")}
                         </button>
                       </div>
                     </div>
@@ -527,31 +526,31 @@ ${node.innerHTML}
               {/* Receipt info header */}
               <div className="p-3.5 rounded-2xl bg-black/20 border border-theme-border/40 text-xs space-y-1 text-theme-muted">
                 <div className="flex justify-between font-medium">
-                  <span>Restoran:</span>
+                  <span>{ui("Restoran:")}</span>
                   <span className="text-white font-bold">{bill.restaurant_name}</span>
                 </div>
                 {bill.restaurant_phone && (
                   <div className="flex justify-between">
-                    <span>Telefon:</span>
+                    <span>{ui("Telefon:")}</span>
                     <span className="text-white">{bill.restaurant_phone}</span>
                   </div>
                 )}
                 {bill.waiter_name && (
                   <div className="flex justify-between">
-                    <span>Ofitsiant:</span>
+                    <span>{ui("Ofitsiant:")}</span>
                     <span className="text-white">{bill.waiter_name}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
-                  <span>Buyurtmalar soni:</span>
-                  <span className="text-white">{bill.orders_count} ta ({bill.order_numbers.join(', ')})</span>
+                  <span>{ui("Buyurtmalar soni:")}</span>
+                  <span className="text-white">{bill.orders_count} {ui("ta (")}{bill.order_numbers.join(', ')})</span>
                 </div>
               </div>
 
               {/* Items Table */}
               <div className="space-y-2">
                 <h4 className="text-xs font-bold text-theme-muted uppercase tracking-wider">
-                  Buyurtma qilingan taomlar
+                  {ui("Buyurtma qilingan taomlar")}
                 </h4>
 
                 <div className="divide-y divide-theme-border/30 bg-black/10 rounded-2xl border border-theme-border/40 p-3">
@@ -592,7 +591,7 @@ ${node.innerHTML}
                                     : ''
                                 );
                               }}
-                              title="Narxni tuzatish"
+                              title={ui("Narxni tuzatish")}
                               className={`ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all ${
                                 item.manual_price !== null && item.manual_price !== undefined
                                   ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/35'
@@ -606,13 +605,13 @@ ${node.innerHTML}
                                   (item.weight > 0 ? ` · ${item.weight} ${item.unit || 'kg'}` : '')
                                 : item.weight > 0
                                 ? `⚖️ ${item.weight} ${item.unit || 'kg'} ✎`
-                                : '💰 NARXI YO\'Q'}
+                                : ui('💰 NARXI YO\'Q')}
                             </button>
                           ) : (
                             <>
                               {item.weight > 0 && (
                                 <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
-                                  {item.weight} {item.unit || 'kg'}
+                                  {item.weight} {item.unit || ui('kg')}
                                 </span>
                               )}
                               {!item.weight &&
@@ -620,7 +619,7 @@ ${node.innerHTML}
                                 (item.manual_price === null ||
                                   item.manual_price === undefined) && (
                                   <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-bold">
-                                    NARXI YO'Q
+                                    {ui("NARXI YO'Q")}
                                   </span>
                                 )}
                             </>
@@ -630,21 +629,19 @@ ${node.innerHTML}
                           {item.is_weighted &&
                           item.manual_price !== null &&
                           item.manual_price !== undefined
-                            ? "Summa qo'lda kiritilgan"
-                            : `${(item.unit_price || 0).toLocaleString()} so'm / ${
-                                item.weight > 0 ? item.unit || 'kg' : 'dona'
-                              }`}
+                            ? ui("Summa qo'lda kiritilgan")
+                            : ui("{0} so'm / {1}", (item.unit_price || 0).toLocaleString(), item.weight > 0 ? item.unit || 'kg' : 'dona')}
                         </div>
                         {item.special_notes?.length > 0 && (
                           <div className="text-[10px] text-amber-400/90 italic mt-0.5">
-                            Izoh: {item.special_notes.join(', ')}
+                            {ui("Izoh:")} {item.special_notes.join(', ')}
                           </div>
                         )}
                       </div>
 
                       <div className="text-right shrink-0">
                         <div className="font-bold text-white">
-                          {(item.total_price || 0).toLocaleString()} so'm
+                          {(item.total_price || 0).toLocaleString()} {ui("so'm")}
                         </div>
                         {/* Mijoz taomni qaytarib bersa shu tugma bilan
                             hisobdan olib tashlanadi. Chop etilgan chekka
@@ -654,12 +651,12 @@ ${node.innerHTML}
                             type="button"
                             onClick={() => handleRemoveItem(item)}
                             disabled={removingId !== null}
-                            title="Mijoz qaytardi — hisobdan olib tashlash"
+                            title={ui("Mijoz qaytardi — hisobdan olib tashlash")}
                             className="bill-remove-btn mt-1 px-2 py-1 rounded-lg bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-600/40 text-[10px] font-black transition-all active:scale-95 disabled:opacity-40"
                           >
                             {removingId === (item.order_item_id ?? item.order_item_ids?.[0])
                               ? '...'
-                              : '✕ Qaytarildi'}
+                              : ui('✕ Qaytarildi')}
                           </button>
                         )}
                       </div>
@@ -671,21 +668,21 @@ ${node.innerHTML}
               {/* Financial Calculation */}
               <div className="p-4 rounded-2xl bg-gradient-to-b from-theme-surface/90 to-black/40 border border-theme-border/60 space-y-2 text-xs">
                 <div className="flex justify-between text-theme-muted">
-                  <span>Xizmat haqi{!bill.mixed_service_fees && ` (${bill.service_fee_percent ?? 0}%)`}:</span>
+                  <span>{ui("Xizmat haqi")}{!bill.mixed_service_fees && ` (${bill.service_fee_percent ?? 0}%)`}:</span>
                   <span className={`font-medium text-white ${bill.mixed_service_fees ? '' : 'bill-fee-amount'}`}>
-                    {(bill.service_fee_amount || 0).toLocaleString()} so'm
+                    {(bill.service_fee_amount || 0).toLocaleString()} {ui("so'm")}
                   </span>
                 </div>
                 {bill.discount > 0 && (
                   <div className="flex justify-between text-emerald-400">
-                    <span>Chegirma:</span>
-                    <span>-{(bill.discount || 0).toLocaleString()} so'm</span>
+                    <span>{ui("Chegirma:")}</span>
+                    <span>-{(bill.discount || 0).toLocaleString()} {ui("so'm")}</span>
                   </div>
                 )}
                 <div className="pt-2 border-t border-theme-border/60 flex justify-between items-center text-sm font-bold">
-                  <span className="text-white text-base">Jami to'lov:</span>
+                  <span className="text-white text-base">{ui("Jami to'lov:")}</span>
                   <span className="text-lg font-black text-theme-primary">
-                    {(bill.grand_total || 0).toLocaleString()} so'm
+                    {(bill.grand_total || 0).toLocaleString()} {ui("so'm")}
                   </span>
                 </div>
               </div>
@@ -698,7 +695,7 @@ ${node.innerHTML}
           {callSuccess && (
             <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold text-center flex items-center justify-center gap-1.5 animate-fade-in">
               <CheckCircle2 className="w-4 h-4" />
-              <span>Ofitsiantga hisob-kitob qilish xabari yuborildi!</span>
+              <span>{ui("Ofitsiantga hisob-kitob qilish xabari yuborildi!")}</span>
             </div>
           )}
 
@@ -709,7 +706,7 @@ ${node.innerHTML}
               className="min-h-[44px] py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95 disabled:opacity-40"
             >
               <Printer className={`w-4 h-4 ${printingThermal ? 'animate-spin' : ''}`} />
-              <span>{printingThermal ? 'Chop etilmoqda...' : '🖨️ Printer 1 (Kassa)'}</span>
+              <span>{printingThermal ? ui('Chop etilmoqda...') : ui('🖨️ Printer 1 (Kassa)')}</span>
             </button>
 
             <button
@@ -718,14 +715,14 @@ ${node.innerHTML}
               className="min-h-[44px] py-2.5 px-3 rounded-xl border border-theme-border hover:border-theme-primary/60 bg-white/5 hover:bg-white/10 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all disabled:opacity-40"
             >
               <Printer className="w-4 h-4" />
-              <span>Ekran / PDF</span>
+              <span>{ui("Ekran / PDF")}</span>
             </button>
 
             {isStaff ? (
               <button
                 onClick={handleCheckoutAndClear}
                 disabled={checkoutLoading || !bill || bill.items.length === 0 || bill.is_paid}
-                title={bill?.is_paid ? "Bu hisob allaqachon to'langan" : "Hisobni yopish va stolni bo'shatish"}
+                title={bill?.is_paid ? ui("Bu hisob allaqachon to'langan") : ui("Hisobni yopish va stolni bo'shatish")}
                 className="min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50 active:scale-98"
               >
                 {checkoutLoading ? (
@@ -733,7 +730,7 @@ ${node.innerHTML}
                 ) : (
                   <CheckCircle2 className="w-4 h-4" />
                 )}
-                <span>{bill?.is_paid ? "To'langan (yopilgan)" : "To'landi & Stolni Bo'shatish"}</span>
+                <span>{bill?.is_paid ? ui("To'langan (yopilgan)") : ui("To'landi & Stolni Bo'shatish")}</span>
               </button>
             ) : (
               <button
@@ -746,7 +743,7 @@ ${node.innerHTML}
                 ) : (
                   <BellRing className="w-4 h-4 animate-bounce-subtle" />
                 )}
-                <span>Ofitsiantdan hisobni so'rash</span>
+                <span>{ui("Ofitsiantdan hisobni so'rash")}</span>
               </button>
             )}
           </div>

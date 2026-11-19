@@ -1,3 +1,4 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React, { useState, useEffect } from 'react';
 import { CreditCard, X, Printer, Banknote, Sparkles, AlertCircle, Percent } from 'lucide-react';
 import api from '../utils/api';
@@ -24,6 +25,7 @@ const PAYMENT_METHODS = [
 ];
 
 export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) => {
+  const ui = useUiLabel();
   const { addNotification } = useWebSocket() || {};
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [cashReceived, setCashReceived] = useState('');
@@ -96,15 +98,15 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
     setError('');
 
     if (cashNotEnough) {
-      setError(`Naqd pul yetarli emas. Yetishmayapti: ${(finalTotal - receivedCash).toLocaleString('uz-UZ')} so'm`);
+      setError(ui("Naqd pul yetarli emas. Yetishmayapti: {0} so'm", (finalTotal - receivedCash).toLocaleString('uz-UZ')));
       return;
     }
 
     if (paymentMethod === 'mixed' && Math.abs(mixedDiff) > 1) {
       if (mixedDiff > 0) {
-        setError(`Aralash to'lov to'liq kiritilmadi. Yetishmayapti: ${mixedDiff.toLocaleString('uz-UZ')} so'm`);
+        setError(ui("Aralash to'lov to'liq kiritilmadi. Yetishmayapti: {0} so'm", mixedDiff.toLocaleString('uz-UZ')));
       } else {
-        setError(`Aralash to'lov hisobdan oshib ketdi: ${Math.abs(mixedDiff).toLocaleString('uz-UZ')} so'm`);
+        setError(ui("Aralash to'lov hisobdan oshib ketdi: {0} so'm", Math.abs(mixedDiff).toLocaleString('uz-UZ')));
       }
       return;
     }
@@ -142,7 +144,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
       const res = await api.post(`/orders/${order.id}/checkout`, payload, { idempotent: true });
       if (res.print_error) {
         if (addNotification) addNotification({ type: 'urgent', persistent: true, title: 'To‘lov qabul qilindi — chekni tekshiring', message: res.print_error });
-        else window.alert(res.print_error);
+        else window.alert(ui(res.print_error));
       }
       onClose();
       if (onPaid) onPaid(res);
@@ -163,14 +165,14 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
-              <h3 id="checkout-title" className="text-white font-extrabold text-lg">To‘lovni qabul qilish</h3>
+              <h3 id="checkout-title" className="text-white font-extrabold text-lg">{ui("To‘lovni qabul qilish")}</h3>
               <p className="text-[11px] text-slate-400 font-medium">
                 {tableLabel} {order?.order_number ? `• ${order.order_number}` : ''}
               </p>
             </div>
           </div>
           <button
-            type="button" aria-label="Kassani yopish" disabled={loading} onClick={close}
+            type="button" aria-label={ui("Kassani yopish")} disabled={loading} onClick={close}
             className="w-11 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors disabled:opacity-40"
           >
             <X className="w-5 h-5" />
@@ -178,43 +180,43 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
         </div>
 
         <div className="checkout-grid">
-          <aside className="checkout-order" aria-label="To‘lanayotgan buyurtma">
-            <h4 className="font-bold text-base mb-3">{tableLabel || 'Buyurtma'}</h4>
+          <aside className="checkout-order" aria-label={ui("To‘lanayotgan buyurtma")}>
+            <h4 className="font-bold text-base mb-3">{tableLabel || ui('Buyurtma')}</h4>
             <ul className="space-y-3">
               {(order.items || []).map(item => <li key={item.id} className="border-b border-slate-700 pb-3">
-                <p className="font-semibold break-words">{item.menu_item_name || item.menu_item?.name || 'Taom'}</p>
+                <p className="font-semibold break-words">{item.menu_item_name || item.menu_item?.name || ui('Taom')}</p>
                 <div className="flex flex-wrap justify-between gap-2 text-sm mt-1 text-slate-300"><span>{item.quantity} × {Number(item.unit_price || 0).toLocaleString('uz-UZ')}</span><strong>{Number(item.total_price || 0).toLocaleString('uz-UZ')}</strong></div>
-                {item.is_weighted && item.weight && <p className="text-sm text-slate-400 mt-1">{item.weight} kg</p>}
+                {item.is_weighted && item.weight && <p className="text-sm text-slate-400 mt-1">{item.weight} {ui("kg")}</p>}
               </li>)}
             </ul>
             <dl className="mt-4 space-y-2 text-sm">
-              <div className="flex justify-between gap-2"><dt>Taomlar</dt><dd>{Number(order.subtotal || 0).toLocaleString('uz-UZ')}</dd></div>
-              <div className="flex justify-between gap-2"><dt>{order.order_type === 'delivery' ? 'Dastavka' : 'Xizmat'}{order.service_fee_percent > 0 && ` (${order.service_fee_percent}%)`}</dt><dd>{Number(order.service_fee_amount || 0).toLocaleString('uz-UZ')}</dd></div>
+              <div className="flex justify-between gap-2"><dt>{ui("Taomlar")}</dt><dd>{Number(order.subtotal || 0).toLocaleString('uz-UZ')}</dd></div>
+              <div className="flex justify-between gap-2"><dt>{order.order_type === 'delivery' ? ui('Dastavka') : ui('Xizmat')}{order.service_fee_percent > 0 && ` (${order.service_fee_percent}%)`}</dt><dd>{Number(order.service_fee_amount || 0).toLocaleString('uz-UZ')}</dd></div>
             </dl>
           </aside>
-          <section aria-label="To‘lov hisobi" className="checkout-summary">
+          <section aria-label={ui("To‘lov hisobi")} className="checkout-summary">
         {/* Summa kartochkasi */}
         <div className="p-4 rounded-xl bg-slate-950 border border-slate-700 mb-4 flex flex-col gap-5">
           <div>
-            <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400 block">Qolgan to'lov:</span>
-            {advance > 0 && <p className="text-xs text-emerald-400">Avans ayrildi: {advance.toLocaleString('uz-UZ')} so'm</p>}
+            <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400 block">{ui("Qolgan to'lov:")}</span>
+            {advance > 0 && <p className="text-xs text-emerald-400">{ui("Avans ayrildi:")} {advance.toLocaleString('uz-UZ')} {ui("so'm")}</p>}
             {discount > 0 ? (
               <div className="flex items-center gap-2">
                 <span className="text-xs line-through text-slate-500 font-mono">
                   {originalTotal.toLocaleString('uz-UZ')}
                 </span>
                 <span className="text-xl sm:text-2xl font-black text-emerald-400 font-mono">
-                  {finalTotal.toLocaleString('uz-UZ')} so'm
+                  {finalTotal.toLocaleString('uz-UZ')} {ui("so'm")}
                 </span>
               </div>
             ) : (
               <span className="text-xl sm:text-2xl font-black text-emerald-400 font-mono">
-                {finalTotal.toLocaleString('uz-UZ')} so'm
+                {finalTotal.toLocaleString('uz-UZ')} {ui("so'm")}
               </span>
             )}
           </div>
           <div className="w-full">
-            <label htmlFor="checkout-discount" className="text-sm text-slate-300 font-bold block mb-2">Chegirma (so'm):</label>
+            <label htmlFor="checkout-discount" className="text-sm text-slate-300 font-bold block mb-2">{ui("Chegirma (so'm):")}</label>
             <input
               id="checkout-discount"
               type="number"
@@ -227,14 +229,14 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
             />
           </div>
         </div>
-        {paymentMethod === 'cash' && <div className="checkout-change"><p className="text-sm text-slate-300">Qaytim</p><p className="text-2xl font-bold mt-2">{change.toLocaleString('uz-UZ')} <span className="text-sm">so‘m</span></p></div>}
+        {paymentMethod === 'cash' && <div className="checkout-change"><p className="text-sm text-slate-300">{ui("Qaytim")}</p><p className="text-2xl font-bold mt-2">{change.toLocaleString('uz-UZ')} <span className="text-sm">{ui("so‘m")}</span></p></div>}
           </section>
 
         <form onSubmit={handleSubmit} className="checkout-payment space-y-4">
           {/* To'lov usullari */}
           <div>
             <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-              To'lov turi:
+              {ui("To'lov turi:")}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {PAYMENT_METHODS.map((m) => (
@@ -249,7 +251,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
                       : 'bg-slate-800/80 border-slate-700/80 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <span className="truncate">{m.label}</span>
+                  <span className="truncate">{ui(m.label)}</span>
                 </button>
               ))}
             </div>
@@ -261,7 +263,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
               <div className="flex items-center justify-between">
                 <label className="text-xs text-emerald-300 font-bold flex items-center gap-1.5">
                   <Banknote className="w-4 h-4" />
-                  Mijozdan olingan naqd pul:
+                  {ui("Mijozdan olingan naqd pul:")}
                 </label>
                 {cashReceived && (
                   <button
@@ -269,14 +271,14 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
                     onClick={() => setCashReceived('')}
                     className="text-[11px] text-slate-400 hover:text-white underline"
                   >
-                    Tozalash
+                    {ui("Tozalash")}
                   </button>
                 )}
               </div>
 
               {/* Qo'lda kiritish */}
               <input
-                aria-label="Mijozdan olingan naqd pul"
+                aria-label={ui("Mijozdan olingan naqd pul")}
                 data-dialog-autofocus
                 type="number"
                 min="0"
@@ -284,7 +286,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
                 inputMode="decimal"
                 value={cashReceived}
                 onChange={(e) => setCashReceived(e.target.value)}
-                placeholder={`${finalTotal.toLocaleString('uz-UZ')} (aniq summa)`}
+                placeholder={ui("{0} (aniq summa)", finalTotal.toLocaleString('uz-UZ'))}
                 className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-base text-white font-mono font-bold focus:outline-none focus:border-emerald-400"
               />
 
@@ -298,7 +300,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
                       onClick={() => setCashReceived(String(b.val))}
                       className="min-h-[44px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono font-bold text-white transition-all active:scale-95"
                     >
-                      {b.label}
+                      {ui(b.label)}
                     </button>
                   ))}
                 </div>
@@ -308,7 +310,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
 
               {cashNotEnough && (
                 <p className="text-[11px] text-red-300 font-semibold">
-                  ⚠️ Yetishmayapti: {(finalTotal - receivedCash).toLocaleString('uz-UZ')} so'm
+                  {ui("⚠️ Yetishmayapti:")} {(finalTotal - receivedCash).toLocaleString('uz-UZ')} {ui("so'm")}
                 </p>
               )}
             </div>
@@ -318,28 +320,28 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
           {paymentMethod === 'mixed' && (
             <div className="p-3.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 space-y-3 animate-in fade-in">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-cyan-300 font-bold">Aralash to'lov taqsimoti:</span>
+                <span className="text-xs text-cyan-300 font-bold">{ui("Aralash to'lov taqsimoti:")}</span>
                 <span className={`text-xs font-mono font-bold ${mixedDiff === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                  {mixedDiff === 0 ? '✓ To\'liq mos' : `Qolgan: ${mixedDiff.toLocaleString('uz-UZ')} so'm`}
+                  {mixedDiff === 0 ? ui('✓ To\'liq mos') : ui("Qolgan: {0}{1}", mixedDiff.toLocaleString('uz-UZ'), ui(" so'm"))}
                 </span>
               </div>
 
               <div className="space-y-2 text-xs">
                 <div>
                   <div className="flex justify-between mb-1">
-                    <label className="text-slate-300 font-semibold">💵 Naqd summa:</label>
+                    <label className="text-slate-300 font-semibold">{ui("💵 Naqd summa:")}</label>
                     <button
                       type="button"
                       onClick={() => setMixedCash(String(Math.max(0, finalTotal - mCard - mClick)))}
                       className="text-[10px] text-cyan-400 hover:underline"
                     >
-                      qolganini qo'yish
+                      {ui("qolganini qo'yish")}
                     </button>
                   </div>
                   <input
                     type="number"
                     min="0"
-                    aria-label="Aralash naqd summa"
+                    aria-label={ui("Aralash naqd summa")}
                     value={mixedCash}
                     onChange={(e) => setMixedCash(e.target.value)}
                     placeholder="0"
@@ -349,19 +351,19 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
 
                 <div>
                   <div className="flex justify-between mb-1">
-                    <label className="text-slate-300 font-semibold">💳 Karta (Uzcard/Humo):</label>
+                    <label className="text-slate-300 font-semibold">{ui("💳 Karta (Uzcard/Humo):")}</label>
                     <button
                       type="button"
                       onClick={() => setMixedCard(String(Math.max(0, finalTotal - mCash - mClick)))}
                       className="text-[10px] text-cyan-400 hover:underline"
                     >
-                      qolganini qo'yish
+                      {ui("qolganini qo'yish")}
                     </button>
                   </div>
                   <input
                     type="number"
                     min="0"
-                    aria-label="Aralash karta summasi"
+                    aria-label={ui("Aralash karta summasi")}
                     value={mixedCard}
                     onChange={(e) => setMixedCard(e.target.value)}
                     placeholder="0"
@@ -377,13 +379,13 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
                       onClick={() => setMixedClick(String(Math.max(0, finalTotal - mCash - mCard)))}
                       className="text-[10px] text-cyan-400 hover:underline"
                     >
-                      qolganini qo'yish
+                      {ui("qolganini qo'yish")}
                     </button>
                   </div>
                   <input
                     type="number"
                     min="0"
-                    aria-label="Aralash Click summasi"
+                    aria-label={ui("Aralash Click summasi")}
                     value={mixedClick}
                     onChange={(e) => setMixedClick(e.target.value)}
                     placeholder="0"
@@ -397,20 +399,20 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
           {/* ── 3. NASIYA (QARZ) ── */}
           {paymentMethod === 'debt' && (
             <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 animate-in fade-in">
-              <p className="text-xs font-bold text-amber-300">Qarzdor ma'lumotlari:</p>
+              <p className="text-xs font-bold text-amber-300">{ui("Qarzdor ma'lumotlari:")}</p>
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Mijoz F.I.Sh:</label>
+                <label className="text-[11px] text-slate-400 block mb-1">{ui("Mijoz F.I.Sh:")}</label>
                 <input
                   type="text"
                   required
                   value={debtCustomerName}
                   onChange={(e) => setDebtCustomerName(e.target.value)}
-                  placeholder="Masalan: Sardor Rahimov"
+                  placeholder={ui("Masalan: Sardor Rahimov")}
                   className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Telefon raqami:</label>
+                <label className="text-[11px] text-slate-400 block mb-1">{ui("Telefon raqami:")}</label>
                 <input
                   type="text"
                   required
@@ -421,7 +423,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Qaytarish muddati:</label>
+                <label className="text-[11px] text-slate-400 block mb-1">{ui("Qaytarish muddati:")}</label>
                 <input
                   type="date"
                   value={debtDueDate}
@@ -435,7 +437,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
           {error && (
             <div className="px-3 py-2 rounded-xl bg-red-950/70 border border-red-800 text-[11px] text-red-300 font-semibold flex items-center gap-1.5">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-              <span>{error}</span>
+              <span>{ui(error)}</span>
             </div>
           )}
 
@@ -446,7 +448,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
               onClick={close} disabled={loading}
               className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-300 transition-colors"
             >
-              Bekor qilish
+              {ui("Bekor qilish")}
             </button>
             <button
               type="submit"
@@ -454,7 +456,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
               className="min-h-[44px] flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 font-extrabold text-xs sm:text-sm text-white shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 transition-all active:scale-95"
             >
               <Printer className="w-4 h-4" />
-              <span>{loading ? 'Yopilmoqda...' : "To'lov va Chek chiqarish"}</span>
+              <span>{loading ? ui('Yopilmoqda...') : ui("To'lov va Chek chiqarish")}</span>
             </button>
           </div>
         </form>

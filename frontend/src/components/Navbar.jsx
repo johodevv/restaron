@@ -1,3 +1,5 @@
+import LanguageSelect from './LanguageSelect';
+import AdminProfileButton from './AdminProfileButton';
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../context/WebSocketContext';
@@ -10,7 +12,6 @@ import {
   Palette,
   BellRing,
   LogOut,
-  Languages,
 } from 'lucide-react';
 
 export const Navbar = ({
@@ -20,9 +21,10 @@ export const Navbar = ({
   onNavigate,
   onReturnToLanding,
 }) => {
+
   const { user, logout } = useAuth();
   const { connected } = useWebSocket();
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const label = text => posLabel(text, lang);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const hasAdminNavigation = user?.role === 'admin' || user?.role === 'cashier';
@@ -41,7 +43,7 @@ export const Navbar = ({
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group min-w-0 shrink"
           >
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-              <img src="/dunyo-logo.png" alt={label('Dunyo Choyxonasi logotipi')} className="w-full h-full object-contain" />
+              <img src="/dunyo-logo-128.webp" alt={label('Dunyo Choyxonasi logotipi')} className="w-full h-full object-contain" />
             </div>
             <div className="min-w-0">
               {/* Telefonda nom bitta qatorda qoladi — ilgari ikkiga bo'linib,
@@ -72,15 +74,7 @@ export const Navbar = ({
 
           {/* Action Items */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <label className="app-navbar-languages inline-flex items-center gap-1 rounded-xl px-2 border border-theme-border/60 bg-black/20 text-theme-text">
-              <Languages className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="sr-only">{label('Tilni tanlash')}</span>
-              <select value={lang} onChange={event => setLang(event.target.value)}
-                className="min-h-[44px] w-14 bg-transparent text-xs font-bold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary rounded">
-                {[['uz', 'UZ'], ['oz', 'ЎЗ'], ['ru', 'RU'], ['en', 'EN']].map(([code, title]) =>
-                  <option key={code} value={code} className="bg-theme-surface text-theme-text">{title}</option>)}
-              </select>
-            </label>
+            <LanguageSelect />
 
             {/* Theme switcher */}
             <button
@@ -108,14 +102,14 @@ export const Navbar = ({
             {/* Staff / Auth specific */}
             {user ? (
               <div className="flex items-center gap-2">
-                <div className="hidden md:flex flex-col items-end">
+                <AdminProfileButton className="flex flex-col items-end">
                   <span className="text-xs font-semibold text-white">
                     {user.full_name ? label(user.full_name) : user.username}
                   </span>
                   <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-theme-primary/20 text-theme-primary font-bold">
                     {label(user.role)}
                   </span>
-                </div>
+                </AdminProfileButton>
                 <button
                   onClick={logout}
                   title={label('Chiqish')}

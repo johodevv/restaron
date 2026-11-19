@@ -130,7 +130,7 @@ def generate_checkout_receipt_pdf_sync(data: Dict[str, Any]) -> str:
 
     items: List[Dict[str, Any]] = data.get("items") or []
 
-    def render(target, page_height):
+    def render(target, page_height, *, measure_only=False):
         c = canvas.Canvas(target, pagesize=(page_width, page_height))
         c.setTitle(f"Chek #{clean_num}")
         # Chizish koordinatalari (yuqoridan pastga)
@@ -390,13 +390,14 @@ def generate_checkout_receipt_pdf_sync(data: Dict[str, Any]) -> str:
         c.setFillColorRGB(0.5, 0.5, 0.5)
         c.drawCentredString(page_width / 2.0, y, "RestAron POS | PDF arxiv")
 
-        c.save()
+        if not measure_only:
+            c.save()
         return y
 
     # Measure the same drawing before choosing the receipt length. Optional
     # advance, split tender and notes must never push the footer off the page.
     measuring_height = 2000.0
-    bottom = render(BytesIO(), measuring_height)
+    bottom = render(BytesIO(), measuring_height, measure_only=True)
     complete = BytesIO()
     render(complete, max(240.0, measuring_height - bottom + 14.0))
     pending = None

@@ -1,9 +1,11 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React from 'react';
-import { useWebSocket } from '../context/WebSocketContext';
+import { useNotifications } from '../context/WebSocketContext';
 import { X, Bell, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const ToastContainer = () => {
-  const { notifications, removeNotification } = useWebSocket();
+  const ui = useUiLabel();
+  const { notifications, removeNotification } = useNotifications();
 
   if (!notifications.length) return null;
 
@@ -32,14 +34,15 @@ export const ToastContainer = () => {
             {bgIcon}
             <div className="flex-1 min-w-0">
               <h4 className="font-semibold text-sm leading-tight text-white mb-1">
-                {n.title}
+                {ui(n.title, ...(n.titleArgs || []))}
               </h4>
               <p className="text-xs text-theme-muted line-clamp-2">
-                {n.message}
+                {n.customMessage ? n.message : ui(n.message, ...(n.messageArgs || []))}
               </p>
             </div>
             <button
               onClick={() => removeNotification(n.id)}
+              aria-label={ui('Yopish')}
               className="text-theme-muted hover:text-white transition-colors p-1"
             >
               <X className="w-4 h-4" />

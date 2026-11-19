@@ -285,7 +285,8 @@ async def test_receipts_print_jobs_endpoints():
 
     app.dependency_overrides[get_current_user] = lambda: dummy_user
     try:
-        with TestClient(app) as client:
+        # Inspect the saved queue before a worker can consume this fixture.
+        with patch("app.core.printer_queue.start_printer_worker"), TestClient(app) as client:
             # 1. GET /api/v1/receipts/print-jobs/summary
             res_summary = client.get("/api/v1/receipts/print-jobs/summary?restaurant_id=1")
             assert res_summary.status_code == 200

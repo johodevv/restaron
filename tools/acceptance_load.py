@@ -364,7 +364,7 @@ async def load(args, process):
                             pass
                     tb = tb.tb_next
                 result['errors'].append(details)
-            raw.append({'method': method, 'path': path, **row,
+            raw.append({'method': method, 'path': path, 'started_monotonic_seconds': start, **row,
                         **({'trace': trace_events} if args.trace else {})})
             return row, data
         serial = 0
@@ -419,7 +419,10 @@ async def load(args, process):
                         oid = order['id']
                         added = await request('POST', f'/orders/{oid}/add-items', uid,
                             {'items': [{'menu_item_id': 1, 'quantity': 1}]}, f'{serial}-add-{uid}')
-                        sent = await request('POST', f'/orders/{oid}/send-to-kitchen', uid, {}, f'{serial}-send-{uid}')
+                        send_path = f'/orders/{oid}/send-to-kitchen'
+                        if args.screen_mode == 'snapshot':
+                            send_path += '?pos=true'
+                        sent = await request('POST', send_path, uid, {}, f'{serial}-send-{uid}')
                         return added[0], sent[0]
                     flowed = await asyncio.gather(*(flow(uid, created[uid-1][1]) for uid in range(1, count+1)))
                     phases['add'] = summary([f[0] for f in flowed if f])

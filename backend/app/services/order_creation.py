@@ -157,7 +157,8 @@ class OrderCreationService:
 
                     existing_line = next(
                         (it for it in existing_order.items if it.menu_item_id == item_data.menu_item_id
-                         and (it.special_note or None) == (item_data.special_note or None)
+                         and it.added_by_user_id is None
+                           and (it.special_note or None) == (item_data.special_note or None)
                          and (it.portion_size or None) == (item_data.portion_size or None)
                          and not menu_item.is_weighted
                          and it.unit_price == menu_item.price
@@ -636,6 +637,8 @@ class OrderCreationService:
             subtotal += tot_price
 
             order_item = OrderItem(
+                added_by_user_id=current_user.id,
+                added_by_name=current_user.full_name or current_user.username,
                 order_id=order.id,
                 menu_item_id=item_data.menu_item_id,
                 name_snapshot=menu_item.name,

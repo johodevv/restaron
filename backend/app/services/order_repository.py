@@ -12,21 +12,10 @@ from app.models.order import Order, OrderItem
 def loaded_attribute(instance: Any, attr_name: str, default: Any = None) -> Any:
     """SQLAlchemy async da MissingGreenlet xatosini 100% oldini olish:
     Lazy-load yoki expired attribute loaderni chaqirmasdan xotiradan oladi."""
-    if instance is None:
-        return default
-    try:
-        from sqlalchemy import inspect as sa_inspect
-        insp = sa_inspect(instance)
-        if hasattr(insp, "dict") and attr_name in insp.dict:
-            val = insp.dict[attr_name]
-            return val if val is not None else default
-    except Exception:
-        pass
-    d = getattr(instance, "__dict__", {})
-    if attr_name in d:
-        val = d[attr_name]
-        return val if val is not None else default
-    return default
+    # SQLAlchemy stores loaded mapped attributes in the instance dictionary and
+    # removes expired ones. Reading it never invokes a lazy loader.
+    value = getattr(instance, "__dict__", {}).get(attr_name)
+    return default if value is None else value
 
 
 class OrderRepository:

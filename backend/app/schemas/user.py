@@ -79,6 +79,10 @@ class UserResponse(UserBase):
     model_config = {"from_attributes": True}
 
 
+class StaffResponse(UserResponse):
+    has_viewable_credentials: bool
+
+
 class UserPublic(BaseModel):
     """Umumiy foydalanuvchi ma'lumoti"""
     id: int

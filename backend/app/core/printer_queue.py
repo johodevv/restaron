@@ -30,6 +30,7 @@ _printer_locks: Dict[str, asyncio.Lock] = {}
 _busy_printers: Set[str] = set()
 _active_job_ids: Set[int] = set()
 _running_tasks: Set[asyncio.Task] = set()
+_unrecorded_deliveries: Set[int] = set()
 MAX_AUTO_ATTEMPTS = 5
 OPEN_PRINT_STATES = ('pending', 'printing', 'uncertain', 'paused')
 TRANSPORT_OPTIONS = ('cut_paper', 'codepage', 'font_size', 'char_spacing', 'line_spacing', 'print_document')
@@ -147,31 +148,36 @@ async def enqueue_print_job(
     return job
 
 
+async def _claim_in_transaction(session, job_ids):
+    from app.models.order import Order
+    order_exists = select(Order.id).where(
+        Order.id == PrintJob.order_id,
+        Order.restaurant_id == PrintJob.restaurant_id).exists()
+    claimed = await session.execute(update(PrintJob).where(
+        PrintJob.id.in_(job_ids), PrintJob.status == 'pending',
+        or_(PrintJob.order_id.is_(None), order_exists)
+    ).values(status='printing').returning(PrintJob))
+    jobs = list(claimed.scalars())
+    if len(jobs) != len(job_ids):
+        # Only an invalid pending reference is quarantined. A competing
+        # worker's printing/done/uncertain/paused job must remain untouched.
+        await session.execute(update(PrintJob).where(
+            PrintJob.id.in_(job_ids), PrintJob.status == 'pending',
+            PrintJob.order_id.is_not(None), ~order_exists,
+        ).values(status='uncertain', alerted=True,
+            last_error='Eski printer vazifasining buyurtmasi topilmadi. Avtomatik chop etish to‘xtatildi.'
+        ).returning(PrintJob.id))
+    return jobs
+
+
 async def _claim_print_jobs(job_ids):
     """Durably claim a bounded set of idle physical-printer heads in one commit."""
     from app.core.database import write_session
-    from app.models.order import Order
     job_ids = list(dict.fromkeys(job_ids))
     if not job_ids:
         return []
     async with write_session(priority=True) as session:
-        order_exists = select(Order.id).where(
-            Order.id == PrintJob.order_id,
-            Order.restaurant_id == PrintJob.restaurant_id).exists()
-        claimed = await session.execute(update(PrintJob).where(
-            PrintJob.id.in_(job_ids), PrintJob.status == 'pending',
-            or_(PrintJob.order_id.is_(None), order_exists)
-        ).values(status='printing').returning(PrintJob))
-        jobs = list(claimed.scalars())
-        if len(jobs) != len(job_ids):
-            # Only an invalid pending reference is quarantined. A competing
-            # worker's printing/done/uncertain/paused job must remain untouched.
-            await session.execute(update(PrintJob).where(
-                PrintJob.id.in_(job_ids), PrintJob.status == 'pending',
-                PrintJob.order_id.is_not(None), ~order_exists,
-            ).values(status='uncertain', alerted=True,
-                last_error='Eski printer vazifasining buyurtmasi topilmadi. Avtomatik chop etish to‘xtatildi.'
-            ).returning(PrintJob.id))
+        jobs = await _claim_in_transaction(session, job_ids)
         # The claim and its order/restaurant check are durable before transport.
         await session.commit()
         for job in jobs:
@@ -179,7 +185,7 @@ async def _claim_print_jobs(job_ids):
         return jobs
 
 
-async def _execute_print_job(job_id: int, *, claimed_job=None):
+async def _execute_print_job(job_id: int, *, claimed_job=None, worker_claims=None):
     """Transport follows a durable claim; completion retains its own durable commit."""
     from app.core.database import write_session
     from app.core.printer_service import async_print_to_windows_printer
@@ -219,6 +225,7 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
     should_send_alert = False
     should_send_ok = False
     pending_count = 0
+    next_job = None
 
     async with write_session(priority=True) as session:
         if success:
@@ -230,6 +237,18 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
                 return
             from app.core.kitchen_history import acknowledge_kitchen_archive
             await acknowledge_kitchen_archive(session, job_id, queued_options)
+            if worker_claims is not None and _running and not already_alerted:
+                # Commit this delivery and reserve the next FIFO head together.
+                # A pending retry, paused job, or alias with an older head still wins.
+                ready = await eligible_print_jobs(session, datetime.now(timezone.utc))
+                printer_key = get_printer_key(printer_name)
+                next_id = next((row.id for row in ready if get_printer_key(row.printer_name) == printer_key), None)
+                if next_id is not None:
+                    claimed = await _claim_in_transaction(session, [next_id])
+                    next_job = claimed[0] if claimed else None
+                    if next_job is not None:
+                        # A commit or session close may fail after the DB accepted it.
+                        worker_claims.add(next_id)
             if already_alerted:
                 should_send_ok = True
                 logger.info(f"PrintJob #{job_id} muvaffaqiyatli chop etildi (alert holati yechildi)")
@@ -270,6 +289,8 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
 
         await session.commit()
         record_print_phase(job_id, 'completion_commit')
+        if next_job is not None:
+            record_print_phase(next_job.id, 'claim_commit')
 
     # 4. WebSocket xabarlari
     try:
@@ -295,48 +316,67 @@ async def _execute_print_job(job_id: int, *, claimed_job=None):
             )
     except Exception as ws_err:
         logger.warning(f"PrintJob WebSocket xabarnomasida xatolik: {ws_err}")
+    return next_job
 
 
 async def _run_job_wrapper(job_id: int, printer_key: str, claimed_job=None):
     """Printerni bloklab ishni bajaradi, so'ngra qulfni bo'shatadi va navbatni uyg'otadi"""
     lock = get_printer_lock(printer_key)
+    worker_claims = {job_id}
     try:
         async with lock:
-            await _execute_print_job(job_id, claimed_job=claimed_job)
+            while True:
+                following = await _execute_print_job(job_id, claimed_job=claimed_job, worker_claims=worker_claims)
+                if following is None:
+                    break
+                _active_job_ids.discard(job_id)
+                worker_claims.discard(job_id)
+                claimed_job = following
+                job_id = following.id
+                _active_job_ids.add(job_id)
     except Exception as e:
         logger.error(f"Job #{job_id} ({printer_key}) bajarishda xatolik: {e}")
+        _unrecorded_deliveries.update(worker_claims)
     finally:
         _busy_printers.discard(printer_key)
         _active_job_ids.discard(job_id)
         wake_printer_worker()
 
 
+async def _recover_queue_on_startup():
+    from app.core.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            update(PrintJob)
+            .where(PrintJob.status == "printing")
+            .values(status="uncertain", alerted=True,
+                    last_error="Server chek uzatilayotganda to'xtagan. Chek chiqqanini tekshiring")
+        )
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        await session.execute(
+            delete(PrintJob)
+            .where(PrintJob.status == "done", func.coalesce(PrintJob.printed_at, PrintJob.created_at) < cutoff)
+        )
+        await session.commit()
+    _unrecorded_deliveries.clear()
+
+
 async def _worker_loop():
     """Asosiy fon vazifasi (worker)"""
     logger.info("Printer retry queue worker ishga tushdi")
+    from app.core.database import AsyncSessionLocal
 
     # 5. Startda tozalash va tiklash
-    try:
-        from app.core.database import AsyncSessionLocal
-        async with AsyncSessionLocal() as session:
-            # Startda uzatish natijasi noma'lum ishlarni operator tekshiruviga o'tkaz
-            await session.execute(
-                update(PrintJob)
-                .where(PrintJob.status == "printing")
-                .values(status="uncertain", alerted=True,
-                        last_error="Server chek uzatilayotganda to'xtagan. Chek chiqqanini tekshiring")
-            )
-            # done ishlarni 7 kundan keyin o'chir (startda)
-            cutoff = datetime.now(timezone.utc) - timedelta(days=7)
-            await session.execute(
-                delete(PrintJob)
-                .where(PrintJob.status == "done", func.coalesce(PrintJob.printed_at, PrintJob.created_at) < cutoff)
-            )
-            await session.commit()
-            logger.info("Printer worker: start tozalash yakunlandi (printing->uncertain belgilandi, 7+ kunlik done o'chirildi)")
-    except Exception as e:
-        logger.error(f"Printer worker start tozalashda xatolik: {e}")
+    while _running:
+        try:
+            await _recover_queue_on_startup()
+            break
+        except Exception as e:
+            logger.error(f"Printer worker start tozalashda xatolik: {e}")
+            await asyncio.sleep(2)
 
+    wake_printer_worker()
     while _running:
         try:
             wake_evt = get_wake_event()
@@ -349,6 +389,19 @@ async def _worker_loop():
 
             if not _running:
                 break
+
+            # A failed completion commit must never trigger a second physical send.
+            # Retry only the status update when the database becomes writable again.
+            if _unrecorded_deliveries:
+                from app.core.database import write_session
+                interrupted = set(_unrecorded_deliveries)
+                async with write_session(priority=True) as session:
+                    await session.execute(update(PrintJob).where(
+                        PrintJob.id.in_(interrupted), PrintJob.status == 'printing'
+                    ).values(status='uncertain', alerted=True,
+                             last_error="Chek natijasi saqlanmadi. Chop etilganini tekshiring"))
+                    await session.commit()
+                _unrecorded_deliveries.difference_update(interrupted)
 
             now = datetime.now(timezone.utc)
             async with AsyncSessionLocal() as session:

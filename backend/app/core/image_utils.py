@@ -12,8 +12,6 @@ Shuning uchun har bir rasm saqlashdan oldin:
   * EXIF burilishi to'g'rilanadi (telefonda yonboshlab chiqmasin);
   * ortiqcha EXIF ma'lumotlari olib tashlanadi.
 
-Sifat ataylab JUDA past qilinmagan: 1400 nuqta + 82% sifat — ekranda
-ko'z bilan farqi bilinmaydi, lekin hajmi o'nlab barobar kichrayadi.
 """
 import io
 import logging
@@ -23,9 +21,9 @@ logger = logging.getLogger(__name__)
 
 # Rasmning eng uzun tomoni (nuqta). Saytdagi eng katta kartochka ~500px,
 # Retina ekranlar uchun 2 barobar zaxira bilan olingan.
-MAX_SIDE = 1400
-# JPEG sifati: 82 — ko'z bilan farqi sezilmaydigan chegara.
-QUALITY = 82
+MAX_SIDE = 1024
+# JPEG kodlash sifati.
+QUALITY = 78
 # Shaffof (alpha) rasm PNG bo'lib qoladi, lekin u ham kichraytiriladi.
 PNG_MAX_SIDE = 1000
 

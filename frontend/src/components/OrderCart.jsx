@@ -1,3 +1,4 @@
+import { useUiLabel } from '../context/LanguageContext';
 import React, { useState } from 'react';
 import {
   Printer,
@@ -59,6 +60,7 @@ export const OrderCart = ({
   kitchenNote = '',
   kitchenSendSuccess = false,
 }) => {
+  const ui = useUiLabel();
   const { user, isAdmin, isCashier, canCheckout: authCanCheckout } = useAuth();
   const [qtyModalItem, setQtyModalItem] = useState(null);
   const [qtyInput, setQtyInput] = useState('');
@@ -91,7 +93,7 @@ export const OrderCart = ({
               ) : (
                 <Bike className="w-4 h-4 text-cyan-400 shrink-0" />
               )}
-              <span className="font-extrabold text-white truncate text-xs sm:text-sm">{customerInfo.name || 'Mijoz'}</span>
+              <span className="font-extrabold text-white truncate text-xs sm:text-sm">{customerInfo.name || ui('Mijoz')}</span>
               {customerInfo.phone && (
                 <span className="font-mono text-slate-400 text-xs shrink-0">({customerInfo.phone})</span>
               )}
@@ -106,20 +108,20 @@ export const OrderCart = ({
 
         {/* Table column headers (Ofitsiant paneli andozasida) */}
         <div className="grid grid-cols-12 text-xs sm:text-sm font-black text-slate-300 bg-slate-950/70 px-3 sm:px-4 py-2 border-b border-slate-800 uppercase tracking-wider shrink-0 select-none">
-          <span className="col-span-5">Taom nomi</span>
-          <span className="col-span-2 text-right">Narxi</span>
-          <span className="col-span-2 text-center">Soni</span>
-          <span className="col-span-2 text-right">Jami</span>
+          <span className="col-span-5">{ui("Taom nomi")}</span>
+          <span className="col-span-2 text-right">{ui("Narxi")}</span>
+          <span className="col-span-2 text-center">{ui("Soni")}</span>
+          <span className="col-span-2 text-right">{ui("Jami")}</span>
           <span className="col-span-1 text-center"></span>
         </div>
 
         {/* ── Items List: Ofitsiant paneli kabi qulay va aniq ── */}
         {orderLoading ? (
-          <div className="p-8 text-center text-xs sm:text-sm font-bold text-slate-400">Yuklanmoqda...</div>
+          <div className="p-8 text-center text-xs sm:text-sm font-bold text-slate-400">{ui("Yuklanmoqda...")}</div>
         ) : items.length === 0 ? (
           <div className="p-8 text-center text-slate-400 space-y-1">
-            <p className="font-extrabold text-white text-sm sm:text-base">Ushbu buyurtmada hali taom yo'q</p>
-            <p className="text-xs text-slate-400">O'ng tomondagi menyudan taomlarni tanlang</p>
+            <p className="font-extrabold text-white text-sm sm:text-base">{ui("Ushbu buyurtmada hali taom yo'q")}</p>
+            <p className="text-xs text-slate-400">{ui("O'ng tomondagi menyudan taomlarni tanlang")}</p>
           </div>
         ) : (
           <div className="divide-y divide-slate-800/60">
@@ -138,7 +140,7 @@ export const OrderCart = ({
                   {/* Name & time & status */}
                   <div className="col-span-5 pr-1 min-w-0">
                     <p className="font-extrabold text-white text-xs sm:text-sm leading-tight truncate">
-                      {it.menu_item_name || it.name || 'Taom'}
+                      {it.menu_item_name || it.name || ui('Taom')}
                     </p>
 
                     <div className="flex items-center gap-1 flex-wrap mt-0.5 text-[10px] sm:text-[11px] font-semibold text-slate-400 font-mono leading-none">
@@ -147,7 +149,7 @@ export const OrderCart = ({
                         <button
                           type="button"
                           onClick={() => onOpenWeightModal && onOpenWeightModal(it)}
-                          title="Summasini kiritish"
+                          title={ui("Summasini kiritish")}
                           className={`px-1.5 py-0.5 rounded text-[10px] font-black transition-all active:scale-95 inline-block ${priced
                               ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/50'
                               : 'bg-red-600 text-white border border-red-400 animate-pulse'
@@ -156,7 +158,7 @@ export const OrderCart = ({
                           {priced
                             ? `💰 ${Math.round(lineTotal).toLocaleString('uz-UZ')}` +
                             (it.weight ? `·${it.weight}${it.unit || 'kg'}` : '')
-                            : "💰 Narx yo'q"}
+                            : ui("💰 Narx yo'q")}
                         </button>
                       )}
 
@@ -165,13 +167,13 @@ export const OrderCart = ({
                         <button
                           type="button"
                           onClick={() => onOpenSizeModal && onOpenSizeModal(it)}
-                          title="Hajm / o'lchamni kiritish"
+                          title={ui("Hajm / o'lchamni kiritish")}
                           className={`px-1.5 py-0.5 rounded text-[10px] font-black transition-all active:scale-95 inline-block ${it.portion_size
                               ? 'bg-amber-500/25 text-amber-300 border border-amber-500/50'
                               : 'bg-slate-800 text-slate-400 border border-dashed border-slate-600 hover:text-amber-300'
                             }`}
                         >
-                          {it.portion_size ? `📏 ${it.portion_size}` : "📏 Hajm"}
+                          {it.portion_size ? `📏 ${it.portion_size}` : ui("📏 Hajm")}
                         </button>
                       )}
 
@@ -184,9 +186,9 @@ export const OrderCart = ({
                           <span className="text-emerald-400 font-bold">{fresh}✦</span>
                         </>
                       ) : sent > 0 ? (
-                        <span className="text-amber-400 font-bold">Oshxonada♨️</span>
+                        <span className="text-amber-400 font-bold">{ui("Oshxonada♨️")}</span>
                       ) : (
-                        <span className="text-emerald-400 font-bold">Yangi✦</span>
+                        <span className="text-emerald-400 font-bold">{ui("Yangi✦")}</span>
                       )}
                     </div>
                   </div>
@@ -202,7 +204,7 @@ export const OrderCart = ({
                       type="button"
                       onClick={() => onUpdateQuantity && onUpdateQuantity(it, -1)}
                       className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-xs active:scale-90 shadow-sm shrink-0"
-                      title="Kamaytirish"
+                      title={ui("Kamaytirish")}
                     >
                       -
                     </button>
@@ -212,7 +214,7 @@ export const OrderCart = ({
                         setQtyInput(String(it.quantity || 1));
                       }}
                       className="text-xs sm:text-sm font-black text-white w-4 sm:w-5 text-center font-mono cursor-pointer hover:bg-slate-800 rounded py-0.5 select-none shrink-0"
-                      title="Sonini kiritish uchun bosing"
+                      title={ui("Sonini kiritish uchun bosing")}
                     >
                       {it.quantity}
                     </span>
@@ -220,7 +222,7 @@ export const OrderCart = ({
                       type="button"
                       onClick={() => onUpdateQuantity && onUpdateQuantity(it, 1)}
                       className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-xs active:scale-90 shadow-sm shrink-0"
-                      title="Ko'paytirish"
+                      title={ui("Ko'paytirish")}
                     >
                       +
                     </button>
@@ -237,7 +239,7 @@ export const OrderCart = ({
                       type="button"
                       onClick={() => onRemoveItem && onRemoveItem(it.id)}
                       className="p-1 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 active:scale-90 transition-all"
-                      title="Taomni o'chirish"
+                      title={ui("Taomni o'chirish")}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -255,7 +257,7 @@ export const OrderCart = ({
         {kitchenSendSuccess && (
           <div className="p-1 mb-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 font-bold text-xs text-center flex items-center justify-center gap-1.5 animate-bounce-subtle">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>✅ Buyurtma oshxonaga chop etildi!</span>
+            <span>{ui("✅ Buyurtma oshxonaga chop etildi!")}</span>
           </div>
         )}
 
@@ -263,22 +265,22 @@ export const OrderCart = ({
         {hasUnpricedWeighted && (
           <div className="p-1 mb-0.5 rounded-lg bg-red-950/70 border border-red-600 text-red-200 font-bold text-[11px] flex items-center gap-1">
             <span className="text-xs shrink-0 leading-none">💰</span>
-            <span className="truncate">Narxi kiritilmagan taom bor!</span>
+            <span className="truncate">{ui("Narxi kiritilmagan taom bor!")}</span>
           </div>
         )}
 
         {/* Subtotal & Service fee & Total compact summary (Ixcham 2 qator) */}
         <div className="bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-800 text-xs">
           <div className="flex items-center justify-between text-slate-300 pb-1 border-b border-slate-800/80 text-[11px] sm:text-xs font-medium">
-            <span>Taomlar: <strong className="text-white font-mono">{Math.round(subtotal).toLocaleString('uz-UZ')}</strong></span>
+            <span>{ui("Taomlar:")} <strong className="text-white font-mono">{Math.round(subtotal).toLocaleString('uz-UZ')}</strong></span>
             {(isDineIn || order?.order_type === 'delivery') && (
-              <span>{isDineIn ? 'Xizmat' : 'Dastavka'}{serviceFeePercent > 0 && ` (${serviceFeePercent}%)`}: <strong className="text-amber-300 font-mono">{Math.round(serviceFeeAmount).toLocaleString('uz-UZ')}</strong></span>
+              <span>{isDineIn ? ui('Xizmat') : ui('Dastavka')}{serviceFeePercent > 0 && ` (${serviceFeePercent}%)`}: <strong className="text-amber-300 font-mono">{Math.round(serviceFeeAmount).toLocaleString('uz-UZ')}</strong></span>
             )}
           </div>
           <div className="flex items-center justify-between pt-1">
-            <span className="font-black text-white text-xs uppercase tracking-wider">Jami hisob:</span>
+            <span className="font-black text-white text-xs uppercase tracking-wider">{ui("Jami hisob:")}</span>
             <span className="text-emerald-400 text-base sm:text-lg font-mono font-black">
-              {Math.round(total).toLocaleString('uz-UZ')} so'm
+              {Math.round(total).toLocaleString('uz-UZ')} {ui("so'm")}
             </span>
           </div>
         </div>
@@ -293,7 +295,7 @@ export const OrderCart = ({
             className={`min-h-[38px] py-1 px-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-black text-xs sm:text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-1.5 ${!canCheckout ? 'col-span-2' : ''}`}
           >
             <Printer className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{sendingToKitchen ? 'Chop...' : '🔥 Tasdiqlash'}</span>
+            <span className="truncate">{sendingToKitchen ? ui('Chop...') : ui('🔥 Tasdiqlash')}</span>
           </button>
 
           {/* To'landi va stolni bo'shatish (Checkout) — FAKAT Admin / Kassir */}
@@ -305,7 +307,7 @@ export const OrderCart = ({
               className="min-h-[38px] py-1 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black text-xs sm:text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">✅ To'landi</span>
+              <span className="truncate">{ui("✅ To'landi")}</span>
             </button>
           )}
 
@@ -315,7 +317,7 @@ export const OrderCart = ({
             onClick={onOpenKitchenNote}
             className={`min-h-[32px] py-1 px-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/40 text-teal-300 font-bold text-[11px] sm:text-xs transition-all truncate flex items-center justify-center gap-1 ${!canCheckout ? 'col-span-2' : ''}`}
           >
-            <span>💬 Izoh</span>
+            <span>{ui("💬 Izoh")}</span>
             {kitchenNote && <span className="text-teal-200">✓</span>}
           </button>
 
@@ -328,7 +330,7 @@ export const OrderCart = ({
               className="min-h-[32px] py-1 px-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 disabled:opacity-40 text-sky-300 font-bold text-[11px] sm:text-xs transition-all active:scale-95 flex items-center justify-center gap-1"
             >
               <Receipt className="w-3 h-3 shrink-0" />
-              <span className="truncate">{printingBill ? 'Chop...' : '🧾 Chek'}</span>
+              <span className="truncate">{printingBill ? ui('Chop...') : ui('🧾 Chek')}</span>
             </button>
           )}
         </div>
@@ -342,7 +344,7 @@ export const OrderCart = ({
               <div className="flex items-center gap-1.5 min-w-0 pr-2">
                 <Hash className="w-4 h-4 text-emerald-400 shrink-0" />
                 <h4 className="text-white font-extrabold text-sm truncate">
-                  {qtyModalItem.menu_item_name || qtyModalItem.name || 'Taom soni'}
+                  {qtyModalItem.menu_item_name || qtyModalItem.name || ui('Taom soni')}
                 </h4>
               </div>
               <button
@@ -356,10 +358,10 @@ export const OrderCart = ({
 
             {/* Raqam oynasi */}
             <div className="mb-3 text-center">
-              <span className="text-[11px] text-slate-400 block font-bold mb-1">Buyurtma miqdori:</span>
+              <span className="text-[11px] text-slate-400 block font-bold mb-1">{ui("Buyurtma miqdori:")}</span>
               <div className="text-3xl font-black font-mono text-emerald-400 bg-slate-950 py-2.5 rounded-2xl border border-slate-800 flex items-center justify-center gap-1.5">
                 <span>{qtyInput || '0'}</span>
-                <span className="text-xs text-slate-400 font-sans font-medium">{qtyModalItem.unit || 'ta'}</span>
+                <span className="text-xs text-slate-400 font-sans font-medium">{qtyModalItem.unit || ui('ta')}</span>
               </div>
             </div>
 
@@ -419,7 +421,7 @@ export const OrderCart = ({
                 onClick={() => setQtyModalItem(null)}
                 className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 transition-colors"
               >
-                Bekor
+                {ui("Bekor")}
               </button>
               <button
                 type="button"
@@ -437,7 +439,7 @@ export const OrderCart = ({
                 }}
                 className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-black text-xs text-white shadow-md shadow-emerald-600/30 active:scale-95 transition-all"
               >
-                Saqlash
+                {ui("Saqlash")}
               </button>
             </div>
           </div>

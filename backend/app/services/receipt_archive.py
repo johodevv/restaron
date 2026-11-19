@@ -69,10 +69,20 @@ class ReceiptArchiveService:
 
         if search:
             s_fmt = f"%{search.strip()}%"
+            import re
+            from sqlalchemy import and_, func
+            location = []
+            match = re.fullmatch(r"(.+?)\s+#?(\d+)", search.strip())
+            if match:
+                zone, number = match.groups()
+                normalized = func.replace(func.replace(ReceiptArchive.table_name, 'N#', ''), '#', '')
+                location.append(or_(normalized.ilike(f"{zone} {number}"),
+                    and_(ReceiptArchive.hall_name.ilike(zone), or_(func.trim(normalized) == number,
+                    func.trim(normalized).like(f"{number} (%")))))
             query = query.where(
-                or_(
+                or_(*location,
                     ReceiptArchive.receipt_number.ilike(s_fmt),
-                    ReceiptArchive.table_name.ilike(s_fmt),
+                    *([] if location else [ReceiptArchive.table_name.ilike(s_fmt)]),
                     ReceiptArchive.waiter_name.ilike(s_fmt),
                     ReceiptArchive.hall_name.ilike(s_fmt),
                 )

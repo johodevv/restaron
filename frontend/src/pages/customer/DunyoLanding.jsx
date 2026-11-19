@@ -1,3 +1,5 @@
+import LanguageSelect from '../../components/LanguageSelect';
+import { useLanguage } from '../../context/LanguageContext';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   UtensilsCrossed,
@@ -15,6 +17,7 @@ import { preloadImages, collectImageUrls } from '../../utils/preloadImages';
 import { useWebSocket } from '../../context/WebSocketContext';
 
 export const DunyoLanding = ({ onOpenLogin }) => {
+  const { ui, getLocalizedName, getLocalizedDesc } = useLanguage();
   const [menuGroups, setMenuGroups] = useState([]);
   const [activeCatId, setActiveCatId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -70,10 +73,10 @@ export const DunyoLanding = ({ onOpenLogin }) => {
     return menuGroups.flatMap((group) =>
       group.items.map((item) => ({
         ...item,
-        categoryName: group.name,
+        categoryName: getLocalizedName(group),
       }))
     );
-  }, [menuGroups]);
+  }, [menuGroups, getLocalizedName]);
 
   // Faol kategoriya ob'ekti
   const activeGroup = useMemo(() => {
@@ -88,17 +91,17 @@ export const DunyoLanding = ({ onOpenLogin }) => {
       const q = searchQuery.toLowerCase().trim();
       return allDishes.filter(
         (dish) =>
-          dish.name.toLowerCase().includes(q) ||
-          (dish.description && dish.description.toLowerCase().includes(q))
+          getLocalizedName(dish).toLowerCase().includes(q) || dish.name.toLowerCase().includes(q) ||
+          getLocalizedDesc(dish).toLowerCase().includes(q)
       );
     }
     return activeGroup
       ? activeGroup.items.map((item) => ({
           ...item,
-          categoryName: activeGroup.name,
+          categoryName: getLocalizedName(activeGroup),
         }))
       : [];
-  }, [searchQuery, allDishes, activeGroup]);
+  }, [searchQuery, allDishes, activeGroup, getLocalizedName, getLocalizedDesc]);
 
   // O'ng vitrina uchun menyudagi birinchi 3 ta rasmli sara taom
   const showcaseDishes = useMemo(() => {
@@ -123,29 +126,30 @@ export const DunyoLanding = ({ onOpenLogin }) => {
             {/* Logotip va manzil / ish vaqti */}
             <div className="flex items-center gap-2.5 sm:gap-3">
               <img
-                src="/dunyo-logo.png"
-                alt="Dunyo Choyxonasi"
+                src="/dunyo-logo-512.webp"
+                alt={ui("Dunyo Choyxonasi")}
                 className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-amber-500/50 shadow-md shadow-amber-500/20 shrink-0"
               />
               <div>
                 <span className="font-extrabold text-white text-base sm:text-lg tracking-tight block leading-tight font-sans">
-                  Dunyo Choyxonasi
+                  {ui("Dunyo Choyxonasi")}
                 </span>
                 <span className="text-[11px] sm:text-xs text-amber-400 font-medium block leading-tight mt-0.5 font-sans">
-                  Xorazm, Xiva • 09:00–23:00
+                  {ui("Xorazm, Xiva • 09:00–23:00")}
                 </span>
               </div>
             </div>
 
+            <div className="ml-auto shrink-0"><LanguageSelect /></div>
             {/* Yashil qo'ng'iroq qilish tugmasi */}
             <a
               href="tel:+998884593400"
               className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl flex items-center gap-2 shadow-md shadow-emerald-950/40 transition-all font-sans shrink-0"
-              title="Qo'ng'iroq qilish"
+              title={ui("Qo'ng'iroq qilish")}
             >
               <PhoneCall className="w-4 h-4 shrink-0" />
               <span>
-                <span className="hidden sm:inline">Qo'ng'iroq: </span>
+                <span className="hidden sm:inline">{ui("Qo'ng'iroq:")} </span>
                 +998 88 459 34 00
               </span>
             </a>
@@ -158,7 +162,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
           <div className="absolute inset-0 z-0">
             <img
               src="/dunyo-hall.png"
-              alt="Dunyo Choyxonasi Zali"
+              alt={ui("Dunyo Choyxonasi Zali")}
               className="w-full h-full object-cover opacity-20 filter blur-[2px] scale-105"
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#120e0a] via-[#120e0a]/95 to-[#120e0a]/80" />
@@ -169,36 +173,36 @@ export const DunyoLanding = ({ onOpenLogin }) => {
             {/* Chap tomondagi boy milliy info-blok */}
             <div className="flex items-start gap-4 max-w-2xl">
               <img
-                src="/dunyo-logo.png"
-                alt="Dunyo Choyxonasi Logotipi"
+                src="/dunyo-logo-512.webp"
+                alt={ui("Dunyo Choyxonasi Logotipi")}
                 className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-amber-400/80 shadow-2xl shadow-amber-500/30 shrink-0 hidden sm:block"
               />
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-black uppercase tracking-wider shadow-sm">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>DUNYO CHOYXONASI — XIVA</span>
+                  <span>{ui("DUNYO CHOYXONASI — XIVA")}</span>
                 </div>
 
                 <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-white tracking-tight leading-snug font-sans">
-                  Mazali milliy taomlar, issiq kaboblar va fayzli oilaviy dasturxon
+                  {ui("Mazali milliy taomlar, issiq kaboblar va fayzli oilaviy dasturxon")}
                 </h1>
 
                 {/* 3 ta chiroyli info-kapsula */}
                 <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/[0.08] text-zinc-300 font-medium">
                     <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Xorazm, Xiva</span>
+                    <span>{ui("Xorazm, Xiva")}</span>
                   </div>
                   <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/[0.08] text-zinc-300 font-medium">
                     <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Har kuni: 09:00 – 23:00</span>
+                    <span>{ui("Har kuni: 09:00 – 23:00")}</span>
                   </div>
                   <a
                     href="tel:+998884593400"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 hover:text-white hover:bg-amber-500/20 transition-colors font-semibold"
                   >
                     <PhoneCall className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Dastavka va Bron: +998 88 459 34 00</span>
+                    <span>{ui("Dastavka va Bron: +998 88 459 34 00")}</span>
                   </a>
                 </div>
               </div>
@@ -212,18 +216,18 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                     key={dish.id}
                     onClick={() => setSelectedDish(dish)}
                     className="group relative w-24 h-28 rounded-2xl overflow-hidden border border-amber-500/30 bg-[#1a1d24] shadow-lg cursor-pointer hover:border-amber-400 hover:scale-105 transition-all"
-                    title={`${dish.name} - ${dish.price?.toLocaleString()} so'm`}
+                    title={`${getLocalizedName(dish)} - ${dish.price?.toLocaleString()}${ui(" so'm")}`}
                   >
                     <img
                       src={dish.image_url}
-                      alt={dish.name}
+                      alt={getLocalizedName(dish)}
                       loading="lazy"
                       decoding="async"
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent flex flex-col justify-end p-1.5">
                       <span className="text-[10px] font-bold text-white line-clamp-1 leading-tight">
-                        {dish.name}
+                        {getLocalizedName(dish)}
                       </span>
                       <span className="text-[10px] font-black text-amber-400 font-sans">
                         {dish.price?.toLocaleString()}
@@ -244,7 +248,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-400/80" />
               <input
                 type="text"
-                placeholder="Menyudan taom qidirish..."
+                placeholder={ui("Menyudan taom qidirish...")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-9 py-2 rounded-xl bg-[#181b22] border border-[#262b36] text-white placeholder-zinc-500 text-sm focus:outline-none focus:border-amber-500/80 focus:ring-1 focus:ring-amber-500/30 transition-all font-sans"
@@ -253,7 +257,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                 <button
                   onClick={() => setSearchQuery('')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
-                  title="Tozalash"
+                  title={ui("Tozalash")}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -277,7 +281,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                         : 'bg-[#181b22]/90 hover:bg-[#20242e] text-zinc-300 hover:text-white border border-white/[0.08] hover:border-amber-500/40'
                     }`}
                   >
-                    <span>{cat.name}</span>
+                    <span>{getLocalizedName(cat)}</span>
                     <span
                       className={`text-[10px] sm:text-[11px] px-1.5 py-0.2 rounded-full font-black ${
                         active
@@ -302,13 +306,13 @@ export const DunyoLanding = ({ onOpenLogin }) => {
               <div className="w-2 h-5 rounded-full bg-gradient-to-b from-amber-400 to-orange-500" />
               <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
                 {searchQuery.trim()
-                  ? `Qidiruv natijalari: "${searchQuery}"`
+                  ? ui("Qidiruv natijalari: \"{0}\"", searchQuery)
                   : activeGroup
-                  ? activeGroup.name
-                  : 'Taomlar'}
+                  ? getLocalizedName(activeGroup)
+                  : ui('Taomlar')}
               </h2>
               <span className="text-xs font-bold text-amber-400/90 ml-1">
-                ({displayedDishes.length} xil)
+                ({displayedDishes.length} {ui("xil)")}
               </span>
             </div>
             {searchQuery && (
@@ -316,7 +320,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                 onClick={() => setSearchQuery('')}
                 className="text-xs text-amber-400 hover:underline font-bold"
               >
-                Kategoriyaga qaytish
+                {ui("Kategoriyaga qaytish")}
               </button>
             )}
           </div>
@@ -334,15 +338,15 @@ export const DunyoLanding = ({ onOpenLogin }) => {
             <div className="text-center py-16 bg-[#181b22] border border-[#262b36] rounded-2xl p-6 my-6">
               <p className="text-zinc-400 text-sm">
                 {searchQuery
-                  ? `"${searchQuery}" bo'yicha hech qanday taom topilmadi.`
-                  : "Bu bo'limda hozircha taomlar mavjud emas."}
+                  ? ui("\"{0}\" bo'yicha hech qanday taom topilmadi.", searchQuery)
+                  : ui("Bu bo'limda hozircha taomlar mavjud emas.")}
               </p>
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
                   className="mt-3 px-4 py-1.5 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold transition-all"
                 >
-                  Qidiruvni tozalash
+                  {ui("Qidiruvni tozalash")}
                 </button>
               )}
             </div>
@@ -360,7 +364,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                       <>
                         <img
                           src={item.image_url}
-                          alt={item.name}
+                          alt={getLocalizedName(item)}
                           loading="lazy"
                           decoding="async"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -374,17 +378,17 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                         {/* Orqa fon nur effekti */}
                         <div className="absolute -top-10 -right-10 w-28 h-28 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
                         <img
-                          src="/dunyo-logo.png"
-                          alt="Dunyo Choyxonasi"
+                          src="/dunyo-logo-512.webp"
+                          alt={ui("Dunyo Choyxonasi")}
                           loading="lazy"
                           decoding="async"
                           className="w-12 h-12 rounded-full object-cover border border-amber-500/40 shadow-md shadow-amber-500/20 mb-1.5 shrink-0"
                         />
                         <span className="text-xs sm:text-sm font-black text-amber-100/90 line-clamp-1 tracking-wide font-sans">
-                          {item.name}
+                          {getLocalizedName(item)}
                         </span>
                         <span className="text-[10px] text-amber-400/70 font-semibold tracking-wider uppercase mt-0.5 font-sans">
-                          Dunyo Choyxonasi
+                          {ui("Dunyo Choyxonasi")}
                         </span>
                       </div>
                     )}
@@ -393,7 +397,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                     {item.is_featured && (
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 text-[10px] font-black tracking-wide uppercase shadow-md flex items-center gap-1">
                         <Flame className="w-3 h-3 fill-slate-950" />
-                        <span>Tavsiya</span>
+                        <span>{ui("Tavsiya")}</span>
                       </span>
                     )}
                   </div>
@@ -401,29 +405,29 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                   {/* O'rta qism: Nomi va taom tavsifi (Kategoriya nomi takrorlanmagan!) */}
                   <div className="p-3 sm:p-3.5 flex flex-col flex-1">
                     <h3 className="font-bold text-white text-sm sm:text-base line-clamp-1 group-hover:text-amber-400 transition-colors font-sans">
-                      {item.name}
+                      {getLocalizedName(item)}
                     </h3>
 
                     {/* Tavsif agar bo'lsa chiqadi, bo'lmasa ishtahani ochuvchi yangi tayyorlanadi belgisi */}
-                    {item.description ? (
+                    {getLocalizedDesc(item) ? (
                       <p className="text-xs text-zinc-400 line-clamp-2 mt-1 min-h-[2rem] leading-relaxed font-sans">
-                        {item.description}
+                        {getLocalizedDesc(item)}
                       </p>
                     ) : (
                       <p className="text-xs text-amber-400/70 flex items-center gap-1.5 mt-1 min-h-[2rem] font-sans">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 inline-block"></span>
-                        <span>Yangi tayyorlanadi • Buyurtma asosida</span>
+                        <span>{ui("Yangi tayyorlanadi • Buyurtma asosida")}</span>
                       </p>
                     )}
 
                     {/* Pastki qism: Chiroyli narx kapsulasi va "Ko'rish ->" belgisi */}
                     <div className="mt-auto pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-1">
                       <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-black text-xs sm:text-sm font-sans tracking-tight">
-                        {item.price?.toLocaleString()} so'm
+                        {item.price?.toLocaleString()} {ui("so'm")}
                       </span>
 
                       <span className="text-[11px] sm:text-xs text-zinc-400 group-hover:text-amber-400 flex items-center gap-0.5 font-bold transition-colors">
-                        <span>Ko'rish</span>
+                        <span>{ui("Ko'rish")}</span>
                         <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                       </span>
                     </div>
@@ -449,7 +453,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
             <button
               onClick={() => setSelectedDish(null)}
               className="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/70 hover:bg-black text-white transition-colors border border-white/10"
-              title="Yopish"
+              title={ui("Yopish")}
             >
               <X className="w-5 h-5" />
             </button>
@@ -459,7 +463,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
               {selectedDish.image_url ? (
                 <img
                   src={selectedDish.image_url}
-                  alt={selectedDish.name}
+                  alt={getLocalizedName(selectedDish)}
                   loading="lazy"
                   decoding="async"
                   className="w-full h-full object-cover"
@@ -467,17 +471,17 @@ export const DunyoLanding = ({ onOpenLogin }) => {
               ) : (
                 <div className="w-full h-full bg-gradient-to-br from-[#2a1f16] via-[#1c1510] to-[#12141a] flex flex-col items-center justify-center p-6 text-center">
                   <img
-                    src="/dunyo-logo.png"
-                    alt="Dunyo Choyxonasi"
+                    src="/dunyo-logo-512.webp"
+                    alt={ui("Dunyo Choyxonasi")}
                     loading="lazy"
                     decoding="async"
                     className="w-20 h-20 rounded-full object-cover border-2 border-amber-400/60 shadow-xl shadow-amber-500/30 mb-3"
                   />
                   <span className="text-lg font-black text-white font-sans">
-                    {selectedDish.name}
+                    {getLocalizedName(selectedDish)}
                   </span>
                   <span className="text-xs text-amber-400 font-semibold uppercase mt-1">
-                    Dunyo Choyxonasi (Xiva)
+                    {ui("Dunyo Choyxonasi (Xiva)")}
                   </span>
                 </div>
               )}
@@ -493,26 +497,26 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                     </span>
                   )}
                   <h2 className="text-lg sm:text-xl font-black text-white leading-tight font-sans">
-                    {selectedDish.name}
+                    {getLocalizedName(selectedDish)}
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
                   <span className="inline-flex px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-black text-base sm:text-lg font-sans">
-                    {selectedDish.price?.toLocaleString()} so'm
+                    {selectedDish.price?.toLocaleString()} {ui("so'm")}
                   </span>
                 </div>
               </div>
 
-              {selectedDish.description ? (
+              {getLocalizedDesc(selectedDish) ? (
                 <div className="pt-2 border-t border-white/[0.08]">
                   <p className="text-sm text-zinc-300 leading-relaxed font-sans">
-                    {selectedDish.description}
+                    {getLocalizedDesc(selectedDish)}
                   </p>
                 </div>
               ) : (
                 <div className="pt-2 border-t border-white/[0.08]">
                   <p className="text-xs text-zinc-400 font-sans">
-                    Dunyo Choyxonasining tabiiy masalliqlaridan tayyorlangan mazali milliy taom.
+                    {ui("Dunyo Choyxonasining tabiiy masalliqlaridan tayyorlangan mazali milliy taom.")}
                   </p>
                 </div>
               )}
@@ -524,7 +528,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
                   className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-all font-sans"
                 >
                   <PhoneCall className="w-4 h-4 shrink-0" />
-                  <span>Qo'ng'iroq qilib buyurtma berish: +998 88 459 34 00</span>
+                  <span>{ui("Qo'ng'iroq qilib buyurtma berish: +998 88 459 34 00")}</span>
                 </a>
               </div>
             </div>
@@ -539,16 +543,16 @@ export const DunyoLanding = ({ onOpenLogin }) => {
           <div className="space-y-1">
             <div className="flex items-center justify-center md:justify-start gap-2.5">
               <img
-                src="/dunyo-logo.png"
-                alt="Dunyo Choyxonasi"
+                src="/dunyo-logo-512.webp"
+                alt={ui("Dunyo Choyxonasi")}
                 loading="lazy"
                 decoding="async"
                 className="w-8 h-8 rounded-full object-cover border border-amber-500/40 shadow-sm"
               />
-              <span className="font-extrabold text-base text-white">Dunyo Choyxonasi</span>
+              <span className="font-extrabold text-base text-white">{ui("Dunyo Choyxonasi")}</span>
             </div>
             <p className="text-xs text-zinc-500 max-w-sm">
-              Xorazm mehmondo'stligi va eng sara milliy taomlar maskani.
+              {ui("Xorazm mehmondo'stligi va eng sara milliy taomlar maskani.")}
             </p>
           </div>
 
@@ -556,7 +560,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
           <div className="flex flex-wrap items-center justify-center gap-5 text-xs text-zinc-400 font-medium">
             <div className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>Xorazm viloyati, Xiva tumani</span>
+              <span>{ui("Xorazm viloyati, Xiva tumani")}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <PhoneCall className="w-4 h-4 text-amber-500 shrink-0" />
@@ -573,14 +577,14 @@ export const DunyoLanding = ({ onOpenLogin }) => {
 
         {/* Eng pastki qism: Mualliflik huquqi va ko'zga tashlanmaydigan Xodimlar tugmasi */}
         <div className="max-w-7xl mx-auto mt-6 pt-5 border-t border-[#262b36]/60 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-zinc-500">
-          <span>© 2026 Dunyo Choyxonasi. Barcha huquqlar himoyalangan.</span>
+          <span>{ui("© 2026 Dunyo Choyxonasi. Barcha huquqlar himoyalangan.")}</span>
 
           {/* Talabdagi kamtarona xodimlar havolasi */}
           <button
             onClick={onOpenLogin}
             className="text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors"
           >
-            Xodimlar uchun
+            {ui("Xodimlar uchun")}
           </button>
         </div>
       </footer>
@@ -592,7 +596,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
           className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition-all font-sans"
         >
           <PhoneCall className="w-4 h-4 shrink-0" />
-          <span>Joy band qilish / Dastavka: +998 88 459 34 00</span>
+          <span>{ui("Joy band qilish / Dastavka: +998 88 459 34 00")}</span>
         </a>
       </div>
     </div>
