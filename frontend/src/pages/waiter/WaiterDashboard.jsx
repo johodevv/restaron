@@ -1,3 +1,5 @@
+import { parsePortion, portionText, roundPortion } from '../../utils/portionPrice';
+import PortionPriceDialog from '../../components/PortionPriceDialog';
 import AdminProfileButton from '../../components/AdminProfileButton';
 import { createRefreshScheduler } from '../../utils/refreshScheduler';
 import { createPortal } from 'react-dom';
@@ -10,7 +12,7 @@ import { posLabel } from '../../utils/posLabels';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../utils/api';
 import { latestOrder } from '../../utils/orderSync';
-import { menuQuantity, unsentQuantity } from '../../utils/menuQuantities';
+import { menuQuantity, unsentLineCount } from '../../utils/menuQuantities';
 import { createPosMutationQueue } from '../../utils/posMutationQueue';
 import { canDeleteOrderItem, canDecreaseOrderItem, kitchenSentQuantity } from '../../utils/kitchenPermissions';
 import { convertWeightedInput, weightedUpdatePayload } from '../../utils/weightedItem';
@@ -65,6 +67,16 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const label = text => posLabel(text, lang);
   const { user, isAdmin, isCashier, canCheckout: authCanCheckout } = useAuth();
   const { addEventListener, playChime, connected, connectionError, connectionPhase, reconnect, addNotification } = useWebSocket() || {};
+  const [deviceOffline, setDeviceOffline] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    const update = () => setDeviceOffline(navigator.onLine === false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
   const [showConnectionNotice, setShowConnectionNotice] = useState(false);
   useEffect(() => {
     setShowConnectionNotice(false);
@@ -171,7 +183,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   // O'lchanadigan taom hajmi (1.5 L kola, 1.4 kg baliq) uchun oyna
   const [sizeModalItem, setSizeModalItem] = useState(null);
-  const [sizeValue, setSizeValue] = useState('');
+  const portionSaveLock = useRef(false);
   const [savingSize, setSavingSize] = useState(false);
 
   // POS Order items in local state (for fast reactive UI before sync)
@@ -179,6 +191,12 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const [kitchenNoteModalOpen, setKitchenNoteModalOpen] = useState(false);
   const [confirmedOrderId, setConfirmedOrderId] = useState(null);
   const kitchenSendSuccess = activeOrder?.id != null && confirmedOrderId === activeOrder.id;
+  const [kitchenEditNotice, setKitchenEditNotice] = useState(null);
+  useEffect(() => {
+    if (!kitchenEditNotice) return;
+    const timer = setTimeout(() => setKitchenEditNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [kitchenEditNotice]);
   const pendingKitchenRef = useRef(new Set());
   const [pendingKitchen, setPendingKitchen] = useState(() => new Set());
   const sendingToKitchen = pendingKitchen.has(activeOrder?.id);
@@ -255,7 +273,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         setTables(previous => previous.map(table => table.id === order.table_id ? { ...table, status: busy ? 'occupied' : 'available', is_occupied: busy } : table));
       }
       if (selectionKeyRef.current !== scope) return;
-      if (intent.cancelledSent) showToast('Taom kamaytirildi. Oshxonaga og‘zaki xabar bering.', 'warning');
+      if (intent.cancelledSent) setKitchenEditNotice({ scope, message: 'Taom kamaytirildi. Oshxonaga og‘zaki xabar bering.' });
       if (intent.kind === 'add' && intent.menu.is_weighted) openWeightModalIfNeeded(order, intent.menu.id);
     },
   });
@@ -547,7 +565,8 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     setCustomerDetailsOpen(state.dialog === 'customer');
     setMenuCategoriesOpen(state.dialog === 'menu-categories');
     setWeightModalItem(state.dialog === 'weight' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
-    setSizeModalItem(state.dialog === 'size' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
+    const restored = state.dialog === 'size' && activeOrder?.items?.find(item => item.id === state.item);
+    setSizeModalItem(restored ? { ...restored, orderId: activeOrder.id, version: activeOrder.version } : null);
   }, () => !weightSaveLock.current && !savingSize && !transferLoading && !mutationQueueRef.current.pending);
 
   // Waiter KPI today
@@ -596,12 +615,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           }
         }
 
-        const items = ord.items || [];
-        unsentCount = items.reduce((sum, it) => {
-          const qty = Number(it.quantity) || 0;
-          const sent = Number(it.sent_quantity) || 0;
-          return sum + Math.max(0, qty - sent);
-        }, 0);
+        unsentCount = unsentLineCount(ord.items);
       }
 
       return { isOccupied: true, durationStr, unsentCount, order: ord };
@@ -965,14 +979,14 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     (it.manual_price !== null && it.manual_price !== undefined) || it.weight > 0;
 
   // One recoverable queue owns create/add/delta, including rapid first taps.
-  const handleAddItem = menuItem => {
+  const handleAddItem = (menuItem, quantity = 1) => {
     if (orderLoading || orderReadError || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
     if (menuItem.is_stop_list || menuItem.is_available === false) {
       showToast(ui("\"{0}\" hozirda stop-listda (tugagan)", menuItem.name), 'warning'); return;
     }
     if (!selectedTable && orderType === 'table') { showToast('Iltimos, avval stolni tanlang', 'warning'); return; }
     const existing = activeOrderRef.current?.items?.find(item => item.menu_item_id === menuItem.id && item.added_by_user_id === user.id && !item.is_weighted);
-    if (existing?.quantity >= 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
+    if ((existing?.quantity || 0) + quantity > 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
     const context = { restaurant_id: restaurantId, order_type: orderType === 'table' ? 'dine_in' : orderType };
     if (orderType === 'table') { context.table_id = selectedTable.id; context.hall_name = selectedTable.room || 'Zal'; }
     else {
@@ -981,7 +995,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       if (orderType === 'delivery') context.delivery_address = deliveryAddress.trim() || 'Manzil';
       if (orderType === 'delivery' && draftDeliveryFee) context.delivery_fee = draftDeliveryFee;
     }
-    queueIntent({ kind: 'add', menu: menuItem, quantity: 1, context });
+    queueIntent({ kind: 'add', menu: menuItem, quantity, context });
   };
 
   const handleQtyChange = (item, delta, unsentOnly = false) => {
@@ -991,12 +1005,12 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin kamaytiradi.', 'warning'); return;
     }
     if (current.quantity + delta > 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
-    if (unsentOnly && current.quantity + delta < kitchenSentQuantity(current)) return;
+    if (unsentOnly && roundPortion(current.quantity + delta) < kitchenSentQuantity(current)) return;
     if (delta > 0 && !current.is_weighted && current.added_by_user_id !== user.id && !current.special_note && !current.portion_size && current.manual_price == null) {
       const menu = allItems.find(entry => entry.id === current.menu_item_id);
-      if (menu) { handleAddItem(menu); return; }
+      if (menu) { handleAddItem(menu, delta); return; }
     }
-    queueIntent({ kind: 'delta', cancelledSent: delta < 0 && current.quantity + delta < kitchenSentQuantity(current), itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly });
+    queueIntent({ kind: 'delta', cancelledSent: delta < 0 && roundPortion(current.quantity + delta) < kitchenSentQuantity(current), itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly });
   };
 
   // Delete item from order — Darhol ekrandan olib tashlaydi
@@ -1007,6 +1021,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin o‘chiradi.', 'warning'); return;
     }
     const orderId = activeOrder.id;
+    const scope = selectionKey;
 
     // 1. Darhol ekrandan o'chiramiz (0ms javob)
     setActiveOrder((prev) => {
@@ -1047,9 +1062,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           return updated;
         });
       await orderQueueRef.current;
-      if (kitchenSentQuantity(item) > 0) showToast('Taom bekor qilindi. Oshxonaga og‘zaki xabar bering.', 'warning');
+      if (selectionKeyRef.current === scope && kitchenSentQuantity(item) > 0) {
+        setKitchenEditNotice({ scope, message: 'Taom bekor qilindi. Oshxonaga og‘zaki xabar bering.' });
+      }
     } catch (err) {
-      const errMsg = err?.response?.data?.detail || err?.message || "Taomni o'chirishda xatolik yuz berdi";
+      const errMsg = err?.message || "Taomni o'chirishda xatolik yuz berdi";
       if (typeof errMsg === 'string' && errMsg.toLowerCase().includes('topilmadi')) {
         return;
       }
@@ -1087,23 +1104,42 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
     }
   };
 
-  // O'lchanadigan taom hajmini saqlash ("1.5 L", "1.4 kg")
-  const handleSaveSize = async (value) => {
-    if (!activeOrder || !sizeModalItem) return;
-    setSavingSize(true);
+  const openPortion = item => {
+    if (!activeOrder || mutationQueueRef.current.pending || sendingToKitchen) return;
+    setSizeModalItem({ ...item, orderId: activeOrder.id, version: activeOrder.version });
+  };
+
+  const handleSavePortion = async ({ quantity, amount }) => {
+    if (!sizeModalItem || portionSaveLock.current) return;
+    const { orderId, id, version } = sizeModalItem;
     const scope = selectionKey;
+    portionSaveLock.current = true;
+    setSavingSize(true);
     try {
       await orderQueueRef.current;
-      const updated = await api.patch(
-        `/orders/${activeOrder.id}/items/${sizeModalItem.id}/size`,
-        { portion_size: (value ?? sizeValue).trim() || null }
-      );
-      if (selectionKeyRef.current === scope) setActiveOrder(updated);
-      setSizeModalItem(null);
-      setSizeValue('');
+      const updated = await api.patch(`/orders/${orderId}/items/${id}/quantity`, {
+        quantity, expected_version: version, expected_amount: amount,
+      });
+      if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
+        const next = latestOrder(activeOrderRef.current, updated);
+        activeOrderRef.current = next;
+        setActiveOrder(next);
+        if (quantity < kitchenSentQuantity(sizeModalItem)) {
+          setKitchenEditNotice({ scope, message: 'Taom kamaytirildi. Oshxonaga og‘zaki xabar bering.' });
+        }
+        setSizeModalItem(null);
+      }
     } catch (err) {
-      showToast(err.message || 'Hajmni saqlashda xatolik', 'urgent');
+      showToast(err.message || label('Xatolik'), 'urgent');
+      if (err.status === 409 && selectionKeyRef.current === scope) {
+        setSizeModalItem(null);
+        const fresh = await api.get(`/orders/${orderId}`).catch(() => null);
+        if (fresh && selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
+          setActiveOrder(prev => latestOrder(prev, fresh));
+        }
+      }
     } finally {
+      portionSaveLock.current = false;
       setSavingSize(false);
     }
   };
@@ -1172,7 +1208,13 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       const displayNames = displayOnly.map(t => t.station_title || t.station).join(', ');
       const queued = jobIds.length ? 'Chek printer navbatiga qo‘shildi.' : '';
       const displayed = displayOnly.length ? ui("Oshxona ekraniga yuborildi: {0}.", displayNames) : '';
-      showToast([queued, displayed].filter(Boolean).join(' ') || 'Buyurtma saqlandi. Chek holatini tekshiring.', 'info', title);
+      const currentOrder = selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId;
+      // The cart already shows the successful send. Keep the toast for sends away from the cart and exceptional routing.
+      if (!jobIds.length && !displayOnly.length) {
+        showToast('Buyurtma saqlandi. Chek holatini tekshiring.', 'warning', title);
+      } else if (!currentOrder || displayOnly.length) {
+        showToast([queued, displayed].filter(Boolean).join(' '), 'info', title);
+      }
 
       setConfirmedOrderId(orderId);
       setTimeout(() => setConfirmedOrderId(current => current === orderId ? null : current), 4000);
@@ -1212,18 +1254,31 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             const blocked = jobs.filter(j => ['paused', 'uncertain', 'cancelled'].includes(j.status));
             if (blocked.length) {
               stop();
-              const details = blocked.map(j => `#${j.id} (${j.printer_name})`).join(', ');
-              showToast(ui("Chek holatini admin bilan tekshiring: {0}", details), 'warning', title);
+              const details = blocked.map(job => {
+                const reason = label(job.last_error || (job.status === 'cancelled' ? 'Chek bekor qilindi' : 'Chop etish holati noaniq'));
+                return `${reason} (${job.printer_name} #${job.id})`;
+              }).join(' · ');
+              showToast(details, 'warning', title);
             } else if (jobs.length === jobIds.length && jobs.every(j => j.status === 'done')) {
               stop();
               showToast('Chek printerga uzatildi', 'success', title);
             } else if (!warned && until - Date.now() <= 7000) {
-              warned = true;
-              showToast('Chek printer navbatida. Tafsilotlar printer navbatida ko‘rinadi.', 'warning', title);
+              const lastFailure = jobs.find(job => job.status !== 'done' && job.last_error);
+              if (lastFailure) {
+                warned = true;
+                showToast(ui('Chek navbatda. {0}: {1}', lastFailure.printer_name, lastFailure.last_error), 'warning', title);
+              } else if (!waiterMenuTools) {
+                warned = true;
+                showToast('Chek printer navbatida. Tafsilotlar printer navbatida ko‘rinadi.', 'warning', title);
+              } else if (Date.now() >= until) {
+                warned = true;
+                showToast('Chek 15 soniyadan beri navbatda. Printer holatini tekshiring.', 'warning', title);
+              }
             }
           } catch (err) {
-            if (Date.now() >= until && printPollTimers.current.has(timer)) {
-              showToast('Printer javobini olib bo‘lmadi. Admin navbatni tekshirsin.', 'warning', title);
+            if ((Date.now() >= until || [401, 403, 404].includes(err.status)) && printPollTimers.current.has(timer)) {
+              stop();
+              showToast(ui('Chek holatini tekshirib bo‘lmadi. {0}', label(err.message)), 'warning', title);
             }
           } finally {
             polling = false;
@@ -1349,7 +1404,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   // Filter items in right panel with reliable fallback
   const allItems = categories.flatMap((c) => c.items || []);
   const activeCategory = categories.find(category => category.id === selectedCatId) || categories[0];
-  const freshCount = unsentQuantity(activeOrder?.items);
+  const freshCount = unsentLineCount(activeOrder?.items);
   const displayedItems = searchItemQuery.trim()
     ? allItems.filter(
       (i) =>
@@ -1390,11 +1445,12 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   return (
     <div className="dunyo-pos relative h-full min-h-0 overflow-hidden bg-slate-950 text-slate-100 flex flex-col font-sans select-none" data-menu-layout={compactMenu ? 'compact' : undefined} data-mobile-view={mobileTab} data-testid="pos-workspace">
       {/* 6. Ulanish yo'q bo'lsa tepada sariq banner: Aloqa yo'q, qayta ulanmoqda */}
-      {connected === false && (showConnectionNotice || connectionError) && (
+      {(deviceOffline || (connected === false && (showConnectionNotice || connectionError))) && (
         <div className="bg-amber-500/95 text-slate-950 font-bold px-4 py-2 text-center text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shrink-0 z-50">
           <RefreshCw className="w-4 h-4 animate-spin text-slate-950 shrink-0" />
-          <span>{connectionError || label(connectionPhase === 'connecting' ? 'Jonli aloqa o‘rnatilmoqda...' : "Aloqa yo'q, qayta ulanmoqda...")}</span>
-          {!connectionError && <button type="button" onClick={reconnect} className="min-h-[36px] px-2 rounded-lg border border-black/30 shrink-0">{label('Qayta urinish')}</button>}
+          <span>{deviceOffline ? label('Qurilma oflayn. Wi-Fi yoki mobil internetni tekshiring.') :
+            connectionError || label(connectionPhase === 'connecting' ? 'Jonli aloqa o‘rnatilmoqda...' : "Aloqa yo'q, qayta ulanmoqda...")}</span>
+          {!deviceOffline && !connectionError && <button type="button" onClick={reconnect} className="min-h-[36px] px-2 rounded-lg border border-black/30 shrink-0">{label('Qayta urinish')}</button>}
         </div>
       )}
 
@@ -1513,7 +1569,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
       </header>}
 
       {mutationStatus.pending > 0 && <div role={mutationStatus.error ? 'alert' : 'status'} className={`px-3 py-2 text-xs flex flex-wrap items-center gap-2 ${mutationStatus.error ? 'shrink-0 bg-red-950 text-red-200' : 'absolute bottom-16 left-3 z-30 pointer-events-none rounded-lg shadow-lg bg-slate-800 text-slate-200'}`}>
-        <span className="flex-1">{label(mutationStatus.error ? 'Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.' : 'Saqlanmoqda...')}{mutationStatus.error?.status ? ` ${mutationStatus.error.message}` : ''}</span>
+        <span className="flex-1">{label(mutationStatus.error ? 'Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.' : 'Saqlanmoqda...')}{mutationStatus.error?.message && ` ${label(mutationStatus.error.message)}`}</span>
         {mutationStatus.error && <><button type="button" className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold" onClick={() => mutationQueueRef.current.retry()}>{label('Qayta urinish')}</button>
           <button type="button" className="min-h-[44px] px-3 underline" onClick={() => {
             mutationQueueRef.current.discard();
@@ -1650,7 +1706,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               {orderType === 'table' ? tableDisplayName(selectedTable, label) : activeOrder?.order_number || label('+ Yangi zakaz')}
             </span>
             <button type="button" aria-pressed={mobileTab === 'menu'} onClick={() => setMobileTab('menu')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'menu' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Taomlar')}</button>
-            <button type="button" aria-pressed={mobileTab === 'cart'} onClick={() => setMobileTab('cart')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'cart' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Buyurtma')} ({waiterMenuTools ? freshCount : (activeOrder?.items || []).reduce((sum, item) => sum + item.quantity, 0)})</button>
+            <button type="button" aria-pressed={mobileTab === 'cart'} onClick={() => setMobileTab('cart')} className={`min-h-[44px] px-3 rounded-xl text-sm font-bold ${mobileTab === 'cart' ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-slate-300'}`}>{label('Buyurtma')} ({activeOrder?.items?.length ?? 0})</button>
           </nav>
           <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
             {/* ── Chap Panel: Tanlangan Stol va Zakaz (Katta va qulay shriftlar) ─────────── */}
@@ -1758,18 +1814,12 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                           {/* O'lchanadigan taom hajmi */}
                           {!it.is_weighted && (
                             <button
-                              disabled={String(it.id).startsWith('pending:')}
-                              onClick={() => {
-                                setSizeModalItem(it);
-                                setSizeValue(it.portion_size || '');
-                              }}
-                              title={label("Hajm / o'lchamni kiritish")}
-                              className={`px-2 py-0.5 rounded text-xs font-black transition-all active:scale-95 inline-block ${it.portion_size
-                                  ? 'bg-amber-500/25 text-amber-300 border border-amber-500/50'
-                                  : 'bg-slate-800 text-slate-400 border border-dashed border-slate-600 hover:text-amber-300'
-                                }`}
+                              disabled={mutationStatus.pending > 0 || sendingToKitchen || String(it.id).startsWith('pending:')}
+                              onClick={() => openPortion(it)}
+                              title={label('Miqdor')}
+                              className="px-2 py-1 rounded text-xs font-bold border border-slate-600 text-slate-300 hover:text-amber-300"
                             >
-                              {it.portion_size ? `📏 ${it.portion_size}` : label('📏 Hajm')}
+                              {label('Miqdor')}
                             </button>
                           )}
 
@@ -1777,7 +1827,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                           <span className="pos-item-time">•</span>
                           {(() => {
                             const sent = Math.min(it.sent_quantity || 0, it.quantity);
-                            const fresh = Math.max(it.quantity - sent, 0);
+                            const fresh = roundPortion(Math.max(it.quantity - sent, 0));
                             if (sent > 0 && fresh > 0) {
                               return (
                                 <>
@@ -1801,16 +1851,29 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                       <div className="pos-line-qty flex items-center justify-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleQtyChange(it, -1)}
+                          onClick={() => handleQtyChange(it, -Math.min(1, it.quantity))}
                           disabled={!canDecreaseOrderItem(user, it)}
                           className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm disabled:opacity-30 disabled:cursor-not-allowed"
                           title={canDecreaseOrderItem(user, it) ? label('Kamaytirish') : label('Oshxonaga yuborilgan: ofitsiant yoki admin kamaytiradi')}
                         >
                           -
                         </button>
-                        <span className="text-sm sm:text-base font-black text-white min-w-6 text-center font-mono">
+                        <button type="button" className="min-h-[44px] min-w-7 text-center font-mono font-black underline decoration-dotted"
+                          disabled={mutationStatus.pending > 0 || sendingToKitchen}
+                          aria-label={label('Miqdor')} onClick={() => {
+                            if (!it.is_weighted) { openPortion(it); return; }
+                            const input = window.prompt(label('Miqdor') + ' (0.25, 0.5, 0.75, 1…)', portionText(it.quantity));
+                            if (input === null) return;
+                            const target = parsePortion(input);
+                            const delta = roundPortion((target ?? 0) - it.quantity);
+                            if (target === null || target > 500 || Math.abs(delta) > 50) {
+                              showToast(label('Miqdor') + ': 0.25, 0.5, 0.75, 1… (±50)', 'warning');
+                              return;
+                            }
+                            if (delta) handleQtyChange(it, delta);
+                          }}>
                           {it.quantity}
-                        </span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleQtyChange(it, 1)}
@@ -1845,7 +1908,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
             </div>
 
             <div data-testid="pos-order-footer" className={`${canCheckout ? 'pos-payment-footer ' : ''}px-3 py-2 bg-slate-950 border-t border-slate-700 shrink-0 space-y-2 max-h-[60dvh] overflow-y-auto overscroll-contain`}>
-              {kitchenSendSuccess && <p role="status" className="text-xs text-emerald-300 truncate">{label('✅ Buyurtma oshxona navbatiga qabul qilindi')}</p>}
+              {kitchenEditNotice?.scope === selectionKey ? (
+                <p role="status" className="text-xs text-amber-300">{label(kitchenEditNotice.message)}</p>
+              ) : kitchenSendSuccess && <p role="status" className="text-xs text-emerald-300">{label('✅ Buyurtma oshxona navbatiga qabul qilindi')}</p>}
               {(activeOrder?.items || []).some(i => i.is_weighted && !isPriced(i)) && <p className="text-xs text-red-300">{label('Narxi kiritilmagan taom bor:')} {(activeOrder?.items || []).filter(i => i.is_weighted && !isPriced(i)).length}</p>}
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -1857,7 +1922,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                 </div>
                 <button onClick={() => handleSendToKitchen(false)} disabled={!activeOrder || sendingToKitchen || Boolean(activeOrder.integrity_warning)} className="pos-kitchen-action shrink-0 min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-35 flex items-center justify-center gap-1">
                   <Send size={18} /><span>{sendingToKitchen ? label('Tasdiqlanmoqda...') : label('Buyurtmani tasdiqlash')}</span>
-                  {activeOrder && (activeOrder.items || []).some(i => i.quantity > (i.sent_quantity || 0)) && <span className="rounded-md bg-black/15 px-1.5 py-0.5 text-xs">{activeOrder.items.reduce((sum,i) => sum + Math.max(0,i.quantity-(i.sent_quantity||0)),0)}</span>}
+                  {freshCount > 0 && <span className="rounded-md bg-black/15 px-1.5 py-0.5 text-xs">{freshCount}</span>}
                 </button>
                 {canCheckout && <button onClick={async () => {
                   if (feeSaveLock.current) return;
@@ -2159,88 +2224,9 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
         </div>
       )}
 
-      {/* ─── Hajm / O'lcham oynasi (1.5 L kola, 1.4 kg baliq) ───────── */}
       {sizeModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
-          <div className="scrollable-dialog bg-slate-900 border-2 border-slate-800 rounded-3xl max-w-md w-full p-5 shadow-2xl">
-            <div className="flex items-start justify-between mb-1">
-              <div>
-                <h3 className="text-base font-black text-white">{label("Hajm / O'lcham")}</h3>
-                <p className="text-sm font-bold text-amber-300 mt-0.5">
-                  {sizeModalItem.menu_item_name || ui('Taom')}
-                </p>
-              </div>
-              <button
-                onClick={() => setSizeModalItem(null)}
-                className="min-w-[44px] min-h-[44px] text-slate-400 hover:text-white flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-400 mb-3">{label("Oshxona va mijoz chekida shu yozuv chiqadi — masalan \"Kola 1.5 L\" yoki \"Baliq 1.4 kg\".")}</p>
-
-            {/* Tez tanlash tugmalari */}
-            <div className="mb-3">
-              <span className="text-xs font-black text-slate-400 uppercase tracking-wider block mb-1.5">{label("Ichimliklar:")}</span>
-              <div className="grid grid-cols-4 gap-1.5 mb-2.5">
-                {['0.5 L', '1 L', '1.5 L', '2 L'].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => handleSaveSize(v)}
-                    disabled={savingSize}
-                    className="min-h-[44px] py-2 rounded-xl bg-slate-800 hover:bg-amber-600 hover:text-slate-950 border border-slate-700 text-sm font-black text-white transition-all active:scale-95 disabled:opacity-40"
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
-              <span className="text-xs font-black text-slate-400 uppercase tracking-wider block mb-1.5">{label("Tortiladigan (baliq, go'sht):")}</span>
-              <div className="grid grid-cols-4 gap-1.5">
-                {['0.5 kg', '1 kg', '1.5 kg', '2 kg'].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => handleSaveSize(v)}
-                    disabled={savingSize}
-                    className="min-h-[44px] py-2 rounded-xl bg-slate-800 hover:bg-amber-600 hover:text-slate-950 border border-slate-700 text-sm font-black text-white transition-all active:scale-95 disabled:opacity-40"
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Qo'lda yozish */}
-            <label className="text-xs font-black text-slate-400 uppercase tracking-wider block mb-1.5">{label("Yoki o'zingiz yozing:")}</label>
-            <input
-              type="text"
-              value={sizeValue}
-              onChange={(e) => setSizeValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSaveSize(sizeValue);
-              }}
-              placeholder={label("Masalan: 1.75 kg, katta kosa, 0.33 L")}
-              maxLength={50}
-              className="w-full p-3 min-h-[44px] rounded-xl bg-slate-950 border-2 border-slate-800 text-sm text-white font-bold focus:outline-none focus:border-amber-500 mb-4"
-            />
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handleSaveSize('')}
-                disabled={savingSize}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-red-900/60 text-sm font-bold text-slate-300 disabled:opacity-40"
-              >{label("Tozalash")}</button>
-              <button
-                onClick={() => handleSaveSize(sizeValue)}
-                disabled={savingSize}
-                className="min-h-[44px] flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition-all flex items-center justify-center"
-              >
-                {savingSize ? ui('Saqlanmoqda...') : ui('Saqlash')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <PortionPriceDialog key={sizeModalItem.id} item={sizeModalItem} label={label} saving={savingSize}
+          onSave={handleSavePortion} onClose={() => setSizeModalItem(null)} />
       )}
 
       {/* ─── Kitchen Note Modal (Комент. к кухne) ───────────────────── */}

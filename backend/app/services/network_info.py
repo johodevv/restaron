@@ -2,11 +2,37 @@
 import os
 import socket
 import time
+import asyncio
+
+import httpx
 
 
 class NetworkInfoService:
     _cached_lan_info = None
     _cached_lan_info_time = 0.0
+    _internet_result = None
+    _internet_checked_at = 0.0
+
+    async def check_internet(self):
+        cls = type(self)
+        if cls._internet_result and time.monotonic() - cls._internet_checked_at < 15:
+            return cls._internet_result
+
+        async with httpx.AsyncClient(timeout=2, follow_redirects=False) as client:
+            async def reachable(url):
+                try:
+                    await asyncio.wait_for(client.head(url), timeout=2.5)
+                except (httpx.RequestError, TimeoutError):
+                    return False
+                return True
+
+            results = await asyncio.gather(
+                reachable('https://www.google.com/'),
+                reachable('https://www.microsoft.com/'),
+            )
+        cls._internet_result = {'internet': 'reachable' if any(results) else 'unreachable'}
+        cls._internet_checked_at = time.monotonic()
+        return cls._internet_result
 
     async def get_lan_info(self):
         """QR kodlar telefon orqali ochilishi uchun serverning lokal va internet manzillarini aniqlash"""

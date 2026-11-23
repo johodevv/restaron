@@ -1,5 +1,6 @@
 """Physical output is stubbed; exercise the same worker, history and HTTP routes as service mode."""
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, delete, select
@@ -180,3 +181,67 @@ async def test_menu_writes_canonical_stations_and_preserves_unknown_historical_v
     assert (await req('PATCH', item, {'kitchen_station': 'unknown-printer'})).status_code == 422
     result = await req('PATCH', item, {'kitchen_station': 'customer'})
     assert result.status_code == 200 and result.json()['kitchen_station'] == 'customer_only'
+
+
+@pytest.mark.parametrize('portion', [0.25, 0.5, 0.6, 0.75])
+async def test_fractional_portion_price_dispatch_and_sales_history(env, portion):
+    rid, req, create = env
+    order = await create([{'menu_item_id': rid, 'quantity': 1 + portion}])
+    assert order['subtotal'] == 10000 * (1 + portion)
+    path = f"/orders/{order['id']}"
+    delta_path = path + f"/items/{order['items'][0]['id']}/delta"
+    assert (await req('PATCH', delta_path, {'delta': -0.0000000001})).status_code == 422
+    assert (await req('PATCH', delta_path, {'delta': -portion})).json()['subtotal'] == 10000
+    line = await req('PATCH', delta_path, {'delta': portion - 1})
+    assert line.status_code == 200, line.text
+    assert line.json()['subtotal'] == 10000 * portion
+    assert line.json()['items'][0]['quantity'] == portion
+    for additional in [False, True]:
+        if additional:
+            assert (await req('PATCH', delta_path, {'delta': 1})).status_code == 200
+        sent = await req('POST', path + '/send-to-kitchen', {})
+        assert sent.status_code == 200, sent.text
+        ticket, = sent.json()['tickets']
+        assert ticket['items'][0]['quantity'] == (1 if additional else portion)
+        if not additional:
+            assert str(portion) in ticket['raw_text']
+    saved = (await req('GET', path)).json()
+    assert saved['items'][0]['sent_quantity'] == 1 + portion and saved['subtotal'] == 10000 * (1 + portion)
+    paid = await req('POST', path + '/checkout', {'payment_method': 'cash', 'print_receipt': False})
+    assert paid.status_code == 200, paid.text
+    async with AsyncSessionLocal() as db:
+        receipt = await db.scalar(select(ReceiptArchive).where(
+            ReceiptArchive.order_id == order['id'], ReceiptArchive.receipt_type == 'final_bill'))
+        assert receipt.items_json[0]['quantity'] == 1 + portion
+    today = datetime.now(timezone.utc).date()
+    result = await req('GET', f'/stats/report-overview?restaurant_id={rid}'
+                       f'&from_at={today - timedelta(days=1)}T00:00:00Z&to_at={today + timedelta(days=2)}T00:00:00Z')
+    assert result.status_code == 200, result.text
+    assert float(result.json()['top_dishes'][0]['quantity']) == 1 + portion
+
+
+@pytest.mark.parametrize('quantity,amount', [(0.25, 1250), (0.5, 2500), (0.6, 3000)])
+async def test_portion_editor_replaces_label_and_bills_actual_quantity(env, quantity, amount):
+    rid, req, create = env
+    async with AsyncSessionLocal() as db:
+        (await db.get(MenuItem, rid)).price = 5000
+        await db.commit()
+    order = await create([{'menu_item_id': rid, 'quantity': 1, 'portion_size': '0.5'}])
+    path = f"/orders/{order['id']}"
+    endpoint = path + f"/items/{order['items'][0]['id']}/quantity"
+    await req('POST', path + '/send-to-kitchen', {})
+    version = (await req('GET', path)).json()['version']
+    body = {'quantity': quantity, 'expected_amount': amount, 'expected_version': version}
+    assert (await req('PATCH', endpoint, {**body, 'expected_amount': 5000})).status_code == 409
+    result = await req('PATCH', endpoint, body)
+    assert result.status_code == 200, result.text
+    line, = result.json()['items']
+    assert line['portion_size'] is None and line['quantity'] == line['sent_quantity'] == quantity
+    assert result.json()['subtotal'] == line['total_price'] == amount
+    assert (await req('PATCH', endpoint, body)).status_code == 409
+    assert (await req('POST', path + '/send-to-kitchen', {})).json()['nothing_new']
+    assert (await req('POST', path + '/checkout', {'payment_method': 'cash', 'print_receipt': False})).status_code == 200
+    async with AsyncSessionLocal() as db:
+        receipt = await db.scalar(select(ReceiptArchive).where(
+            ReceiptArchive.order_id == order['id'], ReceiptArchive.receipt_type == 'final_bill'))
+        assert receipt.items_json[0]['quantity'] == quantity and receipt.items_json[0]['total_price'] == amount

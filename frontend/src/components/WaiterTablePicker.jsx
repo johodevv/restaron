@@ -50,7 +50,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
           <p className="text-sm text-slate-300 font-semibold">{label(currentTitle)} · {directory.matches.length} {label('ta stol')}</p>
         </div>
         <div className="overflow-y-auto overscroll-contain p-4 pt-2 min-h-0" data-testid="waiter-zone-tables">
-          <div className="grid auto-rows-fr gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 208px), 1fr))' }}>
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,208px),1fr))]">
             {(zone || showingOccupied || scopedTitle) && directory.matches.map(table => {
               const busy = table.is_occupied || table.status === 'occupied';
               const maintenance = table.status === 'maintenance';
@@ -61,10 +61,10 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const waiterName = owner != null && table.assigned_waiter_name
                 ? table.assigned_waiter_name : busy ? (table.serving_waiter_names || []).join(', ') : null;
               const actionDisabled = disabled || openingTableId != null || tableActions?.busyTableId != null;
-              return <div key={table.id} data-table-id={table.id} className={`flex flex-col min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
+              return <div key={table.id} data-table-id={table.id} className={`flex min-w-0 flex-col min-h-[96px] sm:min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
                 <button type="button" disabled={maintenance || actionDisabled} onClick={() => onSelect(table)} aria-label={tableDisplayName(table, label)} className="w-full flex-1 flex flex-col text-left active:scale-[.98] disabled:cursor-wait">
-                <strong className={`block w-full px-4 py-1.5 break-words text-2xl text-white ${busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label)}</strong>
-                <span className="block w-full px-4 pb-2">
+                <strong className={`block w-full px-2.5 sm:px-4 py-1.5 break-words text-lg sm:text-2xl text-white ${busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label)}</strong>
+                <span className="block w-full px-2.5 sm:px-4 pb-2">
                 {(showingOccupied || transfer || scopedTitle) && !tableZone(table) && <span className="block mt-1 text-sm text-slate-300">{label('Zonasiz')}</span>}
                 {showOccupiedDuration && busy && start && <span data-testid="table-opened-at" className="block mt-2 text-xs text-slate-300">{start}</span>}
                 {busy && table.open_bill_total != null && <span data-testid="table-bill-total" className="block w-fit ml-auto mt-2 px-2 py-1 rounded-md bg-slate-700 text-lg font-bold text-white tabular-nums">{Number(table.open_bill_total).toLocaleString('ru-RU')}</span>}
@@ -73,12 +73,12 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
                 {(!busy || transfer) && <span className={`block mt-2 text-sm font-semibold ${busy ? 'text-red-300' : reserved ? 'text-amber-300' : 'text-emerald-300'}`}>{label(maintenance ? 'Ta’mirda' : busy ? 'Bandga qo‘shish' : reserved ? 'Bron qilingan' : "Bo'sh")}</span>}
                 </span>
                 </button>
-                {busy && tableActions && <div className="grid grid-cols-3 gap-1 border-t border-slate-600 p-1.5" aria-label={label('Stol amallari')}>
+                {busy && tableActions && <div className="grid grid-cols-3 gap-px sm:gap-1 border-t border-slate-600 p-0.5 sm:p-1.5" aria-label={label('Stol amallari')}>
                   {[
                     ['Naqd to‘landi — yopish', X, tableActions.onCheckout, 'text-amber-300 bg-amber-500/15'],
                     ['Joriy hisob chekini chiqarish', Printer, tableActions.onPrint, 'text-slate-100 bg-slate-700'],
                     ['Ko‘chirish / qo‘shish / almashtirish', ArrowRightLeft, tableActions.onTransfer, 'text-cyan-200 bg-cyan-500/15'],
-                  ].map(([title, Icon, action, style]) => <button key={title} type="button" title={label(title)} aria-label={`${label(title)}: ${tableDisplayName(table, label)}`} disabled={actionDisabled} onClick={() => action(table)} className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg disabled:opacity-40 ${style}`}><Icon size={22} /></button>)}
+                  ].map(([title, Icon, action, style]) => <button key={title} type="button" title={label(title)} aria-label={`${label(title)}: ${tableDisplayName(table, label)}`} disabled={actionDisabled} onClick={() => action(table)} className={`min-h-[44px] min-w-0 flex items-center justify-center rounded-lg disabled:opacity-40 ${style}`}><Icon size={22} /></button>)}
                 </div>}
                 {waiterName && <div data-testid="table-waiter" className={`px-3 py-1 bg-slate-700 text-center text-sm font-semibold break-words ${blocked ? 'text-amber-200' : 'text-slate-100'}`}>{label(waiterName)}</div>}
               </div>;

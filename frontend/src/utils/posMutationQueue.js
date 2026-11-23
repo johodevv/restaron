@@ -1,3 +1,4 @@
+import { roundPortion } from './portionPrice.js';
 import { previewOrderTotals } from './posTotals.js';
 
 // Project only unconfirmed intentions on top of the last confirmed server order.
@@ -8,13 +9,13 @@ export function projectPosOrder(base, intents) {
   for (const intent of intents) {
     if (intent.kind === 'add' && !intent.menu.is_weighted) {
       const found = items.find(item => !item.is_weighted && item.menu_item_id === intent.menu.id && item.added_by_user_id === intent.actorId);
-      if (found) { found.quantity += intent.quantity; found.total_price = found.manual_price ?? found.unit_price * found.quantity; }
+      if (found) { found.quantity = roundPortion(found.quantity + intent.quantity); found.total_price = found.manual_price ?? found.unit_price * found.quantity; }
       else items.push({ id: `pending:${intent.menu.id}`, menu_item_id: intent.menu.id, menu_item_name: intent.menu.name, added_by_user_id: intent.actorId, added_by_name: intent.actorName,
         unit_price: intent.menu.price, quantity: intent.quantity, total_price: intent.menu.price * intent.quantity, sent_quantity: 0 });
     } else if (intent.kind === 'delta') {
       const item = items.find(item => item.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && item.menu_item_id === intent.menuId && item.added_by_user_id === intent.actorId && !item.is_weighted));
       if (!item) continue;
-      item.quantity += intent.delta;
+      item.quantity = roundPortion(item.quantity + intent.delta);
       if (item.quantity <= 0) { items = items.filter(line => line !== item); continue; }
       item.total_price = item.manual_price != null ? item.manual_price
         : item.is_weighted ? (item.weight || 0) * item.unit_price * item.quantity : item.unit_price * item.quantity;
@@ -57,8 +58,8 @@ export function createPosMutationQueue({ execute, onChange, onError = () => {}, 
           : tail.intent.itemId === intent.itemId && !!tail.intent.unsentOnly === !!intent.unsentOnly
             && Math.sign(tail.intent.delta) === Math.sign(intent.delta) && Math.abs(tail.intent.delta + intent.delta) <= 50);
       if (merge) {
-        if (intent.kind === 'add') tail.intent.quantity += intent.quantity;
-        else tail.intent.delta += intent.delta;
+        if (intent.kind === 'add') tail.intent.quantity = roundPortion(tail.intent.quantity + intent.quantity);
+        else tail.intent.delta = roundPortion(tail.intent.delta + intent.delta);
       } else jobs.push({ scope, intent: { ...intent }, key, started: false });
       notify(scope); queueMicrotask(run); return idle;
     },

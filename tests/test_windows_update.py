@@ -219,10 +219,13 @@ class RepositoryFixture(unittest.TestCase):
 
     def test_smoke_uses_only_isolated_database_and_backup_paths(self):
         instance = self.updater()
-        with patch.dict(os.environ, {
+        parent_env = {
+            **os.environ,
             'SQLITE_DB_PATH': str(self.db), 'BACKUP_DIR': str(self.root/'backups'),
             'BACKUP_EXTRA_DIR': str(self.base/'external-backups')
-        }), patch.object(update.subprocess, 'Popen') as launch, patch.object(update, 'health', return_value=True), \
+        }
+        # Whole-environment restoration on Windows can drop empty Git config values.
+        with patch.object(os, 'environ', parent_env), patch.object(update.subprocess, 'Popen') as launch, patch.object(update, 'health', return_value=True), \
                 patch.object(update.subprocess, 'run'):
             launch.return_value.poll.return_value = None
             for fresh in (True, False):

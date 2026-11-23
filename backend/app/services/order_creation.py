@@ -1,6 +1,7 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
 import uuid
 from datetime import datetime, timezone
+from app.core.portions import portion
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
@@ -167,7 +168,7 @@ class OrderCreationService:
                     )
 
                     if existing_line:
-                        existing_line.quantity += item_data.quantity
+                        existing_line.quantity = portion(existing_line.quantity + item_data.quantity)
                         existing_line.total_price = line_total(
                             menu_item, existing_line.quantity, existing_line.weight, existing_line.manual_price, existing_line.unit_price
                         )

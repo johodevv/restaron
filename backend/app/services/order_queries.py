@@ -174,7 +174,7 @@ class OrderQueryService:
                             unit=(getattr(m_item, "unit", "dona") or "dona") if m_item else "dona",
                             sent_to_kitchen=bool(it.sent_to_kitchen),
                             sent_to_kitchen_at=it.sent_to_kitchen_at,
-                            sent_quantity=int(it.sent_quantity or 0),
+                            sent_quantity=(it.sent_quantity or 0),
                             is_prepared=bool(it.is_prepared),
                             prepared_at=it.prepared_at,
                             menu_item_name=it.name_snapshot or (m_item.name if m_item else None),

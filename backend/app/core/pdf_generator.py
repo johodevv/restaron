@@ -9,6 +9,7 @@ import re
 import asyncio
 import logging
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from io import BytesIO
 from datetime import datetime
@@ -27,6 +28,9 @@ _font_registered = False
 _font_regular = "Helvetica"
 _font_bold = "Helvetica-Bold"
 _font_registration_lock = Lock()
+# Keep PDF rendering and fsync off the worker pool used by printer I/O.
+# ReportLab's registered receipt fonts are also shared between documents.
+_receipt_pdf_workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="receipt-pdf")
 
 
 def _init_fonts():
@@ -423,6 +427,11 @@ def generate_checkout_receipt_pdf_sync(data: Dict[str, Any]) -> str:
     return pdf_path
 
 
+async def generate_checkout_receipt_pdf(data: Dict[str, Any]) -> str:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_receipt_pdf_workers, generate_checkout_receipt_pdf_sync, data)
+
+
 async def async_save_checkout_receipt_pdf(data: Dict[str, Any]) -> Optional[str]:
     """
     Kassa cheki PDF faylini asinxron va xavfsiz (non-blocking) tarzda saqlash.
@@ -430,7 +439,7 @@ async def async_save_checkout_receipt_pdf(data: Dict[str, Any]) -> Optional[str]
     to'xtatmaydi, xatoni logga yozib None qaytaradi.
     """
     try:
-        return await asyncio.to_thread(generate_checkout_receipt_pdf_sync, data)
+        return await generate_checkout_receipt_pdf(data)
     except Exception as exc:
         logger.error(f"Kassa PDF chekini arxivlashda xatolik yuz berdi: {exc}", exc_info=True)
         return None

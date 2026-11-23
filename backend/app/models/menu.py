@@ -86,7 +86,7 @@ class MenuItem(Base):
     kitchen_station = Column(String(50), default="hot_kitchen", nullable=False)
 
     # Statistika
-    total_ordered = Column(Integer, default=0)        # Necha marta buyurtma qilingan
+    total_ordered = Column(Float().with_variant(Integer, "sqlite"), default=0)        # Necha marta buyurtma qilingan
     avg_rating = Column(Float, default=0.0)           # O'rtacha baho
     rating_count = Column(Integer, default=0)         # Baholashlar soni
 

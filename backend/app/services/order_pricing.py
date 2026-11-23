@@ -28,7 +28,7 @@ def order_fee_percent(order: Order, fallback: Optional[float] = None) -> float:
     return float(v)
 
 
-def line_total(menu_item: MenuItem, quantity: int, weight: Optional[float],
+def line_total(menu_item: MenuItem, quantity: int | float, weight: Optional[float],
                manual_price: Optional[float] = None, unit_price: Optional[float] = None) -> float:
     """Bitta qator summasi.
 
@@ -50,8 +50,8 @@ def line_total(menu_item: MenuItem, quantity: int, weight: Optional[float],
     if getattr(menu_item, "is_weighted", False):
         if not weight or weight <= 0:
             return 0.0
-        return money(decimal(price) * decimal(weight) * max(1, quantity))
-    return money(decimal(price) * quantity)
+        return money(decimal(price) * decimal(weight) * decimal(quantity))
+    return money(decimal(price) * decimal(quantity))
 
 
 def item_is_priced(it: OrderItem) -> bool:

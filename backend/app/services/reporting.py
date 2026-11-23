@@ -123,7 +123,7 @@ class ReportingService:
                 "name": row.name,
                 "price": row.price,
                 "image_url": row.image_url,
-                "total_quantity": int(row.total_quantity or 0),
+                "total_quantity": (row.total_quantity or 0),
                 "total_revenue": round(float(row.total_revenue or 0), 2),
             }
             for row in result.all()

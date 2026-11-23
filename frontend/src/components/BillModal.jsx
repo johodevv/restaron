@@ -5,6 +5,7 @@ import { useWebSocket } from '../context/WebSocketContext';
 import { useAuth } from '../context/AuthContext';
 import { canCancelKitchenItems } from '../utils/kitchenPermissions';
 import { convertWeightedInput, weightedUpdatePayload } from '../utils/weightedItem';
+import { parsePortion, portionText } from '../utils/portionPrice';
 import {
   Receipt,
   X,
@@ -170,15 +171,15 @@ ${node.innerHTML}
     }
 
     let qty = item.quantity || 1;
-    if (qty > 1) {
+    if (qty > 0.25) {
       const answer = window.prompt(
         (ui("\"{0}\" — hisobda {1} ta bor.\n", item.name, qty) + ui("Nechtasi qaytarildi? (hammasi uchun {0} yozing)", qty)),
-        String(qty)
+        portionText(qty)
       );
       if (answer === null) return;
-      const n = parseInt(String(answer).trim(), 10);
-      if (!n || n < 1 || n > qty) {
-        alert(ui("1 dan {0} gacha son kiriting", qty));
+      const n = parsePortion(answer);
+      if (n === null || n > qty) {
+        alert(ui("0 dan katta va {0} dan oshmaydigan miqdor kiriting", qty));
         return;
       }
       qty = n;

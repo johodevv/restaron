@@ -125,7 +125,7 @@ class OrderItem(Base):
     category_name_snapshot = Column(String(200), nullable=True)
     kitchen_dispatches = Column(JSON, nullable=True)
 
-    quantity = Column(Integer, nullable=False, default=1)
+    quantity = Column(Float().with_variant(Integer, "sqlite"), nullable=False, default=1)
     unit_price = Column(Float, nullable=False)          # Buyurtma vaqtidagi narx
     total_price = Column(Float, nullable=False)         # quantity * unit_price
 
@@ -155,11 +155,11 @@ class OrderItem(Base):
     # Ofitsiant 1 somsa yuborgandan keyin yana 1 somsa qo'shsa, oshxonaga
     # faqat YANGI 1 ta chiqishi kerak ("2 somsa" emas). Shuning uchun
     # begunokka `quantity - sent_quantity` chiqadi.
-    sent_quantity = Column(Integer, default=0, nullable=False)
+    sent_quantity = Column(Float().with_variant(Integer, "sqlite"), default=0, nullable=False)
 
     # Oshpaz paneli uchun
     is_prepared = Column(Boolean, default=False)        # Tayyorlandimi
-    prepared_quantity = Column(Integer, default=0, nullable=False)
+    prepared_quantity = Column(Float().with_variant(Integer, "sqlite"), default=0, nullable=False)
     prepared_at = Column(UTCDateTime(), nullable=True)
 
     created_at = Column(UTCDateTime(), server_default=func.now())

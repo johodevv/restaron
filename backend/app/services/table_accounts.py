@@ -1,4 +1,5 @@
 """Request-scoped tables operations. HTTP dependencies are resolved by the router."""
+from app.core.portions import portion
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -156,7 +157,7 @@ class TableAccountService:
                         "special_notes": [],
                     }
                 items_map[key]["order_item_ids"].append(item.id)
-                items_map[key]["quantity"] += item.quantity
+                items_map[key]["quantity"] = portion(items_map[key]["quantity"] + item.quantity)
                 items_map[key]["total_price"] += item.total_price
                 if item.special_note:
                     items_map[key]["special_notes"].append(item.special_note)
@@ -276,7 +277,7 @@ class TableAccountService:
                 detail="Taom topilmadi — hisob allaqachon yopilgan bo'lishi mumkin.",
             )
 
-        available = sum((i.quantity or 0) for i in items)
+        available = portion(sum((i.quantity or 0) for i in items))
         to_remove = payload.quantity if payload.quantity is not None else available
         if to_remove > available:
             raise HTTPException(
@@ -296,10 +297,10 @@ class TableAccountService:
                 break
             touched_orders.add(it.order_id)
             qty = it.quantity or 0
-            take = min(qty, to_remove - removed)
-            removed += take
+            take = min(qty, portion(to_remove - removed))
+            removed = portion(removed + take)
             sent_before = kitchen_sent_quantity(it)
-            cancelled_qty = max(0, sent_before - (qty - take))
+            cancelled_qty = max(0, portion(sent_before - (qty - take)))
             if cancelled_qty:
                 KitchenDispatchService.reduce_dispatched_quantity(it, cancelled_qty)
                 await log_audit_event(db=db, restaurant_id=table.restaurant_id, action='remove_kitchen_bill_item',
@@ -310,7 +311,7 @@ class TableAccountService:
                 full_order.items = [row for row in full_order.items if row.id != it.id]
                 await db.delete(it)
             else:
-                it.quantity = qty - take
+                it.quantity = portion(qty - take)
                 it.prepared_quantity = min(it.prepared_quantity or 0, it.quantity)
                 # Oshxonaga yuborilgan son ham kamayishi kerak, aks holda
                 # qolgan qism keyin "yangi" bo'lib begunokdan qayta chiqadi.
@@ -322,7 +323,7 @@ class TableAccountService:
                     it.total_price = round(float(it.manual_price), 2)
                 elif mi and getattr(mi, "is_weighted", False) and it.weight:
                     it.total_price = round(
-                        (it.unit_price or 0.0) * float(it.weight) * max(1, it.quantity), 2)
+                        (it.unit_price or 0.0) * float(it.weight) * it.quantity, 2)
                 else:
                     it.total_price = round((it.unit_price or 0.0) * it.quantity, 2)
 

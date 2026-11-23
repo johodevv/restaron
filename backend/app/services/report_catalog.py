@@ -1,10 +1,10 @@
 """Historical reports from recorded evidence only; all reads share one DB snapshot."""
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
 from sqlalchemy import select, func
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, load_only
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.receipt import ReceiptArchive, ShiftReport
 from app.models.audit_log import AuditLog
@@ -26,6 +26,7 @@ CATALOG = [
     ('ingredients','Ingredientlar'), ('receipts','Kirimlar'),
     ('ingredient-movements','Ingredient harakati'), ('couriers','Kuryerlar'), ('shifts','Smenalar')]
 MISSING = {'preorders','preorder-times','couriers'}
+DISH_TOTAL_NOTE = 'Taom savdosi satr narxidan; umumiy chegirma va xizmat ulushi taomga taxminiy taqsimlanmagan.'
 MAX_ROWS = 50000
 CALCULATION_VERSION = '3'
 
@@ -47,6 +48,37 @@ def scope(user, restaurant_id):
     return restaurant_id if user.role == 'developer' else user.restaurant_id
 
 
+def sales_timeline(orders, start, end):
+    span = end - start
+    hourly = span <= timedelta(days=1)
+    monthly = span > timedelta(days=45)
+    def bucket(time):
+        local = to_uz(time).replace(minute=0, second=0, microsecond=0)
+        if hourly:
+            return local
+        local = local.replace(hour=0)
+        return local.replace(day=1) if monthly else local
+
+    rows = {}
+    cursor = bucket(start)
+    while cursor < to_uz(end):
+        rows[cursor] = {'start': cursor.isoformat(), 'orders_count': 0, 'sales_amount': Decimal(0)}
+        if monthly:
+            cursor = (cursor + timedelta(days=32)).replace(day=1)
+        else:
+            cursor += timedelta(hours=1) if hourly else timedelta(days=1)
+    for order in orders:
+        row = rows[bucket(order.closed_at)]
+        row['orders_count'] += 1
+        if order.total is None:
+            row['sales_amount'] = None
+        elif row['sales_amount'] is not None:
+            row['sales_amount'] += decimal(order.total)
+    for row in rows.values():
+        row['sales_amount'] = amount(row['sales_amount'])
+    return {'unit': 'hour' if hourly else 'month' if monthly else 'day', 'rows': list(rows.values())}
+
+
 def recorded_waiter_name(order, receipt):
     # Both sources are historical evidence. Never join today's user name.
     return (receipt.waiter_name if receipt else None) or order.waiter_name_snapshot
@@ -63,7 +95,6 @@ def sort_rows(rows,sort):
 class ReportCatalogService:
     def __init__(self, db):
         self.db = db
-        self._sales_cache = {}
 
     async def bounded(self, statement):
         rows = (await self.db.scalars(statement.limit(MAX_ROWS+1))).all()
@@ -71,7 +102,7 @@ class ReportCatalogService:
             raise HTTPException(413, 'Hisobot juda katta. Davrni toraytiring.')
         return rows
 
-    async def build(self, kind, restaurant_id, current_user, from_at, to_at, sort='-sales_amount'):
+    async def build(self, kind, restaurant_id, current_user, from_at, to_at, sort='-sales_amount', *, with_overview=False):
         if kind not in dict(CATALOG):
             raise HTTPException(404, 'Hisobot turi topilmadi')
         sort_rows([],sort)
@@ -124,14 +155,23 @@ class ReportCatalogService:
             item_count=await self.db.scalar(select(func.count(OrderItem.id)).join(Order,Order.id==OrderItem.order_id).where(*sold_filters))
             if item_count>MAX_ROWS:
                 raise HTTPException(413,'Taomlar soni ko‘p. Davrni toraytiring.')
-            cache_key=(restaurant_id,start,end)
-            if cache_key not in self._sales_cache:
-                orders=await self.bounded(select(Order).where(*sold_filters).options(selectinload(Order.items)).order_by(Order.id))
-                archived=await self.bounded(select(ReceiptArchive).join(Order,ReceiptArchive.order_id==Order.id).where(
+            order_query = select(Order).where(*sold_filters).order_by(Order.id)
+            if kind == 'summary':
+                order_query = order_query.options(load_only(Order.id, Order.closed_at, Order.order_number,
+                    Order.total, Order.cash_amount, Order.card_amount, Order.click_amount, Order.debt_amount,
+                    Order.discount, Order.service_fee_amount))
+            else:
+                order_query = order_query.options(selectinload(Order.items))
+            orders = await self.bounded(order_query)
+            receipts = {}
+            if with_overview or kind != 'summary':
+                receipt_query = select(ReceiptArchive).join(Order,ReceiptArchive.order_id==Order.id).where(
                     ReceiptArchive.restaurant_id==restaurant_id,Order.restaurant_id==restaurant_id,
-                    Order.closed_at>=start,Order.closed_at<end,ReceiptArchive.receipt_type=='final_bill').order_by(ReceiptArchive.id))
-                self._sales_cache[cache_key]=(orders,{r.order_id:r for r in archived})
-            orders,receipts=self._sales_cache[cache_key]
+                    Order.closed_at>=start,Order.closed_at<end,ReceiptArchive.receipt_type=='final_bill')
+                archived = await self.bounded(receipt_query.options(load_only(ReceiptArchive.order_id,
+                    ReceiptArchive.waiter_name, ReceiptArchive.hall_name, ReceiptArchive.table_name,
+                    ReceiptArchive.items_json)).order_by(ReceiptArchive.id))
+                receipts = {r.order_id:r for r in archived}
             if kind in ('orders','employees') and any(not recorded_waiter_name(o, receipts.get(o.id)) for o in orders):
                 warnings.add('Ayrim buyurtmalarda xodimning tarixiy ismi qayd etilmagan.')
             if kind in ('orders','tables') and any(o.id not in receipts or not receipts[o.id].table_name for o in orders):
@@ -145,6 +185,18 @@ class ReportCatalogService:
             missing_tenders=any(getattr(o,field) is None for o in orders for field in ('cash_amount','card_amount','click_amount'))
             if missing_sales or missing_tenders:
                 warnings.add('Ayrim eski moliyaviy summalar yo‘q. Tegishli jami nol deb ko‘rsatilmaydi.')
+            if with_overview:
+                fallback_ids = [o.id for o in orders if o.id not in receipts or not isinstance(receipts[o.id].items_json, list)]
+                for offset in range(0, len(fallback_ids), 500):
+                    query = select(Order).where(Order.id.in_(fallback_ids[offset:offset+500])).options(
+                        load_only(Order.id), selectinload(Order.items).load_only(OrderItem.name_snapshot,
+                            OrderItem.quantity, OrderItem.total_price, OrderItem.weight))
+                    await self.db.scalars(query)
+                dish_warnings = warnings.copy()
+                dish_rows = self.dishes(orders, receipts, dish_warnings)
+                dish_warnings.add(DISH_TOTAL_NOTE)
+                result['charts'] = {'top_dishes': sort_rows(dish_rows, '-quantity')[:10],
+                    'dish_warnings': sorted(dish_warnings), 'timeline': sales_timeline(orders, start, end)}
             totals={'sales_amount':None if missing_sales else amount(sales),'orders_count':len(orders),
                 'average_check':None if missing_sales else amount(decimal(sales)/len(orders)) if orders else '0.00'}
             rows=[]
@@ -191,7 +243,7 @@ class ReportCatalogService:
                 warnings.add('Kategoriya savdosi taom satrlari summasidan; umumiy chegirma va xizmat alohida hisoblanadi.')
             elif kind=='dishes':
                 rows=self.dishes(orders,receipts,warnings)
-                warnings.add('Taom savdosi satr narxidan; umumiy chegirma va xizmat ulushi taomga taxminiy taqsimlanmagan.')
+                warnings.add(DISH_TOTAL_NOTE)
             elif kind=='orders':
                 rows=[{'id':o.id,'order_ids':[o.id],'name':o.order_number,'time':stamp(o.closed_at),
                     'created_at':stamp(o.created_at),'employee':recorded_waiter_name(o,receipts.get(o.id)),
@@ -253,14 +305,13 @@ class ReportCatalogService:
     async def dashboard(self, rid, user, from_at, to_at, compare_from=None, compare_to=None):
         if bool(compare_from) != bool(compare_to):
             raise HTTPException(422, 'Taqqoslash davrining ikkala chegarasi kerak')
-        current=await self.build('summary',rid,user,from_at,to_at)
+        current=await self.build('summary',rid,user,from_at,to_at,with_overview=True)
+        charts=current.pop('charts')
         previous=await self.build('summary',rid,user,compare_from,compare_to) if compare_from else None
-        dishes=await self.build('dishes',rid,user,from_at,to_at,sort='-quantity')
         rid=scope(user,rid)
-        open_orders=await self.bounded(select(Order).where(Order.restaurant_id==rid,Order.is_paid==False,
+        open_orders=await self.bounded(select(Order).options(load_only(Order.id,Order.total)).where(Order.restaurant_id==rid,Order.is_paid==False,
             Order.status.notin_([OrderStatus.PAID,OrderStatus.CANCELLED]),Order.items.any()).order_by(Order.id))
-        return {'current':current,'previous':previous,'top_dishes':dishes['rows'][:10],
-            'dish_warnings':dishes['warnings'],'open_accounts':{'orders_count':len(open_orders),
+        return {'current':current,'previous':previous,**charts,'open_accounts':{'orders_count':len(open_orders),
             'amount':None if any(o.total is None for o in open_orders) else amount(money_sum(o.total for o in open_orders)),
             'order_ids':[o.id for o in open_orders]},'updated_at':stamp(datetime.now(timezone.utc))}
 

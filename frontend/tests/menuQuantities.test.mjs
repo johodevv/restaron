@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { menuQuantity, unsentQuantity } from '../src/utils/menuQuantities.js';
+import { menuQuantity, unsentLineCount } from '../src/utils/menuQuantities.js';
 import { tablePickerDirectory, tableWaiterId } from '../src/utils/tableDirectory.js';
 import { createPosMutationQueue, projectPosOrder } from '../src/utils/posMutationQueue.js';
 
@@ -11,8 +11,19 @@ test('menu quantity includes sent portions but decrements only the latest unsent
     {id:3,menu_item_id:8,quantity:4,sent_quantity:1},
   ];
   assert.deepEqual(menuQuantity(items,7),{total:3,sent:2,fresh:1,decrement:items[1]});
-  assert.equal(unsentQuantity(items),4);
+  assert.equal(unsentLineCount(items),2);
   assert.equal(menuQuantity([items[0]],7).decrement,null);
+});
+
+test('three half portions are three pending lines, and sending a line removes only its badge count', () => {
+  const items = Array.from({ length: 3 }, () => ({ quantity: 0.5 }));
+  assert.equal(unsentLineCount(items), 3);
+  items[0].sent_quantity = 0.5;
+  items[1].sent_quantity = 0.25;
+  items[2].sent_to_kitchen = true;
+  assert.equal(unsentLineCount(items), 1);
+  items[1].sent_quantity = 0.5;
+  assert.equal(unsentLineCount(items), 0);
 });
 
 test('weighted and legacy sent rows keep their protections and do not disappear from totals', () => {

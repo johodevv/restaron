@@ -1,3 +1,4 @@
+from app.core.portions import portion
 import asyncio
 from pydantic import BaseModel, Field
 from datetime import datetime, timezone, timedelta
@@ -153,8 +154,8 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
         m_img = _safe_get_rel(menu_item, "image_url") if menu_item else None
         m_weighted = bool(_safe_get_rel(menu_item, "is_weighted") or False) if menu_item else False
         m_unit = str(_safe_get_rel(menu_item, "unit") or "dona") if menu_item else "dona"
-        pending = max(0, int(_safe_get_attr(item, 'sent_quantity', 0) or 0) -
-                      int(_safe_get_attr(item, 'prepared_quantity', 0) or 0))
+        pending = portion(max(0, (_safe_get_attr(item, 'sent_quantity', 0) or 0) -
+                      (_safe_get_attr(item, 'prepared_quantity', 0) or 0)))
 
         items_response.append(
             OrderItemResponse(
@@ -174,9 +175,9 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
                 unit=m_unit,
                 sent_to_kitchen=bool(_safe_get_attr(item, "sent_to_kitchen", False)),
                 sent_to_kitchen_at=_safe_get_attr(item, "sent_to_kitchen_at"),
-                sent_quantity=int(_safe_get_attr(item, "sent_quantity", 0) or 0),
+                sent_quantity=(_safe_get_attr(item, "sent_quantity", 0) or 0),
                 is_prepared=bool(_safe_get_attr(item, "is_prepared", False)),
-                prepared_quantity=min(int(_safe_get_attr(item, 'prepared_quantity', 0) or 0), int(_safe_get_attr(item, 'sent_quantity', 0) or 0)),
+                prepared_quantity=min((_safe_get_attr(item, 'prepared_quantity', 0) or 0), (_safe_get_attr(item, 'sent_quantity', 0) or 0)),
                 kitchen_pending_quantity=pending,
                 prepared_at=_safe_get_attr(item, "prepared_at"),
                 menu_item_name=m_name,

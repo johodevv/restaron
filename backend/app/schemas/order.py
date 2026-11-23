@@ -1,6 +1,7 @@
 """
 Buyurtma sxemalari (Pydantic)
 """
+from app.core.portions import Portion
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, List, Literal, Any
 from datetime import datetime
@@ -10,7 +11,7 @@ from app.models.order import OrderStatus, CallStatus, OrderType
 # ─── OrderItem ────────────────────────────────────────────
 class OrderItemCreate(BaseModel):
     menu_item_id: int
-    quantity: int = Field(..., gt=0, le=50)
+    quantity: Portion = Field(..., gt=0, le=50)
     special_note: Optional[str] = Field(default=None, max_length=255)
     # O'lchanadigan taom hajmi: "1.5 L", "1.4 kg" (ixtiyoriy)
     portion_size: Optional[str] = Field(default=None, max_length=50)
@@ -23,7 +24,7 @@ class OrderItemResponse(BaseModel):
     added_by_user_id: Optional[int] = None
     id: int
     menu_item_id: int
-    quantity: int
+    quantity: int | float
     unit_price: float
     total_price: float
     special_note: Optional[str] = None
@@ -39,10 +40,10 @@ class OrderItemResponse(BaseModel):
     sent_to_kitchen_at: Optional[datetime] = None
     # Shu qatordan oshxonaga allaqachon nechta yuborilgan.
     # quantity > sent_quantity bo'lsa — farqi hali yuborilmagan.
-    sent_quantity: int = 0
+    sent_quantity: int | float = 0
     is_prepared: bool = False
-    prepared_quantity: int = 0
-    kitchen_pending_quantity: int = 0
+    prepared_quantity: int | float = 0
+    kitchen_pending_quantity: int | float = 0
     prepared_at: Optional[datetime] = None
 
     # Nested menu item info
@@ -108,24 +109,25 @@ class WaiterAddItemsRequest(BaseModel):
 
 
 class PrepareItemRequest(BaseModel):
-    expected_sent_quantity: Optional[int] = Field(default=None, ge=0)
+    expected_sent_quantity: Optional[int | float] = Field(default=None, ge=0)
 
 
 class UpdateItemQtyRequest(BaseModel):
     """Absolute replacement must name the snapshot it replaces; +/- uses delta."""
     model_config = {'extra': 'forbid'}
-    quantity: int = Field(..., gt=0, le=500)
+    quantity: Portion = Field(..., gt=0, le=500)
+    expected_amount: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     expected_version: int = Field(..., ge=1)
 
 
 class UpdateItemDeltaRequest(BaseModel):
     """Taom miqdorini nisbiy o'zgartirish (delta)"""
-    delta: int = Field(..., ge=-50, le=50)
+    delta: Portion = Field(..., ge=-50, le=50)
     unsent_only: bool = False
 
     @field_validator("delta")
     @classmethod
-    def delta_must_not_be_zero(cls, v: int) -> int:
+    def delta_must_not_be_zero(cls, v: int | float) -> int | float:
         if v == 0:
             raise ValueError("delta 0 bo'lishi mumkin emas")
         return v
@@ -321,7 +323,7 @@ class BillItemSummary(BaseModel):
     # Shu qatorga tegishli BARCHA buyurtma qatorlari (taom qaytarilganda
     # aniq shulardan olib tashlanadi)
     order_item_ids: List[int] = []
-    quantity: int
+    quantity: int | float
     unit_price: float
     total_price: float
     special_notes: List[str] = []

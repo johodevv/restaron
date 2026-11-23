@@ -1,6 +1,7 @@
 """
 Stol sxemalari (Pydantic)
 """
+from app.core.portions import Portion
 from pydantic import BaseModel, Field, model_validator
 from typing import Optional
 from datetime import datetime
@@ -139,7 +140,7 @@ class TableTransferRequest(BaseModel):
 class RemoveBillItemsRequest(BaseModel):
     """Hisobdan taomni olib tashlash (mijoz qaytarib berdi)"""
     order_item_ids: List[int] = Field(..., min_length=1)
-    quantity: Optional[int] = Field(default=None, ge=1)
+    quantity: Optional[Portion] = Field(default=None, gt=0)
 
 class TableServiceFeeRequest(BaseModel):
     """Shu stol hisobidagi xizmat haqi foizini o'zgartirish"""

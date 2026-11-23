@@ -380,13 +380,16 @@ async def test_kds_only_new_quantity_after_prepared_dozakaz(env):
     assert final['status']=='ready' and final['items'][0]['kitchen_pending_quantity']==0
 
 
-async def test_legacy_bill_remove_without_printer(env):
+@pytest.mark.parametrize('quantity', [1, 0.6])
+async def test_legacy_bill_remove_without_printer(env, quantity):
     rid,req,create=env
-    order=await create()
+    order=await create([{'menu_item_id': rid, 'quantity': quantity}])
     oid=order['id'];iid=order['items'][0]['id']
     await req('POST',f'/orders/{oid}/send-to-kitchen',{})
     await req('PATCH',f'/restaurants/{rid}/settings',{'printer_kitchen1_name':''})
     body={'order_item_ids':[iid]}
+    if quantity != 1:
+        body['quantity'] = quantity
     response=await req('POST',f'/tables/{rid}/remove-items',body)
     assert response.status_code==200,response.text
     final=(await req('GET',f'/orders/{oid}')).json()

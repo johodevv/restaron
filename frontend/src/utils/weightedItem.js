@@ -6,7 +6,7 @@ export const parseWeightedNumber = value => {
 
 export function convertWeightedInput(item, edited, value) {
   const number = parseWeightedNumber(value);
-  const rate = Number(item?.unit_price) * Math.max(1, Number(item?.quantity) || 1);
+  const rate = Number(item?.unit_price) * (Number(item?.quantity) || 1);
   const valid = Number.isFinite(number) && number >= 0 && Number.isFinite(rate) && rate > 0;
   if (edited === 'weight') return { weight: value, price: valid ? String(rounded(number * rate, 2)) : '' };
   return { price: value, weight: valid ? String(rounded(number / rate, 3)) : '' };

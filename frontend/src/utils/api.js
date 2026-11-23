@@ -3,6 +3,30 @@ export const BASE_URL = rawApiUrl
   ? (rawApiUrl.endsWith('/api/v1') ? rawApiUrl : `${rawApiUrl.replace(/\/+$/, '')}/api/v1`)
   : '/api/v1';
 
+const transportMessages = {
+  client_offline: 'Qurilma oflayn. Wi-Fi yoki mobil internetni tekshiring.',
+  server_timeout: 'Server belgilangan vaqtda javob bermadi.',
+  server_unreachable: 'Qurilma tarmoqqa ulangan, lekin serverga yetib bo‘lmadi.',
+  mixed_connection: 'HTTPS sahifa HTTP serverga ulana olmaydi. Server manzilini tekshiring.',
+  gateway_unreachable: 'Tashqi ulanish serverdan javob olmadi. Server yoki tunnel holatini tekshiring.',
+  invalid_response: 'Server dastur kutgan shaklda javob bermadi.',
+};
+
+function transportError(code, isRead, cause) {
+  const message = transportMessages[code];
+  const error = new Error(isRead ? message : message + ' Natija noma’lum. Qayta yuborishdan oldin hisobni tekshiring.', { cause });
+  error.code = code;
+  error.isTimeout = code === 'server_timeout';
+  return error;
+}
+
+function fetchError(error, url, isRead) {
+  if (globalThis.navigator?.onLine === false) return transportError('client_offline', isRead, error);
+  if (error.isTimeout) return transportError('server_timeout', isRead, error);
+  const mixed = globalThis.window?.location?.protocol === 'https:' && url.startsWith('http://');
+  return transportError(mixed ? 'mixed_connection' : 'server_unreachable', isRead, error);
+}
+
 // Maydon nomlarini o'zbekchaga o'girish (xato xabarlari uchun)
 const FIELD_LABELS = {
   username: 'Login',
@@ -76,6 +100,7 @@ export function formatApiError(errorData) {
 }
 
 async function executeFetch(url, config, timeoutMs) {
+  config.signal?.throwIfAborted();
   const controller = new AbortController();
   const forwardAbort = () => controller.abort();
   let timedOut = false;
@@ -100,12 +125,8 @@ async function executeFetch(url, config, timeoutMs) {
     return { ok: response.ok, status: response.status, headers: response.headers,
       json: async () => JSON.parse(text), text: async () => text };
   } catch (err) {
-    if (timedOut || err.name === 'AbortError') {
-      const timeoutErr = new Error("Server javobi kechikdi. Natija noma'lum — hisobni yangilab tekshiring; qayta urinishda shu amal kaliti saqlanadi.");
-      timeoutErr.name = 'TimeoutError';
-      timeoutErr.isTimeout = true;
-      throw timeoutErr;
-    }
+    if (config.signal?.aborted) throw config.signal.reason;
+    if (timedOut) throw Object.assign(new Error('Request timed out', { cause: err }), { isTimeout: true });
     throw err;
   } finally {
     clearTimeout(timer);
@@ -179,14 +200,10 @@ async function request(endpoint, options = {}) {
   try {
     response = await executeFetch(url, config, timeoutMs);
   } catch (netErr) {
-    if (netErr.isTimeout && !isIdempotent) {
-      throw netErr;
-    }
-
-    if (!isGet && !isIdempotent) {
-      // POST, PATCH, DELETE tarmoq xatosida avtomatik qayta yuborilmaydi (dublikat xavfi)
-      throw new Error("Aloqa uzildi. Natija noma'lum — ro'yxatni yangilab tekshiring.");
-    }
+    if (config.signal?.aborted) throw config.signal.reason;
+    const failure = fetchError(netErr, url, isGet);
+    if (['client_offline', 'mixed_connection'].includes(failure.code) ||
+        (!isIdempotent && (netErr.isTimeout || !isGet))) throw failure;
 
     // FAQAT GET uchun 2 marta qayta urinish
     let lastErr = netErr;
@@ -194,28 +211,17 @@ async function request(endpoint, options = {}) {
     for (const delay of [800, 3000]) {
       try {
         await new Promise((r) => setTimeout(r, delay));
+        if (config.signal?.aborted) throw config.signal.reason;
         response = await executeFetch(url, config, timeoutMs);
         break;
       } catch (retryErr) {
         lastErr = retryErr;
-        if (retryErr.isTimeout) {
-          throw retryErr;
-        }
+        if (config.signal?.aborted) throw config.signal.reason;
+        if (retryErr.isTimeout || globalThis.navigator?.onLine === false) throw fetchError(retryErr, url, isGet);
       }
     }
     if (!response) {
-      console.warn('Backend aloqasida uzilish:', lastErr, '| URL:', url);
-      const isMixed =
-        window.location.protocol === 'https:' && url.startsWith('http://');
-      if (isMixed) {
-        throw new Error(
-          "Sayt https orqali ochilgan, lekin API manzili http:// — brauzer bunday so'rovni bloklaydi. " +
-          "VITE_API_URL ni https manzilga o'zgartiring yoki saytni backend manzilidan oching."
-        );
-      }
-      throw new Error(
-        `Server bilan aloqa yo'q (${url}). Backend ishlayotganini, manzil to'g'riligini va Wi-Fi tarmog'ini tekshiring.`
-      );
+      throw fetchError(lastErr, url, isGet);
     }
   }
 
@@ -224,10 +230,7 @@ async function request(endpoint, options = {}) {
   // Shuning uchun buni alohida, aniq xabar bilan ushlaymiz.
   const contentType = response.headers.get('content-type') || '';
   if (response.ok && contentType.includes('text/html')) {
-    throw new Error(
-      `API manzili noto'g'ri sozlangan: ${url} manzilidan JSON o'rniga HTML sahifa qaytdi. ` +
-      "Frontend backend'ga ulanmagan — VITE_API_URL ni tekshiring."
-    );
+    throw transportError('invalid_response', isGet);
   }
 
   if (!response.ok) {
@@ -239,19 +242,24 @@ async function request(endpoint, options = {}) {
       window.dispatchEvent(new Event('restaron:unauthorized'));
     }
 
-    let errorDetail = 'Xatolik yuz berdi';
+    let errorDetail;
     let errorData = null;
     try {
       errorData = await response.json();
-      errorDetail = formatApiError(errorData) || errorDetail;
-    } catch (e) {
-      // JSON emas — status bo'yicha tushunarli xabar
-      if (response.status === 401) errorDetail = "Sessiya tugadi. Qaytadan kiring.";
-      else if (response.status === 403) errorDetail = "Bu amal uchun ruxsatingiz yo'q.";
-      else if (response.status === 404) errorDetail = "Ma'lumot topilmadi.";
-      else if (response.status >= 500) errorDetail = `Server xatosi (${response.status}). Qaytadan urinib ko'ring.`;
-    }
-    const err = new Error(errorDetail);
+      errorDetail = formatApiError(errorData);
+    } catch (e) { /* An intermediary can return a non-JSON error page. */ }
+    const status = response.status;
+    const gateway = !errorDetail && (status === 502 || status === 504 || (status >= 520 && status <= 530 && response.headers.has('cf-ray')));
+    const defaults = {
+      401: "Sessiya tugadi. Qaytadan kiring.",
+      403: "Bu amal uchun ruxsatingiz yo'q.",
+      404: "Ma'lumot topilmadi.",
+      429: 'So‘rovlar juda ko‘p. Biroz kutib, qayta urining.',
+      503: 'Server xizmati vaqtincha ishlamayapti.',
+    };
+    const err = gateway ? transportError('gateway_unreachable', isGet) : new Error(
+      errorDetail || defaults[status] || (status >= 500 ? `Serverda ichki xato (${status}).` : `So‘rov bajarilmadi (${status}).`)
+    );
     err.status = response.status;
     if (errorData) {
       err.response = { status: response.status, data: errorData };
@@ -266,7 +274,12 @@ async function request(endpoint, options = {}) {
     return null;
   }
 
-  const result = options.responseType === 'text' ? await response.text() : await response.json();
+  let result;
+  try {
+    result = options.responseType === 'text' ? await response.text() : await response.json();
+  } catch (error) {
+    throw transportError('invalid_response', isGet, error);
+  }
   if (isIdempotent) saveOperation(null);
   return result;
 }

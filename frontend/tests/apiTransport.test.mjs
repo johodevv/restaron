@@ -62,8 +62,31 @@ test('an unresolved manual debt keeps its key across a new login for the same us
 test('an operation without idempotency protection is never retried after an unknown result', async t => {
   let calls = 0;
   setup(t, async () => { calls++; throw new TypeError('Failed to fetch'); });
-  await assert.rejects(api.patch('/users/1', { full_name: 'Test' }), /Natija noma.lum/);
+  await assert.rejects(api.patch('/users/1', { full_name: 'Test' }), error =>
+    error.code === 'server_unreachable' && /Natija noma.lum/.test(error.message));
   assert.equal(calls, 1);
+});
+
+test('an offline device is reported immediately and a cancelled request is not a timeout', async t => {
+  let calls = 0;
+  setup(t, async () => { calls++; throw new TypeError('Failed to fetch'); });
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+  t.after(() => navigator ? Object.defineProperty(globalThis, 'navigator', navigator) : delete globalThis.navigator);
+  await assert.rejects(api.get('/orders/'), { code: 'client_offline' });
+  assert.equal(calls, 1);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(api.get('/orders/', { signal: controller.signal }), { name: 'AbortError' });
+});
+
+test('gateway errors differ from a server response with an explicit cause', async t => {
+  setup(t, async url => url.endsWith('/send-to-kitchen')
+    ? new Response('<html>Bad Gateway</html>', { status: 502 })
+    : Response.json({ detail: 'Bekor qilish tarixi saqlanmadi.' }, { status: 503 }));
+  await assert.rejects(api.post('/orders/1/send-to-kitchen', {}), error =>
+    error.code === 'gateway_unreachable' && error.status === 502 && /Natija noma.lum/.test(error.message));
+  await assert.rejects(api.delete('/orders/1/items/2'), { status: 503, message: 'Bekor qilish tarixi saqlanmadi.' });
 });
 
 test('the response body shares the deadline even when headers arrived immediately', async t => {

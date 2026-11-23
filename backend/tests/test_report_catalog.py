@@ -35,6 +35,14 @@ async def history(rid):
 async def test_dishes_history_distinct_orders_and_tenant(env):
     rid, req, _ = env
     order_id = await history(rid)
+    overview = await req('GET', f'/stats/report-overview?restaurant_id={rid}' + PERIOD)
+    assert overview.status_code == 200, overview.text
+    summary = overview.json()
+    series = summary['timeline']
+    assert series['unit'] == 'hour' and len(series['rows']) == 24
+    sold, = (row for row in series['rows'] if row['orders_count'])
+    assert sold == {'start': '2026-11-16T05:00:00+05:00', 'orders_count': 1, 'sales_amount': '330.00'}
+    assert sold['sales_amount'] == summary['current']['totals']['sales_amount']
     async with AsyncSessionLocal() as db:
         (await db.get(MenuItem,rid)).name='NEW name'
         await db.commit()
@@ -158,6 +166,21 @@ async def test_weighted_units_and_unknown_history_never_use_live_menu(env):
     assert unknown['quantity'] is None
     assert (await req('GET',f'/stats/reports/dishes?restaurant_id={rid}'+PERIOD+'&sort=SQL')).status_code==400
     assert (await req('GET',f'/stats/reports/ingredients?restaurant_id={rid}'+PERIOD,role='cashier')).status_code==403
+
+async def test_overview_uses_recorded_order_lines_for_a_missing_receipt(env):
+    from sqlalchemy import delete
+    rid,req,_=env
+    oid=await history(rid)
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(ReceiptArchive).where(ReceiptArchive.order_id==oid))
+        await db.commit()
+    response=await req('GET',f'/stats/report-overview?restaurant_id={rid}'+PERIOD)
+    assert response.status_code==200,response.text
+    overview=response.json()
+    dishes=(await req('GET',f'/stats/reports/dishes?restaurant_id={rid}'+PERIOD+'&sort=-quantity')).json()
+    assert overview['top_dishes']==dishes['rows']
+    assert overview['dish_warnings']==dishes['warnings']
+    assert overview['top_dishes'][0]['sales_amount']=='300.00'
 
 async def test_missing_money_is_unknown_instead_of_zero(env):
     from sqlalchemy import update,select

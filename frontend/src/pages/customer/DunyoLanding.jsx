@@ -121,10 +121,10 @@ export const DunyoLanding = ({ onOpenLogin }) => {
     <div className="min-h-screen bg-[#0f1115] text-zinc-100 font-sans selection:bg-amber-500/30 flex flex-col justify-between">
       <div>
         {/* ─── 1. STICKY HEADER (Faqat mijoz uchun kerakli ma'lumot) ─── */}
-        <header className="sticky top-0 z-40 bg-[#0f1115]/95 backdrop-blur-md border-b border-[#262b36] px-4 sm:px-6 py-2.5 sm:py-3 transition-all">
+        <header className="sm:sticky top-0 z-40 bg-[#0f1115]/95 backdrop-blur-md border-b border-[#262b36] px-4 sm:px-6 py-2.5 sm:py-3 transition-all">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
             {/* Logotip va manzil / ish vaqti */}
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
               <img
                 src="/dunyo-logo-512.webp"
                 alt={ui("Dunyo Choyxonasi")}
@@ -140,19 +140,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
               </div>
             </div>
 
-            <div className="ml-auto shrink-0"><LanguageSelect /></div>
-            {/* Yashil qo'ng'iroq qilish tugmasi */}
-            <a
-              href="tel:+998884593400"
-              className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl flex items-center gap-2 shadow-md shadow-emerald-950/40 transition-all font-sans shrink-0"
-              title={ui("Qo'ng'iroq qilish")}
-            >
-              <PhoneCall className="w-4 h-4 shrink-0" />
-              <span>
-                <span className="hidden sm:inline">{ui("Qo'ng'iroq:")} </span>
-                +998 88 459 34 00
-              </span>
-            </a>
+            <div className="shrink-0"><LanguageSelect /></div>
           </div>
         </header>
 
@@ -241,7 +229,7 @@ export const DunyoLanding = ({ onOpenLogin }) => {
         </section>
 
         {/* ─── 3. STICKY KATEGORIYALAR VA QIDIRUV PANELI ─── */}
-        <section className="sticky top-[53px] sm:top-[61px] z-30 bg-[#0f1115]/95 backdrop-blur-md py-3 px-4 sm:px-6 border-b border-amber-500/15 shadow-md">
+        <section className="sticky top-0 sm:top-[61px] z-30 bg-[#0f1115]/95 backdrop-blur-md py-3 px-4 sm:px-6 border-b border-amber-500/15 shadow-md">
           <div className="max-w-7xl mx-auto space-y-2.5">
             {/* Qidiruv maydoni */}
             <div className="relative">

@@ -48,6 +48,13 @@ async def get_lan_info():
     return await NetworkInfoService().get_lan_info()
 
 
+@router.get("/server-internet")
+async def check_server_internet(
+    current_user: User = Depends(require_role("admin", "developer")),
+):
+    return await NetworkInfoService().check_internet()
+
+
 @router.get("/dashboard", summary="Admin Dashboard")
 async def get_dashboard(
     restaurant_id: int,

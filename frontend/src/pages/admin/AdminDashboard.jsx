@@ -130,6 +130,18 @@ export const AdminDashboard = () => {
 
   // Network & Host Settings for QR codes
   const [lanInfo, setLanInfo] = useState(null);
+  const [internetCheck, setInternetCheck] = useState({ pending: false, message: '' });
+  const checkServerInternet = async () => {
+    setInternetCheck({ pending: true, message: '' });
+    try {
+      const result = await api.get('/stats/server-internet', { timeoutMs: 6000 });
+      setInternetCheck({ pending: false, message: result.internet === 'reachable'
+        ? 'Server internetga chiqa olyapti.'
+        : 'Server internet orqali tashqi manzillarga ulana olmadi.' });
+    } catch (error) {
+      setInternetCheck({ pending: false, message: error.message });
+    }
+  };
   const [qrBaseUrl, setQrBaseUrl] = useState(() =>
     resolveQrBaseUrl(localStorage.getItem('restaron_qr_base_url'), null, window.location.origin));
 
@@ -779,7 +791,7 @@ export const AdminDashboard = () => {
             <div className={`w-2 h-2 rounded-full animate-pulse ${lanInfo.mode === 'internet' ? 'bg-emerald-400' : 'bg-blue-400'}`} />
             {lanInfo.mode === 'internet' ? (
               <span>
-                🌐 <strong>{ui("Internet (4G/Wi-Fi) rejimi aktiv")}</strong> {ui("— Har qanday joydan kirish mumkin")}
+                🌐 <strong>{ui("Internet manzili sozlangan")}</strong>
               </span>
             ) : (
               <span>
@@ -810,6 +822,13 @@ export const AdminDashboard = () => {
                 {ui("⚠ Internet uchun RESTARON_ISHGA_TUSHIR.bat ni ishga tushiring")}
               </span>
             )}
+            <button type="button" disabled={internetCheck.pending} onClick={checkServerInternet}
+              className="min-h-[44px] rounded-xl border border-theme-border px-3 disabled:opacity-60">
+              {ui('Server internetini tekshirish')}
+            </button>
+            {(internetCheck.pending || internetCheck.message) && <span role="status">
+              {ui(internetCheck.pending ? 'Tekshirilmoqda...' : internetCheck.message)}
+            </span>}
           </div>
         </div>
         </details>

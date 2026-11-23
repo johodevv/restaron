@@ -82,3 +82,10 @@ test('discarding unexecuted intentions releases waiters without sending later jo
   q.enqueue('a', base, add(), 'b'); q.discard(); await idle;
   assert.equal(calls, 1); assert.equal(q.pending, 0); assert.equal(q.error, null);
 });
+
+test('half a loaf previews half the price and the matching service fee', () => {
+  const projected = projectPosOrder(base, [{ kind: 'delta', itemId: 10, delta: -0.5 }]);
+  assert.equal(projected.items[0].quantity, 0.5);
+  assert.equal(projected.items[0].total_price, 2500);
+  assert.equal(projected.total, 2800);
+});

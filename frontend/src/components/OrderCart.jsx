@@ -19,6 +19,7 @@ import {
   Hash
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { parsePortion, portionText, roundPortion } from '../utils/portionPrice';
 
 export const isItemPriced = (item) => {
   if (!item) return true;
@@ -211,7 +212,7 @@ export const OrderCart = ({
                     <span
                       onClick={() => {
                         setQtyModalItem(it);
-                        setQtyInput(String(it.quantity || 1));
+                        setQtyInput(portionText(it.quantity || 1));
                       }}
                       className="text-xs sm:text-sm font-black text-white w-4 sm:w-5 text-center font-mono cursor-pointer hover:bg-slate-800 rounded py-0.5 select-none shrink-0"
                       title={ui("Sonini kiritish uchun bosing")}
@@ -360,18 +361,18 @@ export const OrderCart = ({
             <div className="mb-3 text-center">
               <span className="text-[11px] text-slate-400 block font-bold mb-1">{ui("Buyurtma miqdori:")}</span>
               <div className="text-3xl font-black font-mono text-emerald-400 bg-slate-950 py-2.5 rounded-2xl border border-slate-800 flex items-center justify-center gap-1.5">
-                <span>{qtyInput || '0'}</span>
+                <input aria-label={ui("Buyurtma miqdori:")} inputMode="decimal" value={qtyInput} onChange={e => setQtyInput(e.target.value.replace(',', '.'))} className="w-24 bg-transparent text-center" />
                 <span className="text-xs text-slate-400 font-sans font-medium">{qtyModalItem.unit || ui('ta')}</span>
               </div>
             </div>
 
             {/* Tezkor qo'shish tugmalari (+1, +2, +5, +10) */}
             <div className="grid grid-cols-4 gap-1.5 mb-3">
-              {[1, 2, 5, 10].map((inc) => (
+              {[0.25, 0.5, 1, 2].map((inc) => (
                 <button
                   key={inc}
                   type="button"
-                  onClick={() => setQtyInput(String((parseInt(qtyInput, 10) || 0) + inc))}
+                  onClick={() => setQtyInput(portionText((parsePortion(qtyInput) || 0) + inc))}
                   className="py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-amber-300 border border-slate-700 active:scale-95 transition-all"
                 >
                   +{inc}
@@ -426,14 +427,16 @@ export const OrderCart = ({
               <button
                 type="button"
                 onClick={() => {
-                  const targetQty = parseInt(qtyInput, 10);
-                  if (!isNaN(targetQty) && targetQty > 0) {
-                    const delta = targetQty - qtyModalItem.quantity;
+                  const targetQty = parsePortion(qtyInput);
+                  if (targetQty !== null && targetQty <= 500) {
+                    const delta = roundPortion(targetQty - qtyModalItem.quantity);
                     if (delta !== 0 && onUpdateQuantity) {
                       onUpdateQuantity(qtyModalItem, delta);
                     }
-                  } else if (targetQty === 0 && onRemoveItem) {
+                  } else if (qtyInput.trim() === '0' && onRemoveItem) {
                     onRemoveItem(qtyModalItem.id);
+                  } else {
+                    return;
                   }
                   setQtyModalItem(null);
                 }}

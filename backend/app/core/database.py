@@ -318,6 +318,14 @@ def _sync_schema_migrations(sync_conn):
         except Exception as exc:
             raise RuntimeError(f'Schema migration failed for {table_name}') from exc
 
+    if sync_conn.dialect.name == 'postgresql':
+        for table, names in {'order_items': ('quantity', 'sent_quantity', 'prepared_quantity'),
+                             'menu_items': ('total_ordered',)}.items():
+            for column in inspect(sync_conn).get_columns(table):
+                name = column['name']
+                if name in names and column['type'].python_type is int:
+                    sync_conn.execute(text(f'ALTER TABLE {table} ALTER COLUMN {name} TYPE DOUBLE PRECISION'))
+
     if ('users', 'is_dismissed') in added and inspect(sync_conn).has_table('audit_logs'):
         _backfill_dismissed_users(sync_conn)
 

@@ -41,8 +41,8 @@ def build(destination):
    lekin domen tekshiruvi otmadi. Kod 1 bolsa xato matnini yuboring.
 
 Paket avval yordamchilarni tekshiradi, eski yordamchilar nusxasini saqlaydi,
-song toliq ma'lumot zaxirasini olib tekshiradi. Keyin GitHub dagi
-codex/audit-improvements-20261101 tarmogidan dasturni yuklaydi.
+song toliq ma'lumot zaxirasini olib tekshiradi. Keyin ornatilgan
+loyiha kuzatib turgan GitHub tarmogidan dasturni yuklaydi.
 Menyu yangi kod bilan baza nusxasida solishtiriladi; xato chiqsa toxtaydi.
 Taomlar, kategoriyalar, rasmlar, xodimlar, cheklar va sozlamalar eski
 kompyuterdagi bazadan olinadi. Bu paketda dasturchining bazasi YOQ.

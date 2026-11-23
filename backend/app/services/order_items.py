@@ -1,6 +1,7 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
 from app.services.kitchen_dispatch import KitchenDispatchService
 from datetime import datetime
+from app.core.portions import portion
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -88,7 +89,7 @@ class OrderItemService:
             )
 
             if existing_line:
-                existing_line.quantity += item_data.quantity
+                existing_line.quantity = portion(existing_line.quantity + item_data.quantity)
                 existing_line.total_price = line_total(
                     menu_item, existing_line.quantity, existing_line.weight, existing_line.manual_price, existing_line.unit_price
                 )
@@ -202,7 +203,7 @@ class OrderItemService:
             require_kitchen_item_editor(current_user)
 
             # Admin oshxonaga ketgan taom sonini kamaytirsa
-            cancelled_qty = sent_qty - payload.quantity
+            cancelled_qty = portion(sent_qty - payload.quantity)
             cancellation_event = await record_kitchen_cancellation(
                 db=db,
                 restaurant_id=order.restaurant_id,
@@ -221,6 +222,11 @@ class OrderItemService:
             KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
             order_item.sent_quantity = payload.quantity
 
+        if payload.expected_amount is not None:
+            if order_item.menu_item and order_item.menu_item.is_weighted:
+                raise HTTPException(422, "Tortiladigan taom uchun tarozi oynasidan foydalaning")
+            # The old size dialog stored a label without changing the bill.
+            order_item.portion_size = None
         order_item.quantity = payload.quantity
         order_item.prepared_quantity = min(order_item.prepared_quantity or 0, payload.quantity)
         menu_item = order_item.menu_item
@@ -231,6 +237,8 @@ class OrderItemService:
         else:
             order_item.total_price = round((order_item.unit_price or 0.0) * payload.quantity, 2)
 
+        if payload.expected_amount is not None and order_item.total_price != payload.expected_amount:
+            raise HTTPException(409, "Hisoblangan summa o‘zgargan. Miqdor va narxni tekshiring")
         await recalc_order_totals(db, order)
         await db.flush()
         await db.commit()
@@ -302,7 +310,7 @@ class OrderItemService:
         if not order_item:
             raise HTTPException(status_code=404, detail="Taom topilmadi")
 
-        new_quantity = order_item.quantity + payload.delta
+        new_quantity = portion(order_item.quantity + payload.delta)
         if payload.unsent_only and new_quantity < kitchen_sent_quantity(order_item):
             raise HTTPException(409, 'Bu porsiya oshxonaga yuborilgan. Yuborilgan taomni buyurtma oynasidan bekor qiling')
         if payload.delta > 0 and (not order_item.menu_item or
@@ -361,7 +369,7 @@ class OrderItemService:
             if new_quantity < sent_qty:
                 require_kitchen_item_editor(current_user)
 
-                cancelled_qty = sent_qty - new_quantity
+                cancelled_qty = portion(sent_qty - new_quantity)
                 cancellation_event = await record_kitchen_cancellation(
                     db=db,
                     restaurant_id=order.restaurant_id,
@@ -483,7 +491,7 @@ class OrderItemService:
         old_manual_price = order_item.manual_price
         was_sent = kitchen_sent_quantity(order_item) > 0
         unit_price = order_item.unit_price or 0.0
-        qty = max(1, order_item.quantity or 1)
+        qty = order_item.quantity or 1
         if unit_price <= 0:
             raise HTTPException(400, "Bir kilogramm yoki litr narxi belgilanmagan. Avval admin narxni tekshirsin.")
         # One input is authoritative. Derive the other, including for older clients

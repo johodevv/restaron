@@ -64,7 +64,8 @@ export default function ReportWorkspace({ restaurantId, canSave, initialKind, fi
   const [cashShift,setCashShift] = useState(null);
   const [downloadOpen,setDownloadOpen] = useState(false);
   useEffect(()=>{if(initialKind||fixedKind){setKind(fixedKind||initialKind);setSort(defaultSort(fixedKind||initialKind));}},[initialKind,fixedKind]);
-  useEffect(()=>{setOffset(0);setSnapshot(null);},[range.from,range.to]);
+  const periodKey = period.preset === 'custom' ? range.from + '/' + range.to : period.preset;
+  useEffect(()=>{setOffset(0);setSnapshot(null);},[restaurantId,periodKey]);
   const request = useRef(0);
   const query = new URLSearchParams({restaurant_id:restaurantId,from_at:range.from,to_at:range.to,sort});
   const refreshSnapshots = () => api.get(`/stats/report-snapshots?restaurant_id=${restaurantId}`)
@@ -74,16 +75,26 @@ export default function ReportWorkspace({ restaurantId, canSave, initialKind, fi
     api.get('/stats/report-catalog').then(value=>{if(active)setCatalog(value.filter(row=>!['preorders','preorder-times','couriers','ingredients','receipts','ingredient-movements'].includes(row.type)));}).catch(err=>{if(active)setError(err.message);});
     api.get(`/stats/report-snapshots?restaurant_id=${restaurantId}`).then(value=>{if(active)setSnapshots(value);}).catch(err=>{if(active)setError(err.message);});
     return ()=>{active=false;};
-  },[restaurantId,revision]);
+  },[restaurantId]);
+  const endpoint = snapshot ? `/stats/report-snapshots/${snapshot}` : `/stats/reports/${kind}?${query}&offset=${offset}&limit=100`;
+  const autoRevision = snapshot ? 0 : period.revision;
+  const displayKey = JSON.stringify([restaurantId,kind,periodKey,sort,snapshot,snapshot ? 0 : offset]);
+  const lastDisplay = useRef(null);
   useEffect(() => {
-    const id=++request.current;
-    setLoading(true); setError(''); setData(null); setDetail(null);
-    const endpoint=snapshot ? `/stats/report-snapshots/${snapshot}` : `/stats/reports/${kind}?${query}&offset=${offset}&limit=100`;
-    api.get(endpoint).then(value=>{if(id===request.current)setData(snapshot?value.result:value);})
-      .catch(err=>{if(id===request.current)setError(err.message);})
+    const id = ++request.current;
+    const controller = new AbortController();
+    if (lastDisplay.current !== displayKey) {
+      setData(null);
+      setDetail(null);
+      lastDisplay.current = displayKey;
+    }
+    setLoading(true); setError('');
+    api.get(endpoint,{signal:controller.signal}).then(value=>{
+      if (id===request.current) setData(snapshot ? value.result : value);
+    }).catch(err=>{if(id===request.current)setError(err.message);})
       .finally(()=>{if(id===request.current)setLoading(false);});
-    return ()=>{request.current++;};
-  },[restaurantId,kind,range.from,range.to,sort,offset,snapshot,revision,period.revision]);
+    return ()=>{request.current++;controller.abort();};
+  },[endpoint,displayKey,snapshot,revision,autoRevision]);
   const change = update => {setSnapshot(null);setOffset(0);update();};
   const save = async supersedesId => {
     setBusy(true);setError('');
@@ -106,7 +117,8 @@ export default function ReportWorkspace({ restaurantId, canSave, initialKind, fi
   const columns=[...new Set(visibleRows.flatMap(row=>Object.keys(row)))].filter(key=>!(fixedKind==='employees' && key==='service_share') && !['order_ids','items','id','identity','entity_type','entity_id','details','cashier_id'].includes(key));
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-3 items-end">
-      {!fixedKind && <label>{ui("Hisobot turi")}<select aria-label={ui("Hisobot turi")} value={kind} onChange={event=>change(()=>{setKind(event.target.value);setSort(defaultSort(event.target.value));period.setReportKind?.(event.target.value);})} className="block p-2 rounded bg-theme-surface border border-theme-border">
+      {!fixedKind && <label>{ui("Hisobot turi")}<select aria-label={ui("Hisobot turi")} value={kind} disabled={!catalog.length} onChange={event=>change(()=>{setKind(event.target.value);setSort(defaultSort(event.target.value));period.setReportKind?.(event.target.value);})} className="block p-2 rounded bg-theme-surface border border-theme-border">
+        {!catalog.length && <option value={kind}>{ui('Hisobot yuklanmoqda...')}</option>}
         {[
           ['Savdo',['summary','orders','days','dishes','categories','tables','zones','order-types']],
           ['Kassa va qarz',['payments','payment-types','services','debts','shifts']],
@@ -130,7 +142,7 @@ export default function ReportWorkspace({ restaurantId, canSave, initialKind, fi
       <div className="relative"><button type="button" aria-expanded={downloadOpen} disabled={loading||busy||!data} onClick={()=>setDownloadOpen(v=>!v)} className="min-h-[44px] px-3 border rounded disabled:opacity-40">{ui("Yuklab olish ▾")}</button>{downloadOpen&&<div className="absolute top-full left-0 z-10 flex flex-col p-2 border border-theme-border rounded-lg bg-slate-900 shadow-xl">{['csv','xlsx','pdf'].map(format=><button key={format} onClick={()=>exporting(format)} className="min-h-[44px] px-4 text-left hover:bg-slate-700">{format==='xlsx'?'Excel (XLSX)':format.toUpperCase()}</button>)}</div>}</div>
     </div>
     {error && <p role="alert" className="p-3 text-red-300">{ui(error)}</p>}
-    {loading && <p role="status">{ui("Hisobot yuklanmoqda...")}</p>}
+    {loading && !data && <p role="status">{ui("Hisobot yuklanmoqda...")}</p>}
     {data && <>
       <h2 className="text-xl font-bold">{ui(data.title)}{snapshot?ui(" · Saqlangan nusxa #{0}", snapshot):''}</h2>
       <p className="text-sm text-theme-muted">{formattedCell('time',data.period.from_at)} — {formattedCell('time',data.period.to_at)} {ui("· Toshkent vaqti ·")} {ui(({complete:'Ma’lumotlar mavjud',partial:'Tarix qisman',not_recorded:'Ma’lumot kiritilmagan',not_used:'Hozir ishlatilmaydi'})[data.data_status])}</p>

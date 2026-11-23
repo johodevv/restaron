@@ -1,6 +1,7 @@
 """Kitchen dispatch planning and cancellation within the caller's transaction."""
 from typing import Optional
 
+from app.core.portions import portion
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,9 +44,9 @@ class KitchenDispatchService:
             batch = retained.pop()
             take = min(remaining, batch['quantity'])
             batches.append((take, batch['targets']))
-            remaining -= take
+            remaining = portion(remaining - take)
             if take < batch['quantity']:
-                retained.append({**batch, 'quantity': batch['quantity'] - take})
+                retained.append({**batch, 'quantity': portion(batch['quantity'] - take)})
         if remaining:
             raise HTTPException(409, 'Eski chekda taomning asl printeri qayd etilmagan. Oshxona va chek arxivini tekshiring')
         if consume:
@@ -73,7 +74,7 @@ class KitchenDispatchService:
                     targets.append({'station': key, 'title': title, 'printer': printer if auto_print else ''})
                 history = list(it.kitchen_dispatches or [])
                 if history and history[-1]['targets'] == targets:
-                    history[-1] = {**history[-1], 'quantity': history[-1]['quantity'] + send_qty}
+                    history[-1] = {**history[-1], 'quantity': portion(history[-1]['quantity'] + send_qty)}
                 else:
                     history.append({'quantity': send_qty, 'targets': targets})
                 it.kitchen_dispatches = history
@@ -83,7 +84,7 @@ class KitchenDispatchService:
             for quantity, targets in batches:
                 for target in targets:
                     route = (target['station'], target['title'], target['printer'])
-                    quantities[route] = quantities.get(route, 0) + quantity
+                    quantities[route] = portion(quantities.get(route, 0) + quantity)
             for route, quantity in quantities.items():
                 station_items_by_route.setdefault(route, []).append({
                     'name': it.name_snapshot or getattr(it.menu_item, 'name', 'Таом'),

@@ -8,9 +8,10 @@ export const ToastContainer = () => {
   const { notifications, removeNotification } = useNotifications();
 
   if (!notifications.length) return null;
+  const mobileNotice = notifications.find(n => n.type === 'urgent') ?? notifications[0];
 
   return (
-    <div className="fixed top-4 right-4 z-50 flex flex-col gap-3 max-w-sm w-full pointer-events-none">
+    <div data-testid="toast-container" className="pointer-events-none fixed inset-x-3 top-2 z-50 flex flex-col gap-3 md:left-auto md:right-4 md:top-4 md:w-full md:max-w-sm">
       {notifications.map((n) => {
         let borderClass = 'border-theme-primary';
         let bgIcon = <Bell className="w-5 h-5 text-theme-primary shrink-0" />;
@@ -29,21 +30,21 @@ export const ToastContainer = () => {
         return (
           <div
             key={n.id}
-            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl glass-card border ${borderClass} bg-theme-surface/90 shadow-2xl backdrop-blur-md animate-slide-up text-theme-text`}
+            className={`${n.id === mobileNotice.id ? 'flex' : 'hidden md:flex'} items-start gap-2 rounded-xl glass-card border ${borderClass} bg-theme-surface/95 py-2 pl-3 pr-1 shadow-lg backdrop-blur-md text-theme-text md:gap-3 md:p-4`}
           >
             {bgIcon}
-            <div className="flex-1 min-w-0">
+            <div role={n.type === 'urgent' ? 'alert' : 'status'} className="flex-1 min-w-0">
               <h4 className="font-semibold text-sm leading-tight text-white mb-1">
                 {ui(n.title, ...(n.titleArgs || []))}
               </h4>
-              <p className="text-xs text-theme-muted line-clamp-2">
+              <p className={`text-xs text-theme-muted break-words ${n.type === 'warning' || n.type === 'urgent' ? 'line-clamp-3' : 'line-clamp-2'}`}>
                 {n.customMessage ? n.message : ui(n.message, ...(n.messageArgs || []))}
               </p>
             </div>
             <button
               onClick={() => removeNotification(n.id)}
               aria-label={ui('Yopish')}
-              className="text-theme-muted hover:text-white transition-colors p-1"
+              className="pointer-events-auto flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-theme-muted hover:text-white"
             >
               <X className="w-4 h-4" />
             </button>

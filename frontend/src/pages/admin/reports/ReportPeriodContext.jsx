@@ -1,6 +1,7 @@
 import React,{createContext,useContext,useCallback,useEffect,useMemo,useState} from 'react';
 import {useWebSocket} from '../../../context/WebSocketContext';
 import { useUiLabel } from '../../../context/LanguageContext';
+import { RefreshCw } from 'lucide-react';
 import PeriodFilter from './PeriodFilter';
 import {periodRange} from './periods';
 
@@ -51,10 +52,18 @@ export function useReportPeriod() {
 export function ReportPeriodBar({ overview }) {
   const ui = useUiLabel();
   const period=useReportPeriod();
+  if(overview) return <div className="mb-3" data-testid="shared-report-period">
+    <PeriodFilter range={period.range} preset={period.preset} onChange={period.setPeriod} simple>
+      <div className="flex items-center gap-2 text-sm text-theme-muted">
+        <label className="flex min-h-[44px] items-center gap-2"><input type="checkbox" checked={period.compare}
+          onChange={event=>period.setCompare(event.target.checked)}/>{ui("Oldingi davr bilan taqqoslash")}</label>
+        <button type="button" title={ui("Hisobotlarni yangilash")} aria-label={ui("Hisobotlarni yangilash")} onClick={period.refresh} className="p-3"><RefreshCw size={18}/></button>
+      </div>
+    </PeriodFilter>
+  </div>;
   return <div className="mb-4 space-y-2" data-testid="shared-report-period">
     <PeriodFilter range={period.range} preset={period.preset} onChange={period.setPeriod} compact />
     <div className="flex flex-wrap items-center gap-3 text-sm">
-      {overview && <label className="flex items-center gap-2 min-h-[44px]"><input type="checkbox" checked={period.compare} onChange={e=>period.setCompare(e.target.checked)} />{ui("Oldingi davr bilan taqqoslash (Xulosa)")}</label>}
       <button type="button" onClick={period.refresh} className="min-h-[44px] px-3 rounded-lg border border-theme-border">{ui("Hisobotlarni yangilash")}</button>
 
     </div>

@@ -95,6 +95,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
 
   // Bildirishnoma qo'shish
   const addNotification = useCallback((notif) => {
+    if (user?.role === 'waiter' && notif.type !== 'urgent' && notif.type !== 'warning' && notif.eventType !== 'order_ready') return;
     const id = Date.now() + Math.random();
     const newNotif = { id, timestamp: new Date(), ...notif };
     setNotifications((prev) => [newNotif, ...prev.slice(0, 19)]);
@@ -106,7 +107,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
         setNotifications((prev) => prev.filter((n) => n.id !== id));
       }, 6000);
     }
-  }, []);
+  }, [user?.role]);
 
   const removeNotification = useCallback((id) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
@@ -196,6 +197,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
             } else if (data.type === 'order_ready') {
               playChime('success');
               addNotification({
+                eventType: 'order_ready',
                 type: 'success',
                 title: '🍳 Ovqat tayyor — Stol #{0}', titleArgs: [data.table_number],
                 message: "{0} tayyor bo'ldi. Stolga olib boring!", messageArgs: [data.order_number],

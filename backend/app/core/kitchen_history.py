@@ -1,6 +1,7 @@
 """Kitchen ticket destinations and delivery evidence needed after queue retention."""
 from sqlalchemy import select, update, func
 from sqlalchemy.orm import load_only
+from app.core.portions import portion
 from fastapi import HTTPException
 
 from app.models.print_job import PrintJob
@@ -57,7 +58,7 @@ async def acknowledge_kitchen_archive(db, job_id, options):
 async def restore_legacy_routes(db, order, item, sent):
     """Only recover an older line if the archives establish its exact outstanding portions and destinations."""
     history = item.kitchen_dispatches or []
-    missing = sent - sum(batch['quantity'] for batch in history)
+    missing = portion(sent - sum(batch['quantity'] for batch in history))
     if missing <= 0:
         return
     name = item.name_snapshot or getattr(item.menu_item, 'name', None)
@@ -70,7 +71,7 @@ async def restore_legacy_routes(db, order, item, sent):
         for archive in archives:
             if archive.kitchen_dispatch or 'ТАКРОР' in (archive.raw_text or '') or 'TAKROR' in (archive.raw_text or ''):
                 continue
-            quantities = [int(line['quantity']) for line in (archive.items_json or []) if line.get('name') == name]
+            quantities = [float(line['quantity']) for line in (archive.items_json or []) if line.get('name') == name]
             if not quantities:
                 continue
             station = {'KITCHEN1': 'hot_kitchen', 'KITCHEN2': 'cold_kitchen', 'BAR': 'bar', 'KASSA': 'kassa'}.get(
@@ -79,7 +80,7 @@ async def restore_legacy_routes(db, order, item, sent):
             if source is None or station is None or not source.printer_name:
                 break
             route = (station, source.printer_name)
-            routes[route] = routes.get(route, 0) + sum(quantities)
+            routes[route] = portion(routes.get(route, 0) + sum(quantities))
         else:
             # Identical portions at both stations may represent a dual ticket. Without old
             # batch IDs, different combinations are ambiguous; recover a single route only.

@@ -1,3 +1,4 @@
+import { roundPortion } from './portionPrice.js';
 import { kitchenSentQuantity } from './kitchenPermissions.js';
 
 export function menuQuantity(items, menuId) {
@@ -10,9 +11,9 @@ export function menuQuantity(items, menuId) {
   // Distinct notes/sizes/weighted prices must retain their individual lines.
   const editable = lines.filter(item => !item.is_weighted && Number(item.quantity) > kitchenSentQuantity(item));
   const decrement = editable.at(-1) || null;
-  return { total, sent, fresh: Math.max(0,total-sent), decrement };
+  return { total: roundPortion(total), sent: roundPortion(sent), fresh: roundPortion(Math.max(0, total - sent)), decrement };
 }
 
-export function unsentQuantity(items) {
-  return (items || []).reduce((sum,item) => sum + Math.max(0,Number(item.quantity || 0)-kitchenSentQuantity(item)),0);
+export function unsentLineCount(items = []) {
+  return (items ?? []).filter(item => item.quantity > kitchenSentQuantity(item)).length;
 }

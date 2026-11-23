@@ -246,7 +246,7 @@ class ReceiptArchiveService:
 
         import os
         import re
-        from app.core.pdf_generator import PDF_ARCHIVE_BASE, generate_checkout_receipt_pdf_sync
+        from app.core.pdf_generator import PDF_ARCHIVE_BASE, generate_checkout_receipt_pdf
 
         local_time = to_uz(r.created_at or datetime.now(timezone.utc))
         date_str = local_time.strftime("%Y-%m-%d")
@@ -288,7 +288,7 @@ class ReceiptArchiveService:
                 "receipt_note": r.notes,
                 "created_at": r.created_at,
             }
-            target_file = await asyncio.to_thread(generate_checkout_receipt_pdf_sync, pdf_payload)
+            target_file = await generate_checkout_receipt_pdf(pdf_payload)
 
         from fastapi.responses import FileResponse
         return FileResponse(

@@ -107,7 +107,7 @@ class MenuItemUpdate(BaseModel):
 class MenuItemResponse(MenuItemBase):
     id: int
     category_id: int
-    total_ordered: int
+    total_ordered: int | float
     avg_rating: float
     rating_count: int
     created_at: datetime

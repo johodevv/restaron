@@ -1,5 +1,6 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
 from datetime import datetime, timezone
+from app.core.portions import portion
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -77,7 +78,7 @@ class OrderKitchenService:
         for it in order.items:
             qty = it.quantity or 0
             already = kitchen_sent_quantity(it)
-            delta = qty - already
+            delta = portion(qty - already)
             if delta > 0:
                 pending.append((it, delta))
 
