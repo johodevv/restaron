@@ -40,7 +40,10 @@ async def test_single_open_request_preserves_original_items_and_ownership(env,se
     order=opened.json()['orders'][0]
     assert order['id']==original['id'] and order['items']==original['items']
     assert order['waiter_id']==rid+1
-    assert (await second_waiter('POST',f'/tables/{rid}/open')).status_code==409
+    # Another waiter opens the occupied table to add dishes; the account stays with its waiter.
+    helper=await second_waiter('POST',f'/tables/{rid}/open')
+    assert helper.status_code==200,helper.text
+    assert helper.json()['table']['assigned_waiter_id']==rid+1 and helper.json()['orders'][0]['waiter_id']==rid+1
 
 
 @pytest.mark.parametrize('operation',['delete','delta_delete','delta','quantity'])

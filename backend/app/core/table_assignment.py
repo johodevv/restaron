@@ -2,14 +2,18 @@
 
 Empty-table claims expire; an open account retains its waiter until checkout or
 an audited reassignment. Closing/moving an account makes its old marker inert.
-SQLite writers and PostgreSQL tenant writers are serialized before auth checks.
+Any waiter may view an occupied table, add items and send them to the kitchen;
+each waiter changes only the lines they added, and everything else stays with
+the account's waiter. SQLite writers and PostgreSQL tenant writers are
+serialized before auth checks.
 """
+import re
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload, load_only
-from app.models import Table, Order, User
+from app.models import Table, Order, OrderItem, User
 from app.models.order import OrderStatus
 from app.models.user import UserRole
 from app.core.transactions import lock_rows
@@ -17,12 +21,42 @@ from app.core.audit import log_audit_event
 
 CLAIM_SECONDS = 120
 _resource_id = TypeAdapter(int)
+_ITEM_CHANGE = re.compile(r'/orders/[^/]+/items/[^/]+/(?:quantity|delta|weight|size)$')
+_ITEM_DELETE = re.compile(r'/orders/[^/]+/items/[^/]+$')
+OTHER_WAITERS_ITEM = 'Bu taomni boshqa ofitsiant qo‘shgan. Faqat o‘zingiz qo‘shgan taomni o‘zgartira olasiz.'
+
+
+async def waiter_name(db, waiter_id):
+    owner = await db.get(User, waiter_id)
+    return (owner.full_name or owner.username) if owner else 'Boshqa ofitsiant'
 
 
 async def waiter_access_message(db, waiter_id):
-    owner = await db.get(User, waiter_id)
-    name = (owner.full_name or owner.username) if owner else 'Boshqa ofitsiant'
-    return f'Bu stolga kira olmaysiz. Mas’ul ofitsiant: {name}.'
+    return f'Bu stolga kira olmaysiz. Mas’ul ofitsiant: {await waiter_name(db, waiter_id)}.'
+
+
+async def owner_only_message(db, waiter_id):
+    return (f'Bu amalni stolning mas’ul ofitsianti bajaradi: {await waiter_name(db, waiter_id)}. '
+            'Siz taom qo‘shib, oshxonaga yubora olasiz.')
+
+
+def helper_operation(request):
+    """What a waiter may do at another waiter's occupied table."""
+    path = request.url.path.rstrip('/')
+    if request.method in ('GET', 'HEAD'):
+        return 'read'
+    if request.method == 'POST' and path.endswith(('/orders/waiter-create', '/add-items', '/send-to-kitchen')):
+        return 'add'
+    if (request.method == 'PATCH' and _ITEM_CHANGE.search(path)) or (
+            request.method == 'DELETE' and _ITEM_DELETE.search(path)):
+        return 'own-item'
+    return None
+
+
+def is_helper(user, order):
+    """A waiter working on an account that belongs to another waiter."""
+    role = getattr(getattr(user, 'role', None), 'value', getattr(user, 'role', None))
+    return role == 'waiter' and order.waiter_id is not None and order.waiter_id != user.id
 
 
 async def open_accounts(db, table_ids, *, for_display=False):
@@ -65,7 +99,13 @@ async def assignment_audit(db, table, user, before, after):
         raise HTTPException(500, 'Ofitsiant biriktirish tarixi saqlanmadi')
 
 
-async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, release=False):
+async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, release=False, helper=False):
+    """Claim, keep or hand over a table.
+
+    `helper` decides whether a waiter may work at another waiter's open account
+    without taking it over: a bool, or an async callable given the owner's id
+    (it may raise its own refusal).
+    """
     from app.core.database import serialized_sqlite_writer
     if serialized_sqlite_writer(db):
         # BEGIN IMMEDIATE already excludes every other SQLite writer, including
@@ -99,6 +139,9 @@ async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, relea
             db.sync_session.get_transaction(), [row[0].id for row in accounts])
     previous = owner_id(table, accounts)
     if not admin and previous not in (None, user.id):
+        if accounts and (await helper(previous) if callable(helper) else helper):
+            # The account keeps its waiter; this waiter only adds to it.
+            return table, False
         raise HTTPException(409, await waiter_access_message(db, previous))
     if release and accounts:
         # Navigating away never releases an account that already has an order.
@@ -177,12 +220,29 @@ async def enforce_waiter_access(request, db, user):
         # Already-bound accounts need no repeat assignment queries/audit writes.
         # Writer serialization remains held through the endpoint's own locks.
         return
+    operation = helper_operation(request)
+
+    async def helper_allowed(owner):
+        # Runs only when another waiter holds this table's open account.
+        if operation in ('read', 'add'):
+            return True
+        if operation == 'own-item' and order is not None:
+            try:
+                item_id = _resource_id.validate_python(request.path_params.get('item_id'))
+            except ValidationError:
+                return False
+            item = await db.get(OrderItem, item_id)
+            if item is not None and item.order_id == order.id and item.added_by_user_id == user.id:
+                return True
+            raise HTTPException(409, OTHER_WAITERS_ITEM)
+        raise HTTPException(409, await owner_only_message(db, owner))
+
     if db.info.get('write_request') and (order is not None or request.url.path.rstrip('/').endswith('/orders/waiter-create')):
-        await assign_table(db, table_id, user)
+        await assign_table(db, table_id, user, helper=helper_allowed)
     else:
         accounts = (await open_accounts(db, [table_id]))[table_id]
         assigned = owner_id(table, accounts)
-        if assigned not in (None, user.id):
+        if assigned not in (None, user.id) and not (accounts and await helper_allowed(assigned)):
             raise HTTPException(409, await waiter_access_message(db, assigned))
     destination = request.path_params.get('to_table_id')
     if destination is not None:

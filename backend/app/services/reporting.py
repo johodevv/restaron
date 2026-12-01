@@ -1,6 +1,6 @@
 """Request-scoped stats operations. HTTP dependencies are resolved by the router."""
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, case
+from sqlalchemy import select, func
 from datetime import timedelta
 from typing import Optional
 from app.core.timeutil import to_uz, uz_now, uz_day_bounds_utc
@@ -185,11 +185,10 @@ class ReportingService:
         #   1) Order.status filtri — faqat SERVED/PAID buyurtmalar hisoblansin (bekor qilinganlar emas)
         #   2) Review uchun ham sana filtri to'g'ri qo'llanilgan (allaqachon bor edi)
         completed_statuses = [OrderStatus.SERVED, OrderStatus.PAID]
-        sales = select(Order.waiter_id.label('waiter_id'),
-            func.count(Order.id).label('orders_served'),
-            func.sum(Order.total).label('total_revenue')).where(
-            Order.restaurant_id == restaurant_id, Order.created_at >= since_utc,
-            Order.status.in_(completed_statuses)).group_by(Order.waiter_id).subquery()
+        from app.core.sales_credit import waiter_names, waiter_sales
+        # Every waiter is credited for the dishes they added, including at another waiter's table.
+        sales = await waiter_sales(db, [Order.restaurant_id == restaurant_id, Order.created_at >= since_utc,
+            Order.status.in_(completed_statuses)], await waiter_names(db, restaurant_id))
         ratings = select(Review.waiter_id.label('waiter_id'),
             func.avg(Review.service_rating).label('avg_rating')).where(
             Review.restaurant_id == restaurant_id, Review.created_at >= since_utc
@@ -200,31 +199,28 @@ class ReportingService:
                 User.id,
                 User.full_name,
                 User.username,
-                func.coalesce(sales.c.orders_served, 0).label("orders_served"),
-                func.coalesce(sales.c.total_revenue, 0.0).label("total_revenue"),
                 func.coalesce(ratings.c.avg_rating, 0.0).label("avg_rating"),
             )
-            .outerjoin(sales, sales.c.waiter_id == User.id)
             .outerjoin(ratings, ratings.c.waiter_id == User.id)
             .where(
                 User.restaurant_id == restaurant_id,
                 User.role == UserRole.WAITER,
                 User.is_active == True,  # Faqat faol ofitsiantlar
             )
-            .order_by(func.coalesce(sales.c.orders_served, 0).desc(), User.id)
         )
 
-        return [
+        rows = [
             {
                 "id": row.id,
                 "name": row.full_name or row.username,
-                "orders_served": int(row.orders_served or 0),
-                "total_revenue": round(float(row.total_revenue or 0), 2),
+                "orders_served": int(sales.get(row.id, {}).get('orders', 0)),
+                "total_revenue": round(float(sales.get(row.id, {}).get('sales', 0)), 2),
                 "avg_rating": round(float(row.avg_rating or 0), 2),
                 "period_days": days,
             }
             for row in result.all()
         ]
+        return sorted(rows, key=lambda row: (-row['orders_served'], row['id']))
 
     async def get_payments_report(
         self,
@@ -290,34 +286,27 @@ class ReportingService:
                 func.coalesce(User.released_username, User.username).label("username"),
                 User.full_name,
                 User.commission_percent,
-                func.count(Order.id).label("orders_count"),
-                func.coalesce(func.sum(Order.total), 0.0).label("total_sales"),
-                func.coalesce(func.sum(case((Order.delivery_fee_mode.is_(None), Order.service_fee_amount), else_=0)), 0.0).label("total_service_fee"),
-                func.coalesce(func.sum(Order.waiter_share_amount), 0.0).label("earned_share"),
                 User.employment_status.label("employment_status"),
-                func.coalesce(func.sum(case((Order.delivery_fee_mode.is_not(None), Order.service_fee_amount), else_=0)), 0.0).label("total_delivery_fee"),
-            )
-            .outerjoin(
-                Order,
-                and_(
-                    Order.waiter_id == User.id,
-                    Order.restaurant_id == restaurant_id,
-                    func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
-                    func.coalesce(Order.closed_at, Order.created_at) < end_utc,
-                    Order.status.in_([OrderStatus.PAID, OrderStatus.SERVED]),
-                    Order.is_paid == True,
-                ),
             )
             .where(
                 User.restaurant_id == restaurant_id,
                 User.role == UserRole.WAITER,
             )
-            .group_by(User.id)
             .order_by(User.id)
         )
         if staff_status != "all":
             query = query.where(User.employment_status == staff_status)
         res = await db.execute(query)
+        from app.core.sales_credit import waiter_names, waiter_sales
+        # Every waiter is credited for the dishes they added, including at another waiter's table;
+        # the service fee, delivery fee and waiter share follow the same proportions.
+        sales = await waiter_sales(db, [
+            Order.restaurant_id == restaurant_id,
+            func.coalesce(Order.closed_at, Order.created_at) >= start_utc,
+            func.coalesce(Order.closed_at, Order.created_at) < end_utc,
+            Order.status.in_([OrderStatus.PAID, OrderStatus.SERVED]),
+            Order.is_paid == True,
+        ], await waiter_names(db, restaurant_id))
 
         kpi_list = []
         from app.models.audit_log import AuditLog
@@ -325,16 +314,17 @@ class ReportingService:
             AuditLog.restaurant_id==restaurant_id,AuditLog.created_at>=start_utc,AuditLog.created_at<end_utc,
             AuditLog.action.in_(['delete_kitchen_item','cancel_kitchen_item_qty'])).group_by(AuditLog.user_id))).all())
         for row in res.all():
+            credit = sales.get(row.id, {})
             kpi_list.append({
-                "waiter_id": row[0],
-                "username": row[1],
-                "full_name": row[2],
-                "commission_percent": row[3] or 0.0,
-                "orders_count": int(row[4] or 0),
-                "total_sales": float(row[5] or 0.0),
-                "total_service_fee": float(row[6] or 0.0),
-                "total_delivery_fee": float(row.total_delivery_fee or 0.0),
-                "earned_share": float(row[7] or 0.0),
+                "waiter_id": row.id,
+                "username": row.username,
+                "full_name": row.full_name,
+                "commission_percent": row.commission_percent or 0.0,
+                "orders_count": int(credit.get('orders', 0)),
+                "total_sales": float(credit.get('sales', 0)),
+                "total_service_fee": float(credit.get('service_fee', 0)),
+                "total_delivery_fee": float(credit.get('delivery_fee', 0)),
+                "earned_share": float(credit.get('share', 0)),
                 "employment_status": row.employment_status,
                 "cancellation_events": int(cancellation_counts.get(row[0],0)),
             })

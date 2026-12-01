@@ -35,6 +35,11 @@ export function tableWaiterId(table, now = Date.now()) {
   return table.assigned_waiter_id ?? null;
 }
 
+// Any waiter may add to an occupied table; only an empty table being opened by another waiter is closed.
+export function tableHasAccount(table) {
+  return Boolean(table && (table.open_orders_count > 0 || table.active_order_id != null || table.is_occupied || table.status === 'occupied'));
+}
+
 export function tableAccessWarning(table, userId) {
   const owner = tableWaiterId(table);
   return userId != null && owner != null && owner !== userId

@@ -30,14 +30,15 @@ class TableAccessService:
     async def claim_table(self, table_id: int, user=None):
         db = self.db
         from app.core.table_assignment import assign_table
-        table, changed = await assign_table(db, table_id, user)
+        table, changed = await assign_table(db, table_id, user, helper=True)
         return await _assignment_result(db, table, changed)
 
     async def open_waiter_table(self, table_id: int, user=None):
         db = self.db
         from app.core.table_assignment import assign_table, open_accounts
         from app.services.orders_support import load_order_full, build_order_response
-        table, changed = await assign_table(db, table_id, user)
+        # Another waiter's occupied table opens for adding items; it keeps its waiter.
+        table, changed = await assign_table(db, table_id, user, helper=True)
         accounts = (await open_accounts(db, [table_id]))[table_id]
         orders = [build_order_response(await load_order_full(db, row[0].id)) for row in accounts]
         response = await _assignment_result(db, table, changed)
@@ -46,7 +47,7 @@ class TableAccessService:
     async def release_table_claim(self, table_id: int, user=None):
         db = self.db
         from app.core.table_assignment import assign_table
-        table, changed = await assign_table(db, table_id, user, release=True)
+        table, changed = await assign_table(db, table_id, user, release=True, helper=True)
         return await _assignment_result(db, table, changed)
 
     async def reassign_table(self, table_id: int, payload: TableAssignmentRequest, user=None):

@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { portionPrice, portionText } from '../utils/portionPrice';
+import { isGramsEntry, isMassUnit, kilogramText } from '../utils/weightedItem';
 
 export default function PortionPriceDialog({ item, label, saving, onSave, onClose }) {
   const [field, setField] = useState('quantity');
   const [input, setInput] = useState(portionText(item.quantity));
-  const result = portionPrice(item.unit_price, field, input);
+  // Dishes sold by the kilogram accept grams too: "1450" is 1.450 kg.
+  const grams = field === 'quantity' && isMassUnit(item.unit) && item.unit && isGramsEntry(input);
+  const result = portionPrice(item.unit_price, field, grams ? kilogramText(input) : input);
   function change(nextField, value) {
     setField(nextField);
     setInput(value);
@@ -32,6 +35,7 @@ export default function PortionPriceDialog({ item, label, saving, onSave, onClos
           <label>{label('Summa')} ({label('so‘m')})<input inputMode="decimal" className={inputStyle} disabled={saving || !item.unit_price}
             value={field === 'amount' ? input : result?.amount ?? ''} onChange={e => change('amount', e.target.value)}/></label>
         </div>
+        {grams && result && <p role="status" className="text-sm font-bold text-cyan-200">= {portionText(result.quantity)} {item.unit}</p>}
         {!result && input && <p role="status" className="text-sm text-amber-300">{label('Miqdor yoki summani tekshiring')}</p>}
         <button disabled={!result || saving} className="w-full min-h-[44px] rounded-xl bg-amber-500 text-slate-950 font-black disabled:opacity-40">
           {label(saving ? 'Saqlanmoqda...' : 'Saqlash')}

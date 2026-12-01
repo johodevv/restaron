@@ -160,6 +160,8 @@ class ShiftReportService:
 
         waiter_map = {}
         items_map = {}
+        from app.core.sales_credit import credit_order, waiter_names
+        waiters = await waiter_names(db, restaurant_id)
 
         for o in orders:
             total_sales += o.total or 0.0
@@ -173,19 +175,29 @@ class ShiftReportService:
                 total_service_fee += o.service_fee_amount or 0.0
             total_waiter_earnings += o.waiter_share_amount or 0.0
 
-            w_id = o.historical_waiter_id or o.waiter_id
-            if w_id:
+            # Every waiter is credited for the dishes they added, including at another waiter's table.
+            owner = o.historical_waiter_id or o.waiter_id
+            parts = credit_order(owner, [(it.added_by_user_id, it.total_price) for it in o.items],
+                                 waiters, sales=o.total, earning=o.waiter_share_amount)
+            for w_id, part in parts.items():
+                if not w_id:
+                    continue
                 if w_id not in waiter_map:
+                    if w_id == owner:
+                        name = o.waiter_name_snapshot or (o.waiter.full_name if o.waiter else None)
+                    else:
+                        name = next((it.added_by_name for it in o.items
+                                     if it.added_by_user_id == w_id and it.added_by_name), None) or waiters.get(w_id)
                     waiter_map[w_id] = {
                         "waiter_id": w_id,
-                        "name": o.waiter_name_snapshot or (o.waiter.full_name if o.waiter else f"Ofitsiant #{w_id}"),
+                        "name": name or f"Ofitsiant #{w_id}",
                         "sales": 0.0,
                         "orders_count": 0,
                         "earning": 0.0,
                     }
-                waiter_map[w_id]["sales"] += o.total or 0.0
+                waiter_map[w_id]["sales"] += float(part["sales"])
                 waiter_map[w_id]["orders_count"] += 1
-                waiter_map[w_id]["earning"] += o.waiter_share_amount or 0.0
+                waiter_map[w_id]["earning"] += float(part["earning"])
 
             # Smena davomida sotilgan taomlar kesimi
             for it in o.items:
@@ -389,6 +401,8 @@ class ShiftReportService:
 
         waiter_map = {}
         items_map = {}
+        from app.core.sales_credit import credit_order, waiter_names
+        waiters = await waiter_names(db, restaurant_id)
 
         for o in orders:
             total_sales += o.total or 0.0
@@ -402,19 +416,29 @@ class ShiftReportService:
                 total_service_fee += o.service_fee_amount or 0.0
             total_waiter_earnings += o.waiter_share_amount or 0.0
 
-            w_id = o.historical_waiter_id or o.waiter_id
-            if w_id:
+            # Every waiter is credited for the dishes they added, including at another waiter's table.
+            owner = o.historical_waiter_id or o.waiter_id
+            parts = credit_order(owner, [(it.added_by_user_id, it.total_price) for it in o.items],
+                                 waiters, sales=o.total, earning=o.waiter_share_amount)
+            for w_id, part in parts.items():
+                if not w_id:
+                    continue
                 if w_id not in waiter_map:
+                    if w_id == owner:
+                        name = o.waiter_name_snapshot or (o.waiter.full_name if o.waiter else None)
+                    else:
+                        name = next((it.added_by_name for it in o.items
+                                     if it.added_by_user_id == w_id and it.added_by_name), None) or waiters.get(w_id)
                     waiter_map[w_id] = {
                         "waiter_id": w_id,
-                        "name": o.waiter_name_snapshot or (o.waiter.full_name if o.waiter else f"Ofitsiant #{w_id}"),
+                        "name": name or f"Ofitsiant #{w_id}",
                         "sales": 0.0,
                         "orders_count": 0,
                         "earning": 0.0,
                     }
-                waiter_map[w_id]["sales"] += o.total or 0.0
+                waiter_map[w_id]["sales"] += float(part["sales"])
                 waiter_map[w_id]["orders_count"] += 1
-                waiter_map[w_id]["earning"] += o.waiter_share_amount or 0.0
+                waiter_map[w_id]["earning"] += float(part["earning"])
 
             for it in o.items:
                 key = str(it.menu_item_id)

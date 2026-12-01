@@ -89,3 +89,11 @@ test('a typed table number finds the table in any zone and puts the exact number
   assert.deepEqual(tablePickerDirectory(tables, 'Zal', false, { query: '  ' }).matches.map(t => t.id), [1, 2]);
   assert.equal(tablePickerDirectory(tables, 'Zal', false, { query: '99' }).matches.length, 0);
 });
+
+test('an occupied table opens for every waiter; an empty table being opened stays with that waiter', async () => {
+  const { tableHasAccount, tableAccessWarning } = await import('../src/utils/tableDirectory.js');
+  assert.equal(tableHasAccount({ open_orders_count: 1 }), true);
+  assert.equal(tableHasAccount({ status: 'occupied' }), true);
+  assert.equal(tableHasAccount({ status: 'available', open_orders_count: 0, assigned_waiter_id: 7 }), false);
+  assert.ok(tableAccessWarning({ assigned_waiter_id: 7, assigned_waiter_name: 'Ali' }, 2).includes('Ali'));
+});

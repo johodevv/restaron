@@ -28,7 +28,7 @@ CATALOG = [
 MISSING = {'preorders','preorder-times','couriers'}
 DISH_TOTAL_NOTE = 'Taom savdosi satr narxidan; umumiy chegirma va xizmat ulushi taomga taxminiy taqsimlanmagan.'
 MAX_ROWS = 50000
-CALCULATION_VERSION = '3'
+CALCULATION_VERSION = '4'
 
 
 def amount(value):
@@ -256,6 +256,9 @@ class ReportCatalogService:
                     'employee':recorded_waiter_name(o,receipts.get(o.id)),
                     'discount_amount':amount(o.discount),'sales_amount':amount(o.total)} for o in orders if o.discount]
                 totals['discount_amount']=amount(money_sum(o.discount for o in orders)) if all(o.discount is not None for o in orders) else None
+            elif kind=='employees':
+                from app.core.sales_credit import waiter_names
+                rows=self.employees(orders,receipts,warnings,await waiter_names(self.db,restaurant_id))
             elif kind=='services':
                 rows=[{'id':o.id,'order_ids':[o.id],'name':'Yetkazish ustamasi' if o.delivery_fee_mode else 'Xizmat ustamasi',
                     'sales_amount':amount(o.service_fee_amount)} for o in orders if o.service_fee_amount]
@@ -275,8 +278,6 @@ class ReportCatalogService:
                         key=to_uz(order.closed_at).date().isoformat()
                     elif kind=='order-types':
                         key={'takeaway':'С собой','delivery':'Доставка','dine_in':'Zalda','table':'Zalda'}.get(order.order_type,'Noma’lum')
-                    elif kind=='employees':
-                        key=(order.historical_waiter_id or order.waiter_id,recorded_waiter_name(order,receipt))
                     else:
                         key=(order.table_id,receipt.table_name if receipt else None,receipt.hall_name if receipt else None) if kind!='zones' else (receipt.hall_name if receipt else None)
                     grouped[key].append(order)
@@ -290,7 +291,7 @@ class ReportCatalogService:
                         'orders_count':len(values),'sales_amount':None if group_missing else amount(group_sales),'order_ids':[o.id for o in values],
                         'average_check':None if group_missing else amount(decimal(group_sales)/len(values)) if values else '0.00',
                         **({'received_amount':None if any(getattr(o,f) is None for o in values for f in ('cash_amount','card_amount','click_amount')) else amount(daily_cash[key])} if kind=='days' else {}),
-                        'service_share':amount(money_sum(o.waiter_share_amount for o in values)) if kind=='employees' else None})
+                        'service_share':None})
                 if kind=='tables':
                     warnings.add('Tarixiy stol bandlik hodisalari yo‘q; davomiylik buyurtma vaqtlaridan taxmin qilinmadi.')
             if kind in ('categories','dishes'):
@@ -347,6 +348,36 @@ class ReportCatalogService:
         await self.db.commit()
         return {'id':record.id,'counted_cash':amount(record.counted_cash),'expected_cash':amount(record.expected_cash),
                 'cash_difference':amount(record.cash_difference),'counted_at':stamp(record.counted_at),'counted_by':record.counted_by_name}
+
+    def employees(self, orders, receipts, warnings, waiters):
+        """Each waiter's credited sales: the dishes they added, with the order's fees in proportion."""
+        from app.core.sales_credit import credit_order
+        groups={}
+        for order in orders:
+            owner=order.historical_waiter_id or order.waiter_id
+            parts=credit_order(owner,[(i.added_by_user_id,i.total_price) for i in order.items],waiters,
+                sales=order.total,share=order.waiter_share_amount)
+            for waiter,part in parts.items():
+                if waiter==owner:
+                    name=recorded_waiter_name(order,receipts.get(order.id))
+                else:
+                    name=next((i.added_by_name for i in order.items if i.added_by_user_id==waiter and i.added_by_name),None) or waiters.get(waiter)
+                group=groups.setdefault((waiter,name),{'order_ids':[],'sales':Decimal(0),'share':Decimal(0),'missing':False})
+                group['order_ids'].append(order.id)
+                group['sales']+=part['sales']
+                group['share']+=part['share']
+                group['missing']|=order.total is None
+        rows=[]
+        for (waiter,name),group in groups.items():
+            if name is None:
+                warnings.add('Tarixiy ism/joy snapshoti yo‘q. Joriy ma’lumot bilan to‘ldirilmadi.')
+            count=len(group['order_ids'])
+            rows.append({'name':name,'identity':waiter,'orders_count':count,
+                'sales_amount':None if group['missing'] else amount(group['sales']),'order_ids':group['order_ids'],
+                'average_check':None if group['missing'] else amount(group['sales']/count) if count else '0.00',
+                'service_share':amount(group['share'])})
+        warnings.add('Har bir ofitsiantga o‘zi qo‘shgan taomlar; xizmat haqi va ulush shu taomlar summasiga mutanosib.')
+        return rows
 
     def categories(self, orders, receipts, warnings):
         groups={}

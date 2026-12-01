@@ -4,7 +4,7 @@ import api from '../utils/api';
 import { useWebSocket } from '../context/WebSocketContext';
 import { useAuth } from '../context/AuthContext';
 import { canCancelKitchenItems } from '../utils/kitchenPermissions';
-import { convertWeightedInput, weightedUpdatePayload } from '../utils/weightedItem';
+import { convertWeightedInput, isGramsEntry, parseKilograms, weightedUpdatePayload } from '../utils/weightedItem';
 import { parsePortion, portionText } from '../utils/portionPrice';
 import {
   Receipt,
@@ -349,8 +349,9 @@ ${node.innerHTML}
           }}
           onKeyDown={(e) => { if (e.key === 'Enter') handleSaveWeight(); }}
           placeholder={ui("masalan: 1.7")}
-          className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-base text-slate-200 font-mono font-bold text-center focus:outline-none focus:border-cyan-500 mb-4"
+          className={`w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-base text-slate-200 font-mono font-bold text-center focus:outline-none focus:border-cyan-500 ${isGramsEntry(weightValue) ? 'mb-1' : 'mb-4'}`}
         />
+        {isGramsEntry(weightValue) && <p className="mb-4 text-center text-sm font-bold text-cyan-200 font-mono">= {parseKilograms(weightValue)} {weightEdit.unit || ui('kg')}</p>}
         <div className="flex items-center gap-2">
           <button
             onClick={() => setWeightEdit(null)}

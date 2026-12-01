@@ -130,7 +130,9 @@ class OrderItemService:
 
         await recalc_order_totals(db, order)
 
-        if current_user.commission_percent and current_user.commission_percent > 0:
+        # The account's waiter sets the share rate; a helper's own rate must not replace it.
+        if (order.waiter_id in (None, current_user.id) and current_user.commission_percent
+                and current_user.commission_percent > 0):
             order.waiter_share_amount = (order.subtotal or 0.0) * (current_user.commission_percent / 100.0)
 
         await db.flush()

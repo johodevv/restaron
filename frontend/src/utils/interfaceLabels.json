@@ -1439,5 +1439,10 @@
   ["Parolni yashirish","Скрыть пароль","Hide password"],
   ["Stol raqami bo‘yicha qidirish","Поиск по номеру стола","Search by table number"],
   ["Qidiruv natijasi","Результаты поиска","Search results"],
-  ["Bunday raqamli stol topilmadi","Стол с таким номером не найден","No table with this number"]
+  ["Bunday raqamli stol topilmadi","Стол с таким номером не найден","No table with this number"],
+  ["Bu taomni boshqa ofitsiant qo‘shgan. Faqat o‘zingiz qo‘shgan taomni o‘zgartira olasiz.","Это блюдо добавил другой официант. Изменять можно только свои блюда.","Another waiter added this dish. You can change only the dishes you added."],
+  ["Boshqa ofitsiant qo‘shgan","Добавил другой официант","Added by another waiter"],
+  ["Siz qo‘shgan yangi taom yo‘q.","Новых добавленных вами блюд нет.","You have no new dishes to send."],
+  ["Bu stol boshqa ofitsiantniki. Siz taom qo‘shib, oshxonaga yubora olasiz.","Это стол другого официанта. Вы можете добавлять блюда и отправлять их на кухню.","This is another waiter's table. You can add dishes and send them to the kitchen."],
+  ["Har bir ofitsiantga o‘zi qo‘shgan taomlar; xizmat haqi va ulush shu taomlar summasiga mutanosib.","Каждому официанту — добавленные им блюда; сервисный сбор и доля — пропорционально сумме этих блюд.","Each waiter is credited for the dishes they added; the service fee and share follow those dishes' amounts."]
 ]

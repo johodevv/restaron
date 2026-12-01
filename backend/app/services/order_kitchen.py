@@ -73,9 +73,18 @@ class OrderKitchenService:
         if order.is_paid and reprint and current_user.role not in ('admin', 'cashier', 'developer'):
             raise HTTPException(403, "Yopilgan hisobni faqat kassir qayta chiqarishi mumkin")
 
+        # A waiter helping at another waiter's table sends only the lines they added;
+        # the table's own waiter decides when the rest of the account goes.
+        from app.core.table_assignment import is_helper
+        helper = is_helper(current_user, order)
+        if helper and reprint:
+            raise HTTPException(409, "Begunokni qayta chiqarishni stolning mas’ul ofitsianti bajaradi")
+
         # Oshxonaga faqat YANGI qo'shilganlar chiqadi.
         pending: List[tuple] = []   # (OrderItem, shu begunokda chiqadigan yangi soni)
         for it in order.items:
+            if helper and it.added_by_user_id != current_user.id:
+                continue
             qty = it.quantity or 0
             already = kitchen_sent_quantity(it)
             delta = portion(qty - already)
