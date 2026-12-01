@@ -31,15 +31,19 @@ _busy_printers: Set[str] = set()
 _active_job_ids: Set[int] = set()
 _running_tasks: Set[asyncio.Task] = set()
 _unrecorded_deliveries: Set[int] = set()
-MAX_AUTO_ATTEMPTS = 5
+ALERT_AFTER_ATTEMPTS = 5
+RETRY_DELAY_CAP_SECONDS = 15
 OPEN_PRINT_STATES = ('pending', 'printing', 'uncertain', 'paused')
+# Only jobs the worker can still deliver hold a printer's FIFO position. An uncertain
+# or paused job waits for an operator without holding back later tickets.
+FIFO_BLOCKING_STATES = ('pending', 'printing')
 TRANSPORT_OPTIONS = ('cut_paper', 'codepage', 'font_size', 'char_spacing', 'line_spacing', 'print_document')
 
 
 async def eligible_print_jobs(session, now):
-    """FIFO per physical printer, including aliases and unresolved deliveries."""
+    """FIFO per physical printer, including aliases; operator-held jobs are skipped."""
     heads = select(func.min(PrintJob.id)).where(
-        PrintJob.status.in_(OPEN_PRINT_STATES)).group_by(PrintJob.printer_name)
+        PrintJob.status.in_(FIFO_BLOCKING_STATES)).group_by(PrintJob.printer_name)
     # Scheduling needs metadata only. Ticket text/options can be large and are
     # loaded exactly once by the atomic claim, not at every worker wake-up.
     jobs = (await session.execute(select(PrintJob.id, PrintJob.printer_name,
@@ -265,17 +269,29 @@ async def _execute_print_job(job_id: int, *, claimed_job=None, worker_claims=Non
                 job.alerted = True
                 should_send_alert = True
             else:
+                # Nothing reached the printer, so a later attempt cannot duplicate paper.
+                # Keep retrying a recent ticket; hold an old one for an operator decision.
+                from app.core.config import settings as app_settings
                 job.attempts += 1
                 job.last_error = error_msg or "Chop etishda noma'lum xatolik"
-                delay_sec = min(60, 2 ** min(job.attempts, 6))
+                created = job.created_at or now
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                max_age = app_settings.PRINT_AUTO_RETRY_MAX_AGE_MINUTES
+                stale = now - created > timedelta(minutes=max_age)
+                delay_sec = min(RETRY_DELAY_CAP_SECONDS, 2 ** min(job.attempts, 6))
                 job.next_attempt_at = now + timedelta(seconds=delay_sec)
-                job.status = 'paused' if job.attempts >= MAX_AUTO_ATTEMPTS else 'pending'
+                job.status = 'paused' if stale else 'pending'
+                if stale:
+                    job.last_error = (f"Chek {max_age} daqiqadan beri printerga yetmadi. Oshxona bilan tekshirib, "
+                                      f"qayta yuboring yoki qo‘lda bajarilganini belgilang. ({job.last_error})")
                 logger.warning(
-                    f"PrintJob #{job_id} xato berdi (attempts={job.attempts}, keyingi urinish: {delay_sec}s): {job.last_error}"
+                    f"PrintJob #{job_id} xato berdi (attempts={job.attempts}, holat={job.status}, "
+                    f"keyingi urinish: {delay_sec}s): {job.last_error}"
                 )
 
                 # Alert every affected staff role once, including the cashier at POS.
-                if job.attempts >= 5 and not job.alerted:
+                if (stale or job.attempts >= ALERT_AFTER_ATTEMPTS) and not job.alerted:
                     job.alerted = True
                     should_send_alert = True
                     cnt_res = await session.execute(

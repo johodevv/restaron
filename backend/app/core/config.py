@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     SQLITE_MAX_OVERFLOW: int = Field(default=10, ge=0, le=30)
     # Per DLE/EOT reply during printing. Manual health checks retain their longer probe.
     LAN_PRINT_STATUS_TIMEOUT: float = Field(default=0.35, ge=0.1, le=2.0)
+    # After sending a ticket, wait this long for the printer to close or reset the link.
+    LAN_PRINT_CLOSE_TIMEOUT: float = Field(default=0.5, ge=0.1, le=3.0)
+    # A ticket that never reached the printer is retried automatically while it is
+    # younger than this. Older ones wait for an operator: the kitchen may already
+    # have prepared the dish from a verbal order.
+    PRINT_AUTO_RETRY_MAX_AGE_MINUTES: int = Field(default=10, ge=1, le=240)
 
     # JWT
     SECRET_KEY: str = ""

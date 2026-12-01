@@ -211,13 +211,13 @@ async def test_long_names_weights_and_large_totals_are_not_dropped(available_fon
     assert styles.layout_settings(SimpleNamespace(customer_receipt_style='dunyo'), 'customer') is None
 
 
-async def test_customer_fee_shows_only_percent_but_total_keeps_fee(available_fonts):
+async def test_customer_fee_shows_rate_and_amount_that_add_up_to_total(available_fonts):
     from app.routers.receipts import sample_ticket
     ticket = sample_ticket('customer', styles.ReceiptAppearance().model_dump())
     cells = [b['cells'] for b in ticket.print_document['blocks'] if b.get('cells')]
-    assert ['Обслуживание', '12%'] in cells
-    assert not any('10 440' in row for row in cells)
+    assert ['Обслуживание 12%', '10 440'] in cells
     assert ['Итого', '97 440'] in cells
+    assert 'Хизмат 12%:' in ticket and '10 440' in ticket  # 58 mm sample uses the short label
 
 
 async def test_styled_kitchen_ticket_has_no_cancellation_copy(env, available_fonts):

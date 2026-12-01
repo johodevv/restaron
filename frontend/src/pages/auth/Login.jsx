@@ -105,6 +105,8 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? ui('Parolni yashirish') : ui('Parolni ko‘rsatish')}
+                aria-pressed={showPassword}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-theme-muted hover:text-white transition-colors"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

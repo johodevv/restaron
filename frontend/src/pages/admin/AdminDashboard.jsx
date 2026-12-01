@@ -134,10 +134,16 @@ export const AdminDashboard = () => {
   const checkServerInternet = async () => {
     setInternetCheck({ pending: true, message: '' });
     try {
-      const result = await api.get('/stats/server-internet', { timeoutMs: 6000 });
-      setInternetCheck({ pending: false, message: result.internet === 'reachable'
-        ? 'Server internetga chiqa olyapti.'
-        : 'Server internet orqali tashqi manzillarga ulana olmadi.' });
+      const result = await api.get('/stats/server-internet', { timeoutMs: 8000 });
+      const internet = result.internet === 'reachable'
+        ? ui('Server internetga chiqa olyapti.')
+        : ui('Server internet orqali tashqi manzillarga ulana olmadi.');
+      const site = {
+        reachable: ui('Sayt manzili (domen) ham javob beryapti.'),
+        unreachable: ui('Sayt manzili (domen) javob bermadi: mijozlar QR menyuni internet orqali ocha olmasligi mumkin. Cloudflare tunnelini tekshiring.'),
+        not_configured: ui('Sayt manzili (domen) sozlanmagan.'),
+      }[result.public_site] || '';
+      setInternetCheck({ pending: false, message: [internet, site].filter(Boolean).join(' ') });
     } catch (error) {
       setInternetCheck({ pending: false, message: error.message });
     }

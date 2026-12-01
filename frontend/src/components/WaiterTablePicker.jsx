@@ -17,9 +17,10 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
       window.removeEventListener('focus', update);
     };
   }, []);
-  const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId,now}), [tables, zone, showingOccupied, scope, userId, now]);
+  const [query, setQuery] = useState('');
+  const directory = useMemo(() => tablePickerDirectory(tables, zone, showingOccupied, {scope,userId,now,query}), [tables, zone, showingOccupied, scope, userId, now, query]);
   const scopedTitle = scope === 'mine' ? 'Stollarim' : scope === 'available' ? 'Bo‘sh stollar' : scope === 'all' ? 'Barcha stollar' : null;
-  const currentTitle = showingOccupied ? 'Band stollar' : scopedTitle || directory.zoneOptions.find(option => option.value === zone)?.label || 'Zonalar';
+  const currentTitle = directory.searching ? 'Qidiruv natijasi' : showingOccupied ? 'Band stollar' : scopedTitle || directory.zoneOptions.find(option => option.value === zone)?.label || 'Zonalar';
   useEffect(() => {
     if (!directory.zoneOptions.length) return;
     if (!directory.zoneOptions.some(option => option.value === zone)) onZone(directory.zoneOptions[0].value);
@@ -28,6 +29,13 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
     <div className="px-4 pt-4 pb-3 shrink-0">
       <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold">{label('Stol tanlang')}</h1>{headingActions}</div>
       <p className="text-sm text-slate-400 mt-1">{label('Avval zona, keyin stolni tanlang')}</p>
+      <div className="relative mt-3">
+        <input type="search" inputMode="numeric" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder={label('Stol raqami bo‘yicha qidirish')} aria-label={label('Stol raqami bo‘yicha qidirish')}
+          className="w-full min-h-[48px] rounded-xl bg-slate-800 border border-slate-700 px-4 pr-12 text-base text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400 [&::-webkit-search-cancel-button]:appearance-none" />
+        {query && <button type="button" onClick={() => setQuery('')} aria-label={label('Qidiruvni tozalash')}
+          className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-300"><X size={20} /></button>}
+      </div>
     </div>
     {onScopeChange && <nav aria-label={label('Stol filtri')} className="grid grid-cols-1 gap-2 px-4 pb-3 shrink-0">
       {[[ 'mine', 'Stollarim', directory.mineCount ]].map(([value,text,count]) =>
@@ -51,7 +59,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
         </div>
         <div className="overflow-y-auto overscroll-contain p-4 pt-2 min-h-0" data-testid="waiter-zone-tables">
           <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,208px),1fr))]">
-            {(zone || showingOccupied || scopedTitle) && directory.matches.map(table => {
+            {(zone || showingOccupied || scopedTitle || directory.searching) && directory.matches.map(table => {
               const busy = table.is_occupied || table.status === 'occupied';
               const maintenance = table.status === 'maintenance';
               const reserved = table.status === 'reserved';
@@ -84,7 +92,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               </div>;
             })}
           </div>
-          {!directory.matches.length && <p className="py-10 text-center text-slate-400">{label(loading ? 'Yuklanmoqda...' : showingOccupied ? 'Band stol yo‘q' : "Bu zonada stol yo'q")}</p>}
+          {!directory.matches.length && <p className="py-10 text-center text-slate-400">{label(loading ? 'Yuklanmoqda...' : directory.searching ? 'Bunday raqamli stol topilmadi' : showingOccupied ? 'Band stol yo‘q' : "Bu zonada stol yo'q")}</p>}
         </div>
       </div>
     </div>

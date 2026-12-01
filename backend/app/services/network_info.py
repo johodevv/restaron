@@ -18,6 +18,7 @@ class NetworkInfoService:
         if cls._internet_result and time.monotonic() - cls._internet_checked_at < 15:
             return cls._internet_result
 
+        public_url = (await self.get_lan_info()).get('public_url')
         async with httpx.AsyncClient(timeout=2, follow_redirects=False) as client:
             async def reachable(url):
                 try:
@@ -26,11 +27,26 @@ class NetworkInfoService:
                     return False
                 return True
 
-            results = await asyncio.gather(
-                reachable('https://www.google.com/'),
-                reachable('https://www.microsoft.com/'),
-            )
-        cls._internet_result = {'internet': 'reachable' if any(results) else 'unreachable'}
+            async def site_answers(url):
+                # General internet does not prove guests can open the menu: ask our own
+                # health page through the public address (Cloudflare tunnel included).
+                # An http address redirected to https is still the same working site.
+                try:
+                    response = await asyncio.wait_for(
+                        client.get(url.rstrip('/') + '/health', follow_redirects=True), timeout=4)
+                    body = response.json() if response.status_code == 200 else None
+                    return isinstance(body, dict) and body.get('ready') is True
+                except (httpx.RequestError, TimeoutError, ValueError):
+                    return False
+
+            checks = [reachable('https://www.google.com/'), reachable('https://www.microsoft.com/')]
+            if public_url:
+                checks.append(site_answers(public_url))
+            results = await asyncio.gather(*checks)
+        site = ('not_configured' if not public_url
+                else 'reachable' if results[2] else 'unreachable')
+        cls._internet_result = {'internet': 'reachable' if any(results[:2]) else 'unreachable',
+                                'public_site': site, 'public_url': public_url}
         cls._internet_checked_at = time.monotonic()
         return cls._internet_result
 

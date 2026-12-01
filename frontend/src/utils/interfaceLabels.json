@@ -1431,5 +1431,13 @@
   ["Eski satrlarda kategoriya qayd etilmagan; hozirgi kategoriya bilan almashtirilmadi.","В старых строках категория не записана.","No category was recorded for historical lines."],
   ["Ayrim satrlarda tarixiy nom/birlik/aniq miqdor yo‘q. Miqdor taxmin qilinmadi.","В некоторых строках отсутствуют название, единица или точное количество.","Some rows lack a recorded name, unit or exact quantity."],
   ["Eski taom satrining savdo summasi yo‘q; jami taxmin qilinmadi.","В старой строке блюда нет суммы продажи. Итог неизвестен.","A historical dish line lacks a sales amount. Its total is unknown."],
-  ["Eski qarz qaytarish hodisalari to‘liq emas. Boshlang‘ich/yakuniy qoldiq taxmin qilinmadi.","История погашения долгов неполная. Начальный и конечный остатки неизвестны.","Debt repayment history is incomplete. Opening and closing balances are unknown."]
+  ["Eski qarz qaytarish hodisalari to‘liq emas. Boshlang‘ich/yakuniy qoldiq taxmin qilinmadi.","История погашения долгов неполная. Начальный и конечный остатки неизвестны.","Debt repayment history is incomplete. Opening and closing balances are unknown."],
+  ["Sayt manzili (domen) ham javob beryapti.","Адрес сайта (домен) тоже отвечает.","The site address (domain) responds too."],
+  ["Sayt manzili (domen) javob bermadi: mijozlar QR menyuni internet orqali ocha olmasligi mumkin. Cloudflare tunnelini tekshiring.","Адрес сайта (домен) не ответил: гости могут не открыть QR-меню через интернет. Проверьте туннель Cloudflare.","The site address (domain) did not respond: guests may not open the QR menu over the internet. Check the Cloudflare tunnel."],
+  ["Sayt manzili (domen) sozlanmagan.","Адрес сайта (домен) не настроен.","The site address (domain) is not configured."],
+  ["Parolni ko‘rsatish","Показать пароль","Show password"],
+  ["Parolni yashirish","Скрыть пароль","Hide password"],
+  ["Stol raqami bo‘yicha qidirish","Поиск по номеру стола","Search by table number"],
+  ["Qidiruv natijasi","Результаты поиска","Search results"],
+  ["Bunday raqamli stol topilmadi","Стол с таким номером не найден","No table with this number"]
 ]

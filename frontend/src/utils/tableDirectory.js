@@ -46,15 +46,18 @@ export function assignmentDisplacesWaiter(event, userId, selectedTableId, browsi
   return !browsing && event.table_id === selectedTableId && event.assigned_waiter_id != null && event.assigned_waiter_id !== userId;
 }
 
-export function tablePickerDirectory(tables, zone, occupiedOnly = false, { scope = 'zone', userId, now = Date.now() } = {}) {
-  const directory = tableDirectory(tables, [], { zone: occupiedOnly || scope !== 'zone' ? '' : zone });
+export function tablePickerDirectory(tables, zone, occupiedOnly = false, { scope = 'zone', userId, now = Date.now(), query = '' } = {}) {
+  // A typed table number searches every area, so a waiter need not scroll a long zone.
+  const searching = Boolean(clean(query).replace(/^#/, ''));
+  const directory = tableDirectory(tables, [], { zone: searching || occupiedOnly || scope !== 'zone' ? '' : zone, query });
   const isOccupied = table => table.is_occupied || tableStatus(table) === 'occupied';
   const available = table => !isOccupied(table) && tableStatus(table) === 'available' && tableWaiterId(table,now) === null;
   const mine = table => userId != null && tableWaiterId(table,now) === userId &&
     (table.open_orders_count > 0 || table.active_order_id != null || (isOccupied(table) && !table.assignment_expires_at));
   return {
     ...directory,
-    matches: occupiedOnly ? directory.matches.filter(isOccupied) : directory.matches.filter(table =>
+    searching,
+    matches: searching ? directory.matches : occupiedOnly ? directory.matches.filter(isOccupied) : directory.matches.filter(table =>
       scope === 'mine' ? mine(table) : scope === 'available' ? available(table) : true),
     occupiedCount: directory.active.filter(isOccupied).length,
     availableCount: directory.active.filter(available).length,

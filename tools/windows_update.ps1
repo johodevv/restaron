@@ -1,4 +1,4 @@
-param([switch]$CheckOnly)
+param([switch]$CheckOnly, [switch]$Elevated)
 # Windows PowerShell 5.1 launcher. Keep orchestration outside the venv being updated.
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -11,7 +11,8 @@ try {
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
         $principal = New-Object Security.Principal.WindowsPrincipal($identity)
         if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $PSCommandPath
+            # The elevated window keeps the progress and result on screen until Enter.
+            $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Elevated' -f $PSCommandPath
             $elevated = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
                 -ArgumentList $arguments -Verb RunAs -Wait -PassThru
             exit $elevated.ExitCode
@@ -32,8 +33,15 @@ try {
     $arguments = @('-X', 'utf8', '-u', $runner, '--root', $projectRoot, '--python', $python)
     if ($CheckOnly) { $arguments += '--check' }
     & $basePython @arguments
-    exit $LASTEXITCODE
+    $code = $LASTEXITCODE
 } catch {
     Write-Host ('XATO: ' + $_.Exception.Message) -ForegroundColor Red
-    exit 1
+    $code = 1
 }
+if ($Elevated) {
+    Write-Host ''
+    Write-Host ('Yakuniy kod: {0} (0 - tugadi; 2 - lokal ishladi, domen tasdiqlanmadi; 1 - xato).' -f $code)
+    Write-Host 'Jurnal: backups\updates\<sana>\update.log'
+    Read-Host 'Oynani yopish uchun Enter ni bosing' | Out-Null
+}
+exit $code

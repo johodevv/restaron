@@ -57,7 +57,8 @@ async def test_tariff_from_order_to_payment(env, endpoint, role, kind, mode, val
         assert saved.service_fee_amount == fee_after
         assert 'Таомлар ҳисоби:' not in saved.raw_text
         if kind == 'delivery' and fee_after:
-            assert 'Доставка:' in saved.raw_text
+            assert 'Доставка' in saved.raw_text
+            assert f'{fee_after:,.0f}'.replace(',', ' ') in saved.raw_text
     shift = (await req('GET', f'/receipts/shift-report/current?restaurant_id={rid}')).json()
     assert shift['total_service_fee'] == 0
     assert shift['total_delivery_fee'] == fee_after

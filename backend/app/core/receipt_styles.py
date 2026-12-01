@@ -295,8 +295,10 @@ def styled_receipt(text, kind, appearance, paper_width, fields):
             fee_label = 'Обслуживание' if paper_width == 80 else 'Хизмат'
             if fields.get('order_type') == 'delivery':
                 fee_label = 'Доставка'
-            value = (f"{fmt_percent(fields['service_fee_percent'])}%" if fields.get('service_fee_percent')
-                     else money(fields['service_fee_amount']))
+            if fields.get('service_fee_percent'):
+                fee_label += f" {fmt_percent(fields['service_fee_percent'])}%"
+            value = (money(fields['service_fee_amount']) if fields.get('service_fee_amount')
+                     else f"{fmt_percent(fields['service_fee_percent'])}%")
             row(fee_label, value, role='total', widths=[3, 2])
         if fields.get('discount'):
             row('Скидка', money(fields['discount']), role='total', widths=[3, 2])

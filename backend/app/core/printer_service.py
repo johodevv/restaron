@@ -912,12 +912,15 @@ def format_pre_check(
     narrow = col_width < 32
     if service_fee_percent > 0 or service_fee_amount > 0:
         if order_type == "delivery":
-            fee_title = "Доставка:"
+            fee_title = "Доставка"
         else:
-            fee_title = "Хизмат:" if narrow else "Хизмат ҳақи (Обслуж.):"
-        value = (f"{fmt_percent(service_fee_percent)}%" if service_fee_percent
-                 else f"{service_fee_amount:,.0f}".replace(",", " "))
-        lines.append(_amount_line(fee_title, value, col_width))
+            fee_title = "Хизмат" if narrow else "Хизмат ҳақи"
+        # The guest checks the sum, so print the amount; keep the rate beside the label.
+        if service_fee_percent:
+            fee_title += f" {fmt_percent(service_fee_percent)}%"
+        value = (f"{service_fee_amount:,.0f}".replace(",", " ") if service_fee_amount
+                 else f"{fmt_percent(service_fee_percent)}%")
+        lines.append(_amount_line(fee_title + ":", value, col_width))
 
     if discount > 0:
         disc_str = f"-{discount:,.0f}".replace(",", " ")
@@ -1385,6 +1388,37 @@ def get_printer_health(printer: Optional[str]) -> Dict[str, Any]:
         return check_usb_printer_status(target)
 
 
+def confirm_lan_delivery(sock, timeout: float) -> None:
+    """Detect a printer that dropped the connection before taking the whole ticket.
+
+    `sendall` returning only means our own socket buffer accepted the bytes. After a
+    half-close the printer normally closes its side or simply stays quiet; a reset
+    instead means it dropped the ticket, and the error propagates as uncertain delivery.
+    A device that closes with part of the ticket unread may send its close (FIN)
+    first and the reset just after it, so a close is followed by one short look.
+    """
+    import time
+    sock.shutdown(socket.SHUT_WR)
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        sock.settimeout(remaining)
+        try:
+            # Status bytes (ASB) a printer may send are ignored; only EOF or reset matter.
+            if not sock.recv(256):
+                time.sleep(LAN_RESET_AFTER_CLOSE_WAIT)
+                sock.settimeout(LAN_RESET_AFTER_CLOSE_WAIT)
+                sock.recv(1)  # b'' again for a clean close; a late reset raises here
+                return
+        except (socket.timeout, TimeoutError):
+            return
+
+
+LAN_RESET_AFTER_CLOSE_WAIT = 0.05
+
+
 def print_to_network_printer(
     ip_or_host: str,
     port: int = 9100,
@@ -1434,6 +1468,7 @@ def print_to_network_printer(
         s.connect((host, port))
         delivery_started = True
         s.sendall(payload)
+        confirm_lan_delivery(s, app_settings.LAN_PRINT_CLOSE_TIMEOUT)
 
         return {
             "success": True,
@@ -1444,7 +1479,8 @@ def print_to_network_printer(
         logger.error(f"Tarmoq printeriga ({host}:{port}) ulanishda xatolik: {e}")
         return {
             "success": False,
-            "error": f"Printerga ulanib bo'lmadi ({host}:{port})",
+            "error": (f"Printer chekni oxirigacha qabul qilmay ulanishni uzdi ({host}:{port})" if delivery_started
+                      else f"Printerga ulanib bo'lmadi ({host}:{port})"),
             "delivery_unknown": delivery_started,
         }
     finally:

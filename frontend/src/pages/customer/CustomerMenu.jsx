@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../utils/api';
 import { preloadImages, collectImageUrls } from '../../utils/preloadImages';
+import { takePrefetchedMenu } from '../../utils/menuPrefetch';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { useUiLabel, useLanguage } from '../../context/LanguageContext';
 import { tableDisplayName } from '../../utils/tableDirectory';
@@ -39,7 +40,7 @@ export const CustomerMenu = ({
     const request = ++menuRequest.current;
     try {
       setLoadError('');
-      const data = await api.get(`/menu/customer/${restaurantId}`);
+      const data = await (takePrefetchedMenu(restaurantId) || api.get(`/menu/customer/${restaurantId}`));
       if (request !== menuRequest.current) return;
       // Mijozga faqat admin yoqib qo'ygan taomlar ko'rsatiladi.
       // O'chirilgan (is_available=false) taom umuman chiqmaydi.

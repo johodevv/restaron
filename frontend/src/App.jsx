@@ -5,6 +5,7 @@ import { useTheme } from './context/ThemeContext';
 import { WebSocketProvider } from './context/WebSocketContext';
 import { CartProvider } from './context/CartContext';
 import api from './utils/api';
+import { prefetchCustomerMenu } from './utils/menuPrefetch';
 
 // Components
 import Navbar from './components/Navbar';
@@ -27,10 +28,16 @@ const PageLoader = () => (
   </div>
 );
 
+const leaveLoginAddress = () => {
+  if (window.location.pathname.replace(/\/+$/, '') === '/login') window.history.replaceState({}, '', '/' + window.location.search);
+};
+
 export const App = () => {
   const ui = useUiLabel();
   const { user, isWaiter, isChef, isAdmin, isCashier, isDev, loading: authLoading } = useAuth();
-  const [currentView, setCurrentView] = useState('menu'); // 'menu' | 'login'
+  // Staff can bookmark /login; guests keep the menu at every other address.
+  const [currentView, setCurrentView] = useState(() =>
+    window.location.pathname.replace(/\/+$/, '') === '/login' ? 'login' : 'menu'); // 'menu' | 'login'
   const [waiterOrderOpen, setWaiterOrderOpen] = useState(false);
 
   // Table information from QR token in URL
@@ -62,8 +69,11 @@ export const App = () => {
 
     const resolveTable = async () => {
       if (qrToken) {
+        // Load the menu screen's code while the table is being checked.
+        import('./pages/customer/CustomerMenu').catch(() => {});
         try {
           const tableData = await api.get(`/tables/scan/${qrToken}`);
+          prefetchCustomerMenu(tableData.restaurant_id || 1);
           setTableInfo({ ...tableData, qr_token: qrToken });
           // Ruxsatsiz to'g'ridan-to'g'ri kirish (direct access)
           setTableUnlocked(tableData.is_unlocked !== false);
@@ -131,8 +141,8 @@ export const App = () => {
           {currentView === 'login' && !user && (
             <Suspense fallback={<PageLoader />}>
               <Login
-                onSuccess={() => setCurrentView('menu')}
-                onBackToMenu={() => setCurrentView('menu')}
+                onSuccess={() => { leaveLoginAddress(); setCurrentView('menu'); }}
+                onBackToMenu={() => { leaveLoginAddress(); setCurrentView('menu'); }}
               />
             </Suspense>
           )}

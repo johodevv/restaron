@@ -160,7 +160,9 @@ class PrintJobService:
                 raise HTTPException(409, 'Buyurtmasi yo‘q arxivlangan vazifa qayta chop etilmaydi. Audit arxivini tekshiring')
             if job.order_id is not None and await db.scalar(select(Order.id).where(Order.id == job.order_id, Order.restaurant_id == job.restaurant_id)) is None:
                 raise HTTPException(409, 'Buyurtmasi topilmagan eski vazifani qayta yuborib bo‘lmaydi')
-            if not job.raw_text.startswith(RETRY_HEADER):
+            # Only an uncertain ticket may already be on paper. A paused one never
+            # reached the printer; a repeat header would make the kitchen discard it.
+            if previous_status == 'uncertain' and not job.raw_text.startswith(RETRY_HEADER):
                 job.raw_text = RETRY_HEADER + job.raw_text
                 if (job.options or {}).get('print_document'):
                     options = copy.deepcopy(job.options)

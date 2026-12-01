@@ -74,3 +74,18 @@ test('QR addresses reject scripts, credentials, queries and fragments', () => {
   assert.equal(normalizeQrBaseUrl(' https://qr.example.test/ '), 'https://qr.example.test');
   for (const value of ['javascript:alert(1)', 'https://user:password@qr.example.test', 'https://qr.example.test/?table=wrong', 'https://qr.example.test/#test']) assert.throws(() => normalizeQrBaseUrl(value));
 });
+
+test('a typed table number finds the table in any zone and puts the exact number first', () => {
+  const tables = [
+    { id: 1, number: 4, room: 'Zal', status: 'available' },
+    { id: 2, number: 14, room: 'Zal', status: 'occupied', is_occupied: true },
+    { id: 3, number: 46, room: 'Terrassa', status: 'available' },
+    { id: 4, number: 40, room: 'Terrassa', status: 'available', is_active: false },
+  ];
+  const byNumber = tablePickerDirectory(tables, 'Zal', false, { query: '46' });
+  assert.equal(byNumber.searching, true);
+  assert.deepEqual(byNumber.matches.map(t => t.id), [3]);
+  assert.deepEqual(tablePickerDirectory(tables, 'Terrassa', false, { query: '4' }).matches.map(t => t.id), [1, 2, 3]);
+  assert.deepEqual(tablePickerDirectory(tables, 'Zal', false, { query: '  ' }).matches.map(t => t.id), [1, 2]);
+  assert.equal(tablePickerDirectory(tables, 'Zal', false, { query: '99' }).matches.length, 0);
+});

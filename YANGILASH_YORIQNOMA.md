@@ -14,7 +14,9 @@ BAT va yordamchi fayllarni dasturchi kompyuteridan GitHub'ga ham commit/push qil
 
 1. Dasturchi kompyuterida o'zgarishlarni tekshirib, kerakli branchga commit va push qiling.
 2. Choyxonada buyurtma kiritish tugagach, `RESTARON_YANGILASH.bat` ni administrator sifatida oching. Oddiy ochilsa ham UAC ruxsatini o'zi so'raydi.
-3. `YANGILASH TUGADI` va domen javob bergani haqidagi xabarni kuting. Brauzerda `Ctrl+F5` bilan sahifani yangilang.
+3. `YANGILASH TUGADI` va domen javob bergani haqidagi xabarni kuting. Oyna yakuniy kod va jurnal yo'lini ko'rsatib, Enter bosilguncha ochiq turadi. Brauzerda `Ctrl+F5` bilan sahifani yangilang.
+
+Ish stolidan ochish uchun BAT faylining nusxasini emas, yorlig'ini qo'ying (o'ng tugma → «Отправить» → «Рабочий стол (создать ярлык)»). Nusxa ishlamaydi, chunki BAT `tools` papkasini o'zi turgan joydan qidiradi.
 
 Serverni alohida to'xtatish BAT'ini ochish shart emas. Yangilagich xizmat vazifasini olib tashlamasdan vaqtincha o'chiradi, faqat shu loyiha jarayonlarini to'xtatadi va oxirida avtomatik vazifani qayta yoqadi. Printer chek chiqarayotgan bo'lsa tugashini kutadi. 45 soniyada tugamasa kodni o'zgartirmay to'xtaydi.
 
