@@ -14,7 +14,7 @@ import api from '../../utils/api';
 import { latestOrder } from '../../utils/orderSync';
 import { menuQuantity, unsentLineCount } from '../../utils/menuQuantities';
 import { createPosMutationQueue } from '../../utils/posMutationQueue';
-import { canDeleteOrderItem, canDecreaseOrderItem, helpsAtTable, kitchenSentQuantity, ownsOrderLine } from '../../utils/kitchenPermissions';
+import { canDeleteOrderItem, canDecreaseOrderItem, helpsAtTable, kitchenSentQuantity } from '../../utils/kitchenPermissions';
 import { convertWeightedInput, isGramsEntry, parseKilograms, weightedUpdatePayload } from '../../utils/weightedItem';
 import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
@@ -25,7 +25,7 @@ import ReceiptPrintChoice from '../../components/ReceiptPrintChoice';
 import MenuCategories from '../../components/MenuCategories';
 import CounterOrderPicker from '../../components/CounterOrderPicker';
 import { counterOrderLabels, openCounterOrders } from '../../utils/counterOrders';
-import { tableAccessWarning, assignmentDisplacesWaiter, tableDisplayName, tableHasAccount } from '../../utils/tableDirectory';
+import { tableDisplayName } from '../../utils/tableDirectory';
 import confetti from 'canvas-confetti';
 import {
   UtensilsCrossed,
@@ -61,7 +61,6 @@ import {
   ShoppingCart
 } from 'lucide-react';
 
-const OTHER_WAITERS_LINE = 'Bu taomni boshqa ofitsiant qo‘shgan. Faqat o‘zingiz qo‘shgan taomni o‘zgartira olasiz.';
 
 export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false, returnToTablesToken = 0 } = {}) => {
   const ui = useUiLabel();
@@ -149,7 +148,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const browsingTablesRef = useRef(browsingTables);
   browsingTablesRef.current = browsingTables;
   const openedTableSnapshotRef = useRef(null);
-  const assignmentNoticeRef = useRef(null);
   const [browsingCounterOrders, setBrowsingCounterOrders] = useState(false);
   const [openingCounterOrderId, setOpeningCounterOrderId] = useState(null);
   const [customerDetailsOpen, setCustomerDetailsOpen] = useState(false);
@@ -840,18 +838,11 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
           && mutationQueueRef.current?.has(selectionKeyRef.current)
           && (eventTableId === selectedTable?.id || event.order?.id === activeOrderRef.current?.id)) return;
       if (event.type === 'table_assignment_changed') {
-        if (eventTableId === selectedTable?.id && (event.assigned_waiter_id == null || event.assigned_waiter_id === user?.id)) assignmentNoticeRef.current = null;
+        // Every waiter may stay at any table; an assignment only changes whose table it is.
         setTables(previous => previous.map(table => table.id === eventTableId ? {
           ...table, assigned_waiter_id: event.assigned_waiter_id,
           assigned_waiter_name: event.assigned_waiter_name, assignment_expires_at: event.assignment_expires_at ?? null,
         } : table));
-        if (user?.role === 'waiter' && !activeOrderRef.current?.id && assignmentDisplacesWaiter(event, user.id, selectedTable?.id, browsingTablesRef.current)) {
-          const message = tableAccessWarning(event, user.id);
-          setOrderReadError(message);
-          if (!mutationQueueRef.current.pending) { browsingTablesRef.current = true; setBrowsingTables(true); }
-          const noticeKey = `${eventTableId}:${event.assigned_waiter_id}`;
-          if (assignmentNoticeRef.current !== noticeKey) { assignmentNoticeRef.current = noticeKey; showToast(message, 'warning'); }
-        }
       } else if (event.type === 'call_waiter') {
         if (user?.role === 'cashier') return;
         if (soundEnabled && playChime) playChime('urgent');
@@ -1003,13 +994,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const handleQtyChange = (item, delta, unsentOnly = false) => {
     const current = activeOrderRef.current?.items?.find(line => line.id === item.id);
     if (!current || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
-    if (!ownsOrderLine(user, activeOrderRef.current, current)) {
-      // At another waiter's table "+" adds the same dish as this waiter's own line.
-      const menu = delta > 0 && allItems.find(entry => entry.id === current.menu_item_id);
-      if (menu) handleAddItem(menu, delta);
-      else showToast(OTHER_WAITERS_LINE, 'warning');
-      return;
-    }
     if (delta < 0 && !canDecreaseOrderItem(user, current)) {
       showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin kamaytiradi.', 'warning'); return;
     }
@@ -1026,7 +1010,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
   const handleDeleteItem = async (itemId) => {
     if (!activeOrder || sendingToKitchen || mutationQueueRef.current.pending || feeSaveLock.current) return;
     const item = activeOrder.items?.find(line => line.id === itemId);
-    if (item && !ownsOrderLine(user, activeOrder, item)) { showToast(OTHER_WAITERS_LINE, 'warning'); return; }
     if (!item || !canDeleteOrderItem(user, item)) {
       showToast('Oshxonaga yuborilgan taomni ofitsiant yoki admin o‘chiradi.', 'warning'); return;
     }
@@ -1429,8 +1412,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
 
   const openTable = async table => {
     if (mutationQueueRef.current.pending || openingTableLock.current) return;
-    const warning = user?.role === 'waiter' && !tableHasAccount(table) && tableAccessWarning(table, user.id);
-    if (warning) { showToast(warning, 'warning'); return; }
     openingTableLock.current = true; setOpeningTableId(table.id);
     try {
       const snapshot = user?.role === 'waiter' ? await api.post(`/tables/${table.id}/open`, {}) : null;
@@ -1747,7 +1728,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
               {canCheckout && <button aria-label={label('🧾 Chek')} title={label('🧾 Chek')} disabled={!activeOrder || printingBill} onClick={handlePrintBill} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30"><Receipt size={19} /></button>}
             </div>
 
-            {helping && <p role="status" data-testid="helper-table-note" className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs font-semibold text-cyan-200">{label('Bu stol boshqa ofitsiantniki. Siz taom qo‘shib, oshxonaga yubora olasiz.')}</p>}
+            {helping && <p role="status" data-testid="helper-table-note" className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs font-semibold text-cyan-200">{label('Bu stol boshqa ofitsiantniki. Taom qo‘shish, kamaytirish va o‘chirish mumkin; oshxonaga siz qo‘shgan taomlar ketadi.')}</p>}
             {/* Active Items Table: flex-1 to'liq balandlik, hech qanday tor max-h cheklovisiz */}
             {activeOrder?.integrity_warning && (
               <p role="alert" className="border-y border-red-500/40 bg-red-950/70 px-4 py-3 text-sm font-bold text-red-200">
@@ -1799,7 +1780,6 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                           {/* Tortiladigan taom (baliq, go'sht): SUMMASI */}
                           {it.is_weighted && (
                             <button
-                              disabled={!ownsOrderLine(user, activeOrder, it)}
                               onClick={() => {
                                 setWeightModalItem(it);
                                 setWeightEditedField(it.manual_price != null || !it.weight ? 'price' : 'weight');
@@ -1828,7 +1808,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                           {/* O'lchanadigan taom hajmi */}
                           {!it.is_weighted && (
                             <button
-                              disabled={mutationStatus.pending > 0 || sendingToKitchen || String(it.id).startsWith('pending:') || !ownsOrderLine(user, activeOrder, it)}
+                              disabled={mutationStatus.pending > 0 || sendingToKitchen || String(it.id).startsWith('pending:')}
                               onClick={() => openPortion(it)}
                               title={label('Miqdor')}
                               className="px-2 py-1 rounded text-xs font-bold border border-slate-600 text-slate-300 hover:text-amber-300"
@@ -1857,8 +1837,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                               </span>
                             );
                           })()}
-                          {!ownsOrderLine(user, activeOrder, it) && <span className="text-[10px] text-slate-400">{label('Boshqa ofitsiant qo‘shgan')}</span>}
-                          {kitchenSentQuantity(it) > 0 && ownsOrderLine(user, activeOrder, it) && !canDeleteOrderItem(user, it) && <span className="text-[10px] text-slate-400">{label('O‘chirish: ofitsiant yoki admin')}</span>}
+                          {kitchenSentQuantity(it) > 0 && !canDeleteOrderItem(user, it) && <span className="text-[10px] text-slate-400">{label('O‘chirish: ofitsiant yoki admin')}</span>}
                         </div>
                       </div>
 
@@ -1867,14 +1846,14 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                         <button
                           type="button"
                           onClick={() => handleQtyChange(it, -Math.min(1, it.quantity))}
-                          disabled={!canDecreaseOrderItem(user, it, activeOrder)}
+                          disabled={!canDecreaseOrderItem(user, it)}
                           className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm disabled:opacity-30 disabled:cursor-not-allowed"
                           title={canDecreaseOrderItem(user, it) ? label('Kamaytirish') : label('Oshxonaga yuborilgan: ofitsiant yoki admin kamaytiradi')}
                         >
                           -
                         </button>
                         <button type="button" className="min-h-[44px] min-w-7 text-center font-mono font-black underline decoration-dotted"
-                          disabled={mutationStatus.pending > 0 || sendingToKitchen || !ownsOrderLine(user, activeOrder, it)}
+                          disabled={mutationStatus.pending > 0 || sendingToKitchen}
                           aria-label={label('Miqdor')} onClick={() => {
                             if (!it.is_weighted) { openPortion(it); return; }
                             const input = window.prompt(label('Miqdor') + ' (0.25, 0.5, 0.75, 1…)', portionText(it.quantity));
@@ -1909,7 +1888,7 @@ export const WaiterDashboard = ({ showModeSwitch: propShowModeSwitch, canCheckou
                         <button
                           type="button"
                           onClick={() => handleDeleteItem(it.id)}
-                          disabled={mutationStatus.pending > 0 || !canDeleteOrderItem(user, it, activeOrder)}
+                          disabled={mutationStatus.pending > 0 || !canDeleteOrderItem(user, it)}
                           className="min-w-[40px] min-h-[44px] rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 active:scale-90 transition-all flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed"
                           title={canDeleteOrderItem(user, it) ? label("Taomni o'chirish") : label('Oshxonaga yuborilgan: ofitsiant yoki admin o‘chiradi')}
                         >

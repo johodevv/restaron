@@ -28,13 +28,25 @@ async def second_waiter(env):
         yield request
 
 
-async def test_simultaneous_entry_has_one_winner(env, second_waiter):
+async def test_two_waiters_at_one_empty_table_share_a_single_account(env, second_waiter):
     rid, req, _ = env
     results = await asyncio.gather(req('POST',f'/tables/{rid}/claim',role='waiter'),
                                    second_waiter('POST',f'/tables/{rid}/claim'))
-    assert sorted(response.status_code for response in results) == [200,409]
+    assert [response.status_code for response in results] == [200,200]
     listing = await req('GET',f'/tables/?restaurant_id={rid}')
     assert listing.json()[0]['assigned_waiter_id'] in (rid+1, rid+90)
+    body = lambda item: {'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':item,'quantity':1}]}
+    created = await asyncio.gather(req('POST','/orders/waiter-create',body(rid),'waiter'),
+                                   second_waiter('POST','/orders/waiter-create',body(rid+3)))
+    assert [response.status_code for response in created] == [201,201], [r.text for r in created]
+    assert created[0].json()['id'] == created[1].json()['id']
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count(Order.id)).where(Order.table_id==rid)) == 1
+        saved = await db.get(Order,created[0].json()['id'])
+        table = await db.get(Table,rid)
+        # Whoever ordered first serves the table; the other waiter's dish is in the same account.
+        assert saved.waiter_id in (rid+1, rid+90) and table.assigned_waiter_id == saved.waiter_id
+        assert saved.subtotal == 15000
 
 
 @pytest.mark.parametrize('operation', ['read', 'active', 'open', 'add', 'create'])
@@ -66,16 +78,31 @@ async def test_any_waiter_may_view_and_add_to_an_occupied_table(env, second_wait
         assert added == {rid:rid+1} and saved.subtotal == order['subtotal']
 
 
-@pytest.mark.parametrize('operation', ['delta', 'quantity', 'delete', 'notes', 'checkout', 'print-bill',
+@pytest.mark.parametrize('operation', ['delta', 'quantity', 'delete'])
+async def test_any_waiter_may_change_or_remove_another_waiters_dish(env, second_waiter, operation):
+    rid, _, create = env
+    order = await create([{'menu_item_id':rid,'quantity':2},{'menu_item_id':rid+3,'quantity':1}])
+    item = next(line for line in order['items'] if line['menu_item_id'] == rid)
+    method, path, payload, subtotal = {
+        'delta':('PATCH',f'/orders/{order["id"]}/items/{item["id"]}/delta',{'delta':-1},15000),
+        'quantity':('PATCH',f'/orders/{order["id"]}/items/{item["id"]}/quantity',
+                     {'quantity':3,'expected_version':order['version']},35000),
+        'delete':('DELETE',f'/orders/{order["id"]}/items/{item["id"]}',None,5000),
+    }[operation]
+    result = await second_waiter(method,path,payload)
+    assert result.status_code == 200, result.text
+    async with AsyncSessionLocal() as db:
+        saved = await db.get(Order,order['id'])
+        # The dish changes; the account stays with its waiter.
+        assert saved.waiter_id == rid+1 and saved.subtotal == subtotal
+
+
+@pytest.mark.parametrize('operation', ['notes', 'checkout', 'print-bill',
                                        'table-patch', 'table-checkout', 'service-fee'])
-async def test_other_waiter_cannot_change_the_owners_account(env, second_waiter, operation):
+async def test_other_waiter_cannot_close_print_or_move_the_owners_account(env, second_waiter, operation):
     rid, _, create = env
     order = await create()
-    item = order['items'][0]
     method, path, payload = {
-        'delta':('PATCH',f'/orders/{order["id"]}/items/{item["id"]}/delta',{'delta':-1}),
-        'quantity':('PATCH',f'/orders/{order["id"]}/items/{item["id"]}/quantity',{'quantity':3}),
-        'delete':('DELETE',f'/orders/{order["id"]}/items/{item["id"]}',None),
         'notes':('PATCH',f'/orders/{order["id"]}/notes',{'kitchen_note':'other waiter'}),
         'checkout':('POST',f'/orders/{order["id"]}/checkout',{'payment_method':'cash','print_receipt':False}),
         'print-bill':('POST',f'/orders/{order["id"]}/print-bill',{}),
@@ -91,7 +118,7 @@ async def test_other_waiter_cannot_change_the_owners_account(env, second_waiter,
         assert saved.kitchen_note is None
 
 
-async def test_helper_changes_and_sends_only_the_dishes_they_added(env, second_waiter):
+async def test_helper_sends_only_the_dishes_they_added(env, second_waiter):
     rid, req, create = env
     order = await create([{'menu_item_id':rid,'quantity':2}])
     added = await second_waiter('POST',f'/orders/{order["id"]}/add-items',{'items':[{'menu_item_id':rid+3,'quantity':2}]})
@@ -100,8 +127,10 @@ async def test_helper_changes_and_sends_only_the_dishes_they_added(env, second_w
     owners = next(line for line in added.json()['items'] if line['added_by_user_id'] == rid+1)
     delta = await second_waiter('PATCH',f'/orders/{order["id"]}/items/{own["id"]}/delta',{'delta':1})
     assert delta.status_code == 200, delta.text
-    refused = await second_waiter('PATCH',f'/orders/{order["id"]}/items/{owners["id"]}/delta',{'delta':-1})
-    assert refused.status_code == 409 and 'boshqa ofitsiant' in refused.text
+    reduced = await second_waiter('PATCH',f'/orders/{order["id"]}/items/{owners["id"]}/delta',{'delta':1})
+    assert reduced.status_code == 200, reduced.text
+    reduced = await second_waiter('PATCH',f'/orders/{order["id"]}/items/{owners["id"]}/delta',{'delta':-1})
+    assert reduced.status_code == 200, reduced.text
     # "+" on the owner's dish from a helper is a new line of their own, never the owner's.
     plus = await second_waiter('POST',f'/orders/{order["id"]}/add-items',{'items':[{'menu_item_id':rid,'quantity':1}]})
     assert plus.status_code == 200, plus.text
@@ -126,13 +155,23 @@ async def test_helper_changes_and_sends_only_the_dishes_they_added(env, second_w
         assert saved.waiter_id == rid+1
 
 
-async def test_empty_table_being_opened_stays_closed_to_other_waiters(env, second_waiter):
+async def test_an_empty_table_being_opened_stays_open_to_other_waiters(env, second_waiter):
     rid, req, _ = env
     assert (await req('POST',f'/tables/{rid}/claim',role='waiter')).status_code == 200
-    for method, path, body in (('POST',f'/tables/{rid}/open',{}), ('POST',f'/tables/{rid}/claim',{}),
-            ('POST','/orders/waiter-create',{'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid,'quantity':1}]})):
-        response = await second_waiter(method,path,body)
-        assert response.status_code == 409 and 'kira olmaysiz' in response.text, response.text
+    for method, path in (('POST',f'/tables/{rid}/open'), ('POST',f'/tables/{rid}/claim'),
+                         ('POST',f'/tables/{rid}/release-claim'), ('GET',f'/orders/table/{rid}/active')):
+        response = await second_waiter(method,path,{} if method == 'POST' else None)
+        assert response.status_code == 200, response.text
+    async with AsyncSessionLocal() as db:
+        # Opening, renewing or leaving never takes over or drops the first waiter's claim.
+        assert (await db.get(Table,rid)).assigned_waiter_id == rid+1
+    created = await second_waiter('POST','/orders/waiter-create',
+        {'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid,'quantity':1}]})
+    assert created.status_code == 201 and created.json()['waiter_id'] == rid+90, created.text
+    joined = await req('POST','/orders/waiter-create',
+        {'restaurant_id':rid,'table_id':rid,'items':[{'menu_item_id':rid+3,'quantity':1}]},'waiter')
+    assert joined.status_code == 201 and joined.json()['id'] == created.json()['id'], joined.text
+    assert joined.json()['waiter_id'] == rid+90
 
 
 async def test_open_account_retains_owner_and_admin_can_reassign(env, second_waiter):
@@ -223,7 +262,9 @@ async def test_menu_minus_cannot_cancel_a_sent_portion_even_after_a_race(env):
 async def test_cannot_transfer_into_another_waiters_table(env, second_waiter):
     rid, req, create = env
     await create()
-    assert (await second_waiter('POST',f'/tables/{rid+1}/claim')).status_code == 200
+    created = await second_waiter('POST','/orders/waiter-create',
+        {'restaurant_id':rid,'table_id':rid+1,'items':[{'menu_item_id':rid,'quantity':1}]})
+    assert created.status_code == 201, created.text
     response = await req('POST',f'/tables/{rid}/transfer/{rid+1}',role='waiter')
     assert response.status_code == 409, response.text
 
@@ -235,8 +276,7 @@ async def test_identifier_coercion_cannot_bypass_ownership(env, second_waiter):
     # must use exactly the same conversion as the endpoint, including path IDs.
     result = await second_waiter('PATCH',f'/orders/{order["id"]}.0/notes',{'kitchen_note':'x'})
     assert result.status_code == 409, result.text
-    item = order['items'][0]['id']
-    result = await second_waiter('PATCH',f'/orders/{order["id"]}.0/items/{item}.0/delta',{'delta':-1})
+    result = await second_waiter('POST',f'/orders/{order["id"]}.0/print-bill',{})
     assert result.status_code == 409, result.text
     # The same table read as "N.0" joins the existing account as a helper; no second account.
     result = await second_waiter('POST','/orders/waiter-create',{
@@ -246,10 +286,11 @@ async def test_identifier_coercion_cannot_bypass_ownership(env, second_waiter):
     async with AsyncSessionLocal() as db:
         db.add(Table(id=1,restaurant_id=rid,number=90,qr_token='boolean-id-test'))
         await db.commit()
-    assert (await req('POST','/tables/1/claim',role='waiter')).status_code == 200
+    first = await create(table=1)
     result = await second_waiter('POST','/orders/waiter-create',{
         'restaurant_id':rid,'table_id':True,'items':[{'menu_item_id':rid,'quantity':1}]})
-    assert result.status_code == 409, result.text
+    assert result.status_code == 201 and result.json()['id'] == first['id'], result.text
+    assert (await second_waiter('POST',f'/orders/{first["id"]}.0/print-bill',{})).status_code == 409
 
 
 @pytest.mark.parametrize('creator', ['admin', 'cashier'])

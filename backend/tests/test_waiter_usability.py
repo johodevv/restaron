@@ -19,9 +19,10 @@ async def test_open_empty_table_is_only_a_claim_and_release_names_are_correct(en
     snapshot=response.json()
     assert snapshot['orders']==[] and snapshot['table']['open_orders_count']==0
     assert snapshot['table']['assignment_expires_at']
-    blocked=await second_waiter('POST',f'/tables/{rid}/open')
-    assert blocked.status_code==409
-    assert 'Audit waiter' in blocked.json()['detail'] and 'kira olmaysiz' in blocked.json()['detail']
+    # The claim names who is seating guests; it never closes the table to another waiter.
+    shared=await second_waiter('POST',f'/tables/{rid}/open')
+    assert shared.status_code==200,shared.text
+    assert shared.json()['table']['assigned_waiter_id']==rid+1 and shared.json()['orders']==[]
     released=await req('POST',f'/tables/{rid}/release-claim',role='waiter')
     assert released.json()['assigned_waiter_id'] is None
     assert (await second_waiter('POST',f'/tables/{rid}/open')).status_code==200
