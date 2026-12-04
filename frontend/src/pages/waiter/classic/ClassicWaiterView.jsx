@@ -8,6 +8,8 @@ import CallsScreen from './CallsScreen';
 import ReadyScreen from './ReadyScreen';
 import OrderScreen from './OrderScreen';
 import PosDialogs from './PosDialogs';
+import PrinterAlertLine from '../../../components/PrinterAlertLine';
+import ConnectionIndicator from '../../../components/ConnectionIndicator';
 
 /** The current RestAron waiter screen and admin till. Logic lives in ../pos/useWaiterPos.js. */
 export default function ClassicWaiterView({ pos, design = 'classic' }) {
@@ -31,7 +33,8 @@ export default function ClassicWaiterView({ pos, design = 'classic' }) {
         </div>
       )}
 
-      {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
+      {/* Printer chop eta olmasa kassaga ogohlantirish (ofitsiantga ko'rinmaydi) */}
+      <PrinterAlertLine />
 
       {/* ─── Yuqori panel ──────────────────────────────────────────── */}
       {!insideAdminOrder && (isPrivileged || activeTab !== 'pos') && <WaiterTopBar pos={pos} />}
@@ -58,6 +61,7 @@ export default function ClassicWaiterView({ pos, design = 'classic' }) {
           userId={user?.role === 'waiter' ? user.id : undefined} scope={tableScope}
           onScopeChange={user?.role === 'waiter' ? setTableScope : undefined} openingTableId={openingTableId}
           headingActions={!isPrivileged && <div className="flex gap-2">
+            <ConnectionIndicator />
             <button type="button" aria-label={`${label('Tayyor')} (${readyOrders.length})`} onClick={() => setActiveTab('ready')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-200"><CheckCircle2 size={20} />{readyOrders.length > 0 && <span className="absolute -top-1 -right-1 bg-emerald-500 text-slate-950 rounded-full px-1.5 text-xs font-bold">{readyOrders.length}</span>}</button>
             {user?.role !== 'cashier' && <button type="button" aria-label={`${label('Chaqiruvlar')}${calls.length ? ` (${calls.length})` : ''}`} onClick={() => setActiveTab('calls')} className="relative min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-200"><BellRing size={20} />{calls.length > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white rounded-full px-1.5 text-xs font-bold">{calls.length}</span>}</button>}
           </div>} tables={tables} zone={selectedZone} onZone={setSelectedZone} label={label} loading={loading} onSelect={openTable} />

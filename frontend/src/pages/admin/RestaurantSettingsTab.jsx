@@ -1,5 +1,7 @@
 import { useUiLabel } from '../../context/LanguageContext';
 import PrinterStatusBanner from '../../components/PrinterStatusBanner';
+import PrinterStatusPanel from '../../components/PrinterStatusPanel';
+import PrinterConnectionWarning from '../../components/PrinterConnectionWarning';
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import ReceiptStyleSettings, { receiptAppearance } from '../../components/ReceiptStyleSettings';
@@ -987,6 +989,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       {/* ─── Section 3.5: 3 ta Chek Printerlari va Oshxona Routing ───────────────── */}
       <SettingsSection section="printers" active={settingsPage} title={ui("🖨️ 3 ta Chek Printerlari va Oshxona Routing Sozlamasi")} icon={Printer} accentColor="text-amber-400">
         {settingsPage === 'printers' && <PrinterStatusBanner />}
+        {settingsPage === 'printers' && <PrinterStatusPanel />}
         {printerKitchen1Name?.trim() && printerKitchen1Name.trim().toLowerCase() === printerKitchen2Name?.trim().toLowerCase() && (
           <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
             {ui("Ikkala oshxona bir xil printer manziliga ulangan. Ikki alohida LAN printer ishlatilsa, har biriga alohida IP manzil kiriting.")}
@@ -1144,14 +1147,15 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                 </p>
 
                 <div className="pt-2">
-                  <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Printer nomi yoki LAN IP manzili:")}</label>
+                  <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Windows printer nomi (USB):")}</label>
                   <input
                     type="text"
-                    placeholder={ui("Masalan: X-Q80A (USB) yoki 192.168.1.201 (LAN)")}
+                    placeholder={ui("Masalan: XP-Q80A")}
                     value={printerCustomerName}
                     onChange={(e) => setPrinterCustomerName(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
                   />
+                  <PrinterConnectionWarning slot="customer" value={printerCustomerName} />
                   {detectedPrinters.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {detectedPrinters.map(p => (
@@ -1206,29 +1210,16 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Printer nomi yoki LAN IP manzili:")}</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("LAN IP manzili:")}</label>
                     <input
                       type="text"
-                      aria-label={ui("1-oshxona LAN IP manzili yoki printer nomi")}
+                      aria-label={ui("1-oshxona printeri LAN IP manzili")}
                       placeholder={ui("Masalan: 192.168.1.201")}
                       value={printerKitchen1Name}
                       onChange={(e) => setPrinterKitchen1Name(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
                     />
-                    {detectedPrinters.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {detectedPrinters.map(p => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => setPrinterKitchen1Name(p)}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 border border-amber-500/20"
-                          >
-                            {p}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <PrinterConnectionWarning slot="kitchen1" value={printerKitchen1Name} />
                   </div>
                 </div>
               </div>
@@ -1270,29 +1261,16 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("Printer nomi yoki LAN IP manzili:")}</label>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">{ui("LAN IP manzili:")}</label>
                     <input
                       type="text"
-                      aria-label={ui("2-oshxona LAN IP manzili yoki printer nomi")}
+                      aria-label={ui("2-oshxona printeri LAN IP manzili")}
                       placeholder={ui("Masalan: 192.168.1.202")}
                       value={printerKitchen2Name}
                       onChange={(e) => setPrinterKitchen2Name(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-blue-500/40 text-xs text-white font-mono focus:outline-none focus:border-blue-400"
                     />
-                    {detectedPrinters.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {detectedPrinters.map(p => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => setPrinterKitchen2Name(p)}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 hover:bg-blue-500/20 border border-blue-500/20"
-                          >
-                            {p}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <PrinterConnectionWarning slot="kitchen2" value={printerKitchen2Name} />
                   </div>
                 </div>
               </div>

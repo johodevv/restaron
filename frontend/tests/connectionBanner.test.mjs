@@ -21,7 +21,7 @@ const { posLabel } = load('../src/utils/posLabels.js');
 
 test('every connection message staff can see is translated to Russian and English', () => {
   const texts = Object.values(CONNECTION_MESSAGES).flat()
-    .concat(['Administratorga xabar bering.', 'Aloqa tiklandi', 'Oxirgi aloqa: {0}', 'Tekshirilmoqda...', 'Qayta urinish']);
+    .concat(['Administratorga xabar bering.', 'Aloqa tiklandi', 'Oxirgi aloqa: {0}', 'Tekshirilmoqda...', 'Qayta urinish', 'Aloqa yo‘q', 'Aloqa bor']);
   for (const text of texts) {
     for (const lang of ['ru', 'en']) assert.notEqual(posLabel(text, lang), text, `${lang}: ${text}`);
   }

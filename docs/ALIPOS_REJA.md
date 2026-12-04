@@ -18,6 +18,7 @@ bo'ladi (nomi va logotipidan tashqari), hisobotlar bo'limi AliPos «Отчет»
 - Hisobotlar: AliPos ro'yxati, ustunlari va ko'rinishi; bekor qilish sabablari AliPos'dagidek; tiklash YO'Q;
   ABC/XYZ va hafta kunlari bor; «Печатать» chek printeriga; nomlar tilga qarab AliPos atamalari;
   kassa tranzaksiyalari yo'q, «Финансы»da faqat «Кассовые смены»; «Расходы/Внесение» — smena yopilishidagi summalar.
+- Printerlar: kassa (mijoz cheki) printeri USB orqali (Windows printer nomi), oshxona printerlari LAN orqali (IP).
 - Bitta stolga har qanday ofitsiant kiradi va har qanday taomni o'zgartiradi; savdo taom qo'shgan ofitsiantga yoziladi.
 - AliPos logotipi, nomi va fayllari (belgi, rasm, shrift) ko'chirilmaydi — o'xshash ochiq belgilar (lucide) ishlatiladi.
 
@@ -36,8 +37,8 @@ bo'ladi (nomi va logotipidan tashqari), hisobotlar bo'limi AliPos «Отчет»
 | O7 | Opus | Mehmonlar: model, taomni mehmonga bog'lash, mehmonlar bo'yicha hisob (kassada) | tayyor |
 | O8 | Opus | Stolda bir nechta buyurtma: «bitta stol — bitta hisob» qoidasini o'zgartirish, ko'chirish/birlashtirish/to'lov/hisobotlar | tayyor |
 | O9 | Opus | Hisobotlar backend: «Итоговый» ma'lumotlari, ABC/XYZ, hafta kunlari, chek printeriga chop etish | tayyor |
-| S1 | Sonnet | Admin: printerlar ro'yxatida «Состояние» ustuni, «Проверить связь», «Тестовая печать» (O1 dan keyin) | |
-| S2 | Sonnet | Aloqa xabari satri dizayni va matnlari (uz/ru), xato sahifasi dizayni (O2 dan keyin) | |
+| S1 | Sonnet | Admin: printerlar ro'yxatida «Состояние» ustuni, «Проверить связь», «Тестовая печать» (O1 dan keyin) | tayyor (2026-12-04) |
+| S2 | Sonnet | Aloqa xabari satri dizayni va matnlari (uz/ru), xato sahifasi dizayni (O2 dan keyin) | tayyor (2026-12-04) |
 | S3 | Sonnet | Telefon ilovasi: `manifest.webmanifest`, belgilar (192/512/180 PNG), `index.html` meta; service worker QO'SHMANG | |
 | S4 | Sonnet | Maket: AliPos Waiter ekranlari va hisobotlar (HTML), egasi tasdiqlashi uchun | |
 | S5 | Sonnet | Ofitsiant ekranlari AliPos ko'rinishida (O3 dan va S4 tasdiqlangandan keyin): stollar, menyu, taom oynasi, buyurtma, «⋯», «Рассчитать», «Смена», kirish ekrani | |
@@ -132,6 +133,18 @@ aniq vazifa (S-qism) shu yerga yoziladi.
 - Tarjimalar `interfaceLabels.json` ga (uz/ru/en). Backend'ga tegmang.
 - Tekshirish: `node --test tests/*.mjs`, `npm run build`, backend testlari; lokal ko'rish `restaron-local`.
 
+**S1 bajarildi (2026-12-04)**
+- `components/PrinterStatusPanel.jsx` — admin «Printer va oshxona» bo'limida: har printer qatori, holat nuqtasi,
+  model, tekshirilgan vaqt (UZ), «Aloqani tekshirish» va «Sinov chop etish». Panel 15 s da bir yangilanadi
+  (vaqt eskirib qolmasligi uchun websocket ulangan bo'lsa ham).
+- `components/PrinterAlertLine.jsx` — admin/kassir buyurtma ekranida `blocking=true` printer uchun qizil satr.
+  Aloqasi yo'q (`offline`) printer `blocking` emas, shuning uchun satr chiqmaydi.
+- `hooks/usePrinterStatus.js`, `utils/printerStatus.js`, test `frontend/tests/printerStatus.test.mjs`.
+
+- Egasining qarori (2026-12-04): kassa USB, oshxona LAN. Maydonlarda noto'g'ri turdagi manzil yozilsa sariq
+  ogohlantirish chiqadi (`components/PrinterConnectionWarning.jsx`, saqlash taqiqlanmaydi); oshxona maydonlaridan
+  Windows printer tugmalari olib tashlandi. USB printer holati Windows drayveri xabariga bog'liq.
+
 ### O2 — Aloqa holati yadrosi (tayyor)
 **Nima qilindi**
 - `frontend/src/utils/connectionStatus.js` — aloqa kuzatuvchisi (`connectionMonitor`, bitta nusxa).
@@ -182,6 +195,13 @@ Holat: `{status: 'ok'|'down', reason, since, lastContactAt, checking, restoredAt
   `offline.html` ichidagi matnlar jadvali alohida (uz/oz/ru/en) — u ham.
 - Tekshirish: `cd frontend && node --test tests/*.test.mjs` (ayniqsa `connectionBanner`, `serviceWorker`),
   `npm run build`, backend testlari.
+
+**S2 bajarildi (2026-12-04)**
+- `ConnectionBanner.jsx`: AliPos «Нет связи» ko'rinishi — dumaloq belgi, «Aloqa yo'q» sarlavhasi, oq tugma
+  (telefonda faqat belgi). Mantiq, kalitlar va kechikishlar o'zgarmadi.
+- `offline.html`: dumaloq belgi va «Aloqa yo'q» yorlig'i (uz/oz/ru/en).
+- Yangi `components/ConnectionIndicator.jsx`: ofitsiant va kassa sarlavhasida wifi belgisi (yashil/qizil,
+  bosilsa tekshiradi).
 
 **S3 eslatma:** service worker allaqachon bor (`public/sw.js`). S3 faqat `manifest.webmanifest`, belgilar va
 `index.html` meta qo'shadi; `sw.js` ga yangi kesh qoidalari QO'SHMANG.

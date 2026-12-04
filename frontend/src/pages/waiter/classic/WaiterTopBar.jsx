@@ -1,5 +1,6 @@
 
 import AdminProfileButton from '../../../components/AdminProfileButton';
+import ConnectionIndicator from '../../../components/ConnectionIndicator';
 import React from 'react';
 import { counterOrderLabels } from '../../../utils/counterOrders';
 import { UtensilsCrossed, BellRing, CheckCircle2, User, Volume2, VolumeX, ShoppingBag, Bike, ArrowLeft } from 'lucide-react';
@@ -71,6 +72,8 @@ export default function WaiterTopBar({ pos }) {
               </span>
             )}
           </button>
+
+          <ConnectionIndicator />
 
           {/* Sound toggle */}
           <button

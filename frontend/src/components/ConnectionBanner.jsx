@@ -46,9 +46,9 @@ function useElapsed(since, ms) {
 }
 
 /**
- * The «Нет связи» bar for staff screens and the login page: why the server cannot be
- * reached, what to do, when it last answered. Layout and wording are S2's to restyle;
- * the reasons and the retry come from the connection monitor.
+ * The AliPos-style «Нет связи» bar for staff screens and the login page: why the server
+ * cannot be reached, what to do, when it last answered. The reasons and the retry come
+ * from the connection monitor.
  */
 export default function ConnectionBanner() {
   const ui = useUiLabel();
@@ -90,21 +90,25 @@ export default function ConnectionBanner() {
     const last = contactTime(state.lastContactAt);
     return (
       <div role="status" aria-live="polite" data-testid="connection-banner" data-reason={state.reason}
-        className={`shrink-0 z-50 flex items-center gap-3 px-3 sm:px-4 py-2 shadow-md text-xs sm:text-sm ${
+        className={`shrink-0 z-50 flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 shadow-lg text-xs sm:text-sm ${
           serverSide ? 'bg-red-600 text-white' : 'bg-amber-500 text-slate-950'}`}>
-        <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+        <span aria-hidden="true" className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 ${
+          serverSide ? 'bg-white text-red-600' : 'bg-slate-950 text-amber-400'}`}>
+          <Icon className="w-5 h-5" />
+        </span>
         <div className="min-w-0 flex-1 leading-snug">
+          <p className="text-base font-black">{ui('Aloqa yo‘q')}</p>
           <p className="font-bold">{ui(what)}</p>
           <p className="opacity-90">
             {ui(hint)}
             {last && <span className="whitespace-nowrap"> · {ui('Oxirgi aloqa: {0}', last)}</span>}
           </p>
         </div>
-        <button type="button" onClick={retry} disabled={state.checking}
-          className={`min-h-[36px] px-3 rounded-lg border font-bold shrink-0 flex items-center gap-1.5 disabled:opacity-70 ${
-            serverSide ? 'border-white/50' : 'border-black/30'}`}>
+        <button type="button" onClick={retry} disabled={state.checking} title={ui('Qayta urinish')}
+          className={`min-w-[44px] min-h-[44px] justify-center px-3 sm:px-4 rounded-xl font-black shrink-0 flex items-center gap-1.5 disabled:opacity-70 ${
+            serverSide ? 'bg-white text-red-700' : 'bg-slate-950 text-amber-300'}`}>
           <RefreshCw className={`w-4 h-4 ${state.checking ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>{ui(state.checking ? 'Tekshirilmoqda...' : 'Qayta urinish')}</span>
+          <span className="sr-only sm:not-sr-only">{ui(state.checking ? 'Tekshirilmoqda...' : 'Qayta urinish')}</span>
         </button>
       </div>
     );
