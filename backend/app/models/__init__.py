@@ -38,3 +38,4 @@ __all__ = [
 ]
 
 
+from app.models.cancel_reason import CancelReason

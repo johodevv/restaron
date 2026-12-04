@@ -181,6 +181,9 @@ def _sync_schema_migrations(sync_conn):
         "debt_payments": [("historical_user_id", "INTEGER")],
         "deposit_movements": [("historical_user_id", "INTEGER")],
         "restaurant_settings": [
+            ("lock_after_precheck", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("kitchen_ticket_show_guests", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("service_fee_takeaway_items", "BOOLEAN NOT NULL DEFAULT 0"),
             ("inventory_checkout_policy", "VARCHAR(8) NOT NULL DEFAULT 'off'"),
             ("delivery_fee_mode", "VARCHAR(12) NOT NULL DEFAULT 'none'"),
             ("delivery_fee_value", "FLOAT NOT NULL DEFAULT 0"),
@@ -228,6 +231,10 @@ def _sync_schema_migrations(sync_conn):
             ("show_on_landing", "BOOLEAN DEFAULT 1"),
         ],
         "orders": [
+            ("precheck_at", "TIMESTAMP"),
+            ("precheck_locked", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("guest_count", "INTEGER NOT NULL DEFAULT 1"),
+            ("service_fee_takeaway_items", "BOOLEAN NOT NULL DEFAULT 0"),
             ("historical_waiter_id", "INTEGER"),
             ("waiter_name_snapshot", "VARCHAR(100)"),
             ("delivery_fee_mode", "VARCHAR(12)"),
@@ -276,6 +283,8 @@ def _sync_schema_migrations(sync_conn):
             ("sent_to_kitchen_at", "TIMESTAMP"),
             ("sent_quantity", "INTEGER DEFAULT 0"),
             ("manual_price", "FLOAT"),
+            ("is_takeaway", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("guest_number", "INTEGER NOT NULL DEFAULT 1"),
         ],
         "menu_items": [
             ("show_on_customer_menu", "BOOLEAN NOT NULL DEFAULT TRUE"),
@@ -479,32 +488,12 @@ def _sync_database_indexes(sync_conn):
         except Exception as exc:
             logger.warning("Indeks '%s' yaratishda xatolik yuz berdi: %s", idx_name, exc)
 
-    # Unikal qisman indeks: bitta stolda faqat bitta ochiq buyurtma bo'lishi mumkin
+    # O8 (AliPos «Новый заказ на стол»): stolda bir nechta ochiq buyurtma bo'lishi mumkin.
+    # Eski bazalardagi «bitta stol — bitta ochiq buyurtma» unikal indeksi olib tashlanadi.
     try:
-        orders_cols = {c['name'] for c in inspect(sync_conn).get_columns('orders')}
-        if all(col in orders_cols for col in ("table_id", "is_paid", "status")):
-            dup_res = sync_conn.execute(text(
-                "SELECT table_id, COUNT(*) as cnt FROM orders "
-                "WHERE table_id IS NOT NULL AND is_paid = FALSE AND status NOT IN ('CANCELLED', 'PAID') "
-                "GROUP BY table_id HAVING COUNT(*) > 1"
-            ))
-            dup_tables = [row[0] for row in dup_res.fetchall()]
-            if dup_tables:
-                logger.warning(
-                    "Unikal qisman indeks (ux_orders_one_open_per_table) yaratilmadi: "
-                    "quyidagi stollarda bir nechta ochiq buyurtmalar mavjud (table_id): %s",
-                    dup_tables,
-                )
-            else:
-                sync_conn.execute(text(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_orders_one_open_per_table "
-                    "ON orders(table_id) WHERE table_id IS NOT NULL AND is_paid = FALSE "
-                    "AND status NOT IN ('CANCELLED','PAID')"
-                ))
-        else:
-            logger.warning("ux_orders_one_open_per_table indeksi yaratilmadi: orders jadvalida zarur ustunlar yo'q")
+        sync_conn.execute(text("DROP INDEX IF EXISTS ux_orders_one_open_per_table"))
     except Exception as exc:
-        logger.warning("Unikal qisman indeks yaratishda kutilmagan xatolik: %s", exc)
+        logger.warning("ux_orders_one_open_per_table indeksini o'chirishda xatolik: %s", exc)
 
 
 async def create_tables():

@@ -60,6 +60,9 @@ class TableResponse(TableBase):
     open_orders_count: int = 0
     occupied_since: Optional[datetime] = None
     open_bill_total: Optional[float] = None
+    # AliPos «Пречек»: stoldagi ochiq hisob chiqarilgan (karta to'q sariq)
+    precheck_at: Optional[datetime] = None
+    precheck_locked: bool = False
     open_bill_due: Optional[float] = None
     serving_waiter_names: list[str] = Field(default_factory=list)
     assigned_waiter_id: Optional[int] = None

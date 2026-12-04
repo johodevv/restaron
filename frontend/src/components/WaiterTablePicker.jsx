@@ -68,12 +68,15 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const start = busy ? occupiedStart(table.occupied_since) : null;
               const waiterName = owner != null && table.assigned_waiter_name
                 ? table.assigned_waiter_name : busy ? (table.serving_waiter_names || []).join(', ') : null;
+              const prechecked = busy && !!table.precheck_at; // O6: «Пречек» printed — orange like AliPos
               const actionDisabled = disabled || openingTableId != null || tableActions?.busyTableId != null;
-              return <div key={table.id} data-table-id={table.id} className={`flex min-w-0 flex-col min-h-[96px] sm:min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
+              return <div key={table.id} data-table-id={table.id} className={`flex min-w-0 flex-col min-h-[96px] sm:min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : prechecked ? 'bg-orange-950/60 border-orange-500' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
                 <button type="button" disabled={maintenance || actionDisabled} onClick={() => onSelect(table)} aria-label={tableDisplayName(table, label)} className="w-full flex-1 flex flex-col text-left active:scale-[.98] disabled:cursor-wait">
-                <strong className={`block w-full px-2.5 sm:px-4 py-1.5 break-words text-lg sm:text-2xl text-white ${busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label)}</strong>
+                <strong className={`block w-full px-2.5 sm:px-4 py-1.5 break-words text-lg sm:text-2xl text-white ${prechecked ? 'bg-orange-700' : busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label)}</strong>
                 <span className="block w-full px-2.5 sm:px-4 pb-2">
                 {(showingOccupied || transfer || scopedTitle) && !tableZone(table) && <span className="block mt-1 text-sm text-slate-300">{label('Zonasiz')}</span>}
+                {busy && table.open_orders_count > 1 && <span data-testid="table-orders-count" className="block w-fit mt-2 px-2 py-0.5 rounded-md bg-sky-600 text-xs font-black text-white">{label('{0} ta buyurtma').replace('{0}', table.open_orders_count)}</span>}
+                {prechecked && <span data-testid="table-precheck" className="block w-fit mt-2 px-2 py-0.5 rounded-md bg-orange-500 text-xs font-black text-white">{label('Пречек')}{table.precheck_locked ? ' 🔒' : ''}</span>}
                 {showOccupiedDuration && busy && start && <span data-testid="table-opened-at" className="block mt-2 text-xs text-slate-300">{start}</span>}
                 {busy && table.open_bill_total != null && <span data-testid="table-bill-total" className="block w-fit ml-auto mt-2 px-2 py-1 rounded-md bg-slate-700 text-lg font-bold text-white tabular-nums">{Number(table.open_bill_total).toLocaleString('ru-RU')}</span>}
                 {busy && table.open_bill_due != null && table.open_bill_due !== table.open_bill_total && <span data-testid="table-bill-due" className="block mt-1 text-right text-sm text-emerald-200">{label('Qoldiq')}: {Number(table.open_bill_due).toLocaleString('ru-RU')}</span>}

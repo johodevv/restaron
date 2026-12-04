@@ -23,6 +23,10 @@ async def second_waiter(env):
     token = create_access_token({'sub':str(rid+90), 'role':'waiter'})
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://regression') as client:
         async def request(method, path, body=None):
+            if method == 'DELETE' and '/items/' in path:
+                path += f'?reason_id={rid}'
+            elif method == 'PATCH' and isinstance(body, dict) and path.endswith(('/delta', '/quantity')):
+                body = {'reason_id': rid, **body}
             return await client.request(method, '/api/v1'+path, json=body,
                 headers={'Authorization':'Bearer '+token})
         yield request

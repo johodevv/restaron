@@ -555,10 +555,21 @@ ${node.innerHTML}
                   {ui("Buyurtma qilingan taomlar")}
                 </h4>
 
+                {/* O7: AliPos «Гость N» — each guest's share of the dishes (money stays one bill) */}
+                {bill.items.some(item => (item.guest_number || 1) > 1) && (
+                  <div data-testid="bill-guest-sums" className="mb-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                    {[...new Set(bill.items.map(item => item.guest_number || 1))].sort((a, b) => a - b).map(guest => (
+                      <span key={guest} className="px-2 py-1 rounded-md bg-emerald-500/15 text-emerald-200">
+                        {ui('Mehmon {0}', guest)}: {bill.items.filter(item => (item.guest_number || 1) === guest)
+                          .reduce((sum, item) => sum + (Number(item.total_price) || 0), 0).toLocaleString('ru-RU')}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="divide-y divide-theme-border/30 bg-black/10 rounded-2xl border border-theme-border/40 p-3">
-                  {bill.items.map((item, index) => (
+                  {[...bill.items].sort((a, b) => (a.guest_number || 1) - (b.guest_number || 1)).map((item, index) => (
                     <div
-                      key={`${item.menu_item_id}-${item.portion_size || ''}-${index}`}
+                      key={`${item.menu_item_id}-${item.portion_size || ''}-${item.is_takeaway ? 't' : ''}-${index}`}
                       className="py-2.5 flex items-start justify-between gap-3 text-xs"
                     >
                       <div className="flex-1">
@@ -568,6 +579,16 @@ ${node.innerHTML}
                           {item.portion_size && (
                             <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-bold">
                               {item.portion_size}
+                            </span>
+                          )}
+                          {item.is_takeaway && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-200 text-[10px] font-bold">
+                              {ui('Olib ketish')}
+                            </span>
+                          )}
+                          {bill.items.some(line => (line.guest_number || 1) > 1) && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 text-[10px] font-bold">
+                              {ui('Mehmon {0}', item.guest_number || 1)}
                             </span>
                           )}
                           {/* Tortiladigan taom: narxini shu yerda tuzatish

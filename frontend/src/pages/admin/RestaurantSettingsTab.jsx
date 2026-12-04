@@ -31,7 +31,10 @@ import {
   Search,
   Eye,
   Sparkles,
-  CheckCircle2
+  CheckCircle2,
+  ShoppingBag,
+  Lock,
+  Users
 } from 'lucide-react';
 
 const toCyrillicJS = (str) => {
@@ -99,6 +102,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
   // Settings fields
   const [serviceFeePercent, setServiceFeePercent] = useState(12);
+  const [feeOnTakeawayItems, setFeeOnTakeawayItems] = useState(false);
+  const [lockAfterPrecheck, setLockAfterPrecheck] = useState(true);
+  const [kitchenShowGuests, setKitchenShowGuests] = useState(true);
   const [deliveryMode, setDeliveryMode] = useState('none');
   const [deliveryValue, setDeliveryValue] = useState(0);
   const [printerPaperWidth, setPrinterPaperWidth] = useState(80);
@@ -260,6 +266,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       const s = data?.settings;
       if (s) {
         setServiceFeePercent(s.service_fee_percent ?? 12);
+        setFeeOnTakeawayItems(Boolean(s.service_fee_takeaway_items));
+        setLockAfterPrecheck(s.lock_after_precheck !== false);
+        setKitchenShowGuests(s.kitchen_ticket_show_guests !== false);
         setDeliveryMode(s.delivery_fee_mode ?? 'none');
         setDeliveryValue(s.delivery_fee_value ?? 0);
         setPrinterPaperWidth(s.printer_paper_width ?? 80);
@@ -335,6 +344,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       // Update settings
       await api.patch(`/restaurants/${restaurantId}/settings`, {
         service_fee_percent: Number(serviceFeePercent),
+        service_fee_takeaway_items: feeOnTakeawayItems,
+        lock_after_precheck: lockAfterPrecheck,
+        kitchen_ticket_show_guests: kitchenShowGuests,
         delivery_fee_mode: deliveryMode,
         delivery_fee_value: deliveryMode === 'none' ? 0 : Number(deliveryValue),
         printer_paper_width: parseInt(printerPaperWidth) || 80,
@@ -538,6 +550,36 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
             <p className="text-[11px] text-theme-muted mt-2 leading-relaxed">
               {ui("Bu foiz stolda ovqatlanish uchun qo‘llanadi. Olib ketishda ustama doim 0 so‘m.")}
             </p>
+            <div className="mt-3">
+              <Toggle
+                checked={feeOnTakeawayItems}
+                onChange={setFeeOnTakeawayItems}
+                label={ui("«С собой» taomlarga ham xizmat haqi")}
+                description={ui("O‘chiq bo‘lsa, stoldagi «С собой» taomlar xizmat haqi foiziga kirmaydi. Yangi ochilgan buyurtmalarga qo‘llanadi.")}
+                icon={ShoppingBag}
+                color="amber-400"
+              />
+            </div>
+            <div className="mt-3">
+              <Toggle
+                checked={lockAfterPrecheck}
+                onChange={setLockAfterPrecheck}
+                label={ui("Пречекдан keyin hisobni qulflash")}
+                description={ui("Mijoz cheki (пречек) chiqqach taom qo‘shib yoki o‘zgartirib bo‘lmaydi. Faqat admin yoki kassir пречекни bekor qiladi.")}
+                icon={Lock}
+                color="orange-400"
+              />
+            </div>
+            <div className="mt-3">
+              <Toggle
+                checked={kitchenShowGuests}
+                onChange={setKitchenShowGuests}
+                label={ui("Oshxona chekida mehmonlar («Гость N»)")}
+                description={ui("Stolda 2 va undan ko‘p mehmon bo‘lsa, oshxona chekida taomlar mehmon bo‘yicha guruhlanadi.")}
+                icon={Users}
+                color="emerald-400"
+              />
+            </div>
           </div>
 
           <div className="space-y-2">

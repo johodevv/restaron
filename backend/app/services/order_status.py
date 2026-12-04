@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional
 from app.core.transactions import lock_rows
 from app.core.kitchen_permissions import kitchen_sent_quantity, require_kitchen_admin
+from app.core.cancel_reasons import resolve_cancel_reason
 from app.models.order import Order, OrderItem, OrderStatus, CallStatus
 from app.models.table import TableStatus
 from app.models.user import User, UserRole
@@ -170,14 +171,11 @@ class OrderStatusService:
                 detail=f"Sizning rolingiz ({user_role}) ushbu statusga ({payload.status.value}) o'zgartirish huquqiga ega emas",
             )
 
+        cancel_reason = None
         if payload.status == OrderStatus.CANCELLED:
             if any(kitchen_sent_quantity(item) for item in order.items):
                 require_kitchen_admin(current_user)
-            if not payload.note or len(payload.note.strip()) < 3:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Buyurtmani bekor qilish uchun sabab (note) kiritilishi shart (kamida 3 belgi)",
-                )
+            cancel_reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.note)
 
         old_status = order.status
         order.status = payload.status
@@ -269,6 +267,10 @@ class OrderStatusService:
         elif payload.status == OrderStatus.CANCELLED:
             sent_items = [i for i in (order.items or []) if kitchen_sent_quantity(i) > 0]
             sent_items_count = len(sent_items)
+            cancelled_lines = [{
+                "dish_name": i.name_snapshot or (i.menu_item.name if i.menu_item else "Taom"),
+                "quantity": i.quantity, "sent_qty": kitchen_sent_quantity(i), "amount": round(i.total_price or 0.0, 2),
+            } for i in (order.items or [])]
 
             for item in sent_items:
                 KitchenDispatchService.reduce_dispatched_quantity(item, kitchen_sent_quantity(item))
@@ -282,9 +284,14 @@ class OrderStatusService:
                 entity_type="order",
                 entity_id=order.id,
                 details={
+                    "order_id": order.id,
                     "order_number": order.order_number,
-                    "note": payload.note.strip(),
+                    "note": cancel_reason["comment"],
                     "sent_items": sent_items_count,
+                    "items": cancelled_lines,
+                    "amount": round(order.total or 0.0, 2),
+                    "table": table_num,
+                    **cancel_reason,
                 },
             )
 

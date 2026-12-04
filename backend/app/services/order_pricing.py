@@ -84,13 +84,14 @@ class OrderPricingService:
         from sqlalchemy import inspect as sa_inspect
         insp = sa_inspect(order)
         if insp and "items" in insp.dict and order.items is not None:
-            subtotal = sum((i.total_price or 0.0) for i in order.items)
+            items = list(order.items)
         else:
             res = await self.db.execute(select(OrderItem).where(OrderItem.order_id == order.id))
-            subtotal = sum((i.total_price or 0.0) for i in res.scalars().all())
+            items = res.scalars().all()
+        subtotal = sum((i.total_price or 0.0) for i in items)
         fee_pct = order_fee_percent(order)
         order.subtotal = money(subtotal)
-        order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct)
+        order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct, items=items)
         order.total = money_sum([order.subtotal, order.service_fee_amount, -(order.discount or 0)])
         if order.waiter_share_percent and order.waiter_share_percent > 0:
             order.waiter_share_amount = round(order.subtotal * (order.waiter_share_percent / 100.0), 2)

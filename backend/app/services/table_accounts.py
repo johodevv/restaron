@@ -134,12 +134,16 @@ class TableAccountService:
                 # qatorda turadi. Tortiladigan taom esa HECH QACHON
                 # birlashtirilmaydi — har bir baliqning o'z og'irligi bor va
                 # kassir uni alohida tuzata olishi kerak.
-                key = ("w", item.id) if weighed else (m_id, name, size, wt)
+                takeaway = bool(item.is_takeaway)
+                guest = item.guest_number or 1
+                key = ("w", item.id) if weighed else (m_id, name, size, wt, takeaway, guest)
                 if key not in items_map:
                     items_map[key] = {
                         "menu_item_id": m_id,
                         "name": name,
                         "portion_size": size,
+                        "is_takeaway": takeaway,
+                        "guest_number": guest,
                         "weight": wt,
                         "manual_price": item.manual_price,
                         "unit": unit,
@@ -230,7 +234,7 @@ class TableAccountService:
         if not active_orders:
             raise HTTPException(409, "Stolda yopiladigan ochiq hisob yo'q")
         if len(active_orders) != 1:
-            raise HTTPException(409, "Stolda bir nechta eski hisob bor; kassa oynasida har birini alohida yoping")
+            raise HTTPException(409, "Stolda bir nechta buyurtma bor; har birini alohida yoping")
         method = (payload.payment_method if payload else 'cash') or 'cash'
         await OrderPaymentService(db).checkout_order(active_orders[0].id, OrderCheckoutRequest(payment_method=method),
                              current_user, IdempotencyHandler(None, '', db))
@@ -276,6 +280,11 @@ class TableAccountService:
                 status_code=404,
                 detail="Taom topilmadi — hisob allaqachon yopilgan bo'lishi mumkin.",
             )
+
+        from app.core.precheck import ensure_not_prechecked
+        locked = (await db.execute(select(Order).where(Order.id.in_({i.order_id for i in items}),
+                                                       Order.precheck_locked.is_(True)))).scalars().all()
+        ensure_not_prechecked(*locked)
 
         available = portion(sum((i.quantity or 0) for i in items))
         to_remove = payload.quantity if payload.quantity is not None else available
@@ -421,6 +430,8 @@ class TableAccountService:
 
         if any(o.order_type in ("takeaway", "delivery") for o in orders):
             raise HTTPException(409, "Bu hisobda stol tarifidan boshqa buyurtma bor")
+        from app.core.precheck import ensure_not_prechecked
+        ensure_not_prechecked(*orders)
         old_percent = orders[0].service_fee_percent if orders else None
         pct = round(float(payload.percent), 2)
         for o in orders:
@@ -563,6 +574,7 @@ class TableAccountService:
                     "unit_price": it.unit_price,
                     "total_price": it.total_price,
                     "size": it.portion_size,
+                    "takeaway": bool(it.is_takeaway),
                     "weight": it.weight,
                     "manual_price": it.manual_price,
                     "unit": (getattr(it.menu_item, "unit", None) or "kg") if it.menu_item else "kg",
@@ -626,6 +638,9 @@ class TableAccountService:
         db.add(archive)
 
         target_order_id = target_orders[0].id if target_orders else None
+        from app.core.precheck import mark_prechecked
+        for o in active_orders:
+            mark_prechecked(o, settings)  # AliPos «Пречек»: stol hisobi qulflanadi
         job = await enqueue_print_job(
             db,
             restaurant_id=table.restaurant_id,
@@ -635,8 +650,15 @@ class TableAccountService:
             raw_text=bill_text,
             options=popts,
         )
+        changed = [{"type": "precheck_changed", "order_id": o.id, "table_id": table.id,
+                    "precheck_locked": bool(o.precheck_locked),
+                    "precheck_at": o.precheck_at.isoformat() if o.precheck_at else None} for o in active_orders]
+        restaurant_id = table.restaurant_id
         await db.commit()
         wake_printer_worker()
+        from app.websockets.manager import manager as ws_manager
+        for message in changed:
+            await ws_manager.broadcast_to_restaurant(restaurant_id, message)
 
         return {
             "success": True,
@@ -714,7 +736,7 @@ class TableAccountService:
                 detail=f"Stol #{from_table.number} da ko'chiriladigan ochiq buyurtma topilmadi",
             )
         if len(active_orders) != 1:
-            raise HTTPException(409, "Manba stolda bir nechta eski hisob bor; kassir tekshirishi kerak")
+            raise HTTPException(409, "Stolda bir nechta buyurtma bor; har birini «Boshqa stolga» bilan alohida ko'chiring")
         order = active_orders[0]
         await db.refresh(order)
         if [order.id] != initial_ids or (payload is not None and payload.source_order_id is not None and

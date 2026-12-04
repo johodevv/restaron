@@ -30,6 +30,9 @@ class SettingsUpdate(BaseModel):
     allow_reviews: Optional[bool] = None
     language: Optional[Literal['uz', 'oz', 'ru', 'en', 'uz_cyrillic']] = None
     service_fee_percent: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
+    service_fee_takeaway_items: Optional[bool] = None
+    lock_after_precheck: Optional[bool] = None
+    kitchen_ticket_show_guests: Optional[bool] = None
     delivery_fee_mode: Optional[Literal["none", "percent", "fixed"]] = None
     delivery_fee_value: Optional[float] = Field(None, ge=0, le=1_000_000_000, allow_inf_nan=False)
     receipt_header: Optional[str] = None

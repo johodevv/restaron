@@ -178,3 +178,6 @@ async def test_swap_with_real_startup_unique_open_table_index(env):
     assert response.status_code == 200, response.text
     assert (await req('GET', f"/orders/{source['id']}")).json()['table_id'] == rid+1
     assert (await req('GET', f"/orders/{target['id']}")).json()['table_id'] == rid
+    async with AsyncSessionLocal() as db:  # O8 drops this legacy index at startup; keep other tests free of it
+        await db.execute(text("DROP INDEX IF EXISTS ux_orders_one_open_per_table"))
+        await db.commit()

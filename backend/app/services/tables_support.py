@@ -194,6 +194,9 @@ async def table_responses_with_accounts(db, tables):
                 response.open_bill_total, -(table.deposit_amount or 0),
             ]))
             response.serving_waiter_names = sorted({row[1] for row in current if row[1]})
+            printed = [row[0].precheck_at for row in current if row[0].precheck_at]
+            response.precheck_at = max(printed) if printed else None
+            response.precheck_locked = any(bool(row[0].precheck_locked) for row in current)
         order_id = current[0][0].id if count == 1 else None
         response.assigned_waiter_id = owner_id(table, current)
         response.assigned_waiter_name = names.get(response.assigned_waiter_id)

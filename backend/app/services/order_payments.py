@@ -6,6 +6,7 @@ from sqlalchemy import select, func
 from app.core.money import money, money_sum
 from app.services.order_pricing import order_fee_percent, missing_weight_items
 from app.core.order_fees import order_fee_amount, delivery_fee_values
+from app.core.precheck import ensure_not_prechecked, mark_prechecked
 from app.core.database import release_committed_writer
 from app.core.transactions import lock_rows
 from app.models.order import Order, OrderStatus
@@ -53,6 +54,7 @@ class OrderPaymentService:
             raise HTTPException(422, 'Bu ustama faqat dastavka buyurtmasiga tegishli')
         if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
             raise HTTPException(409, 'Yopilgan hisobning ustamasini o‘zgartirib bo‘lmaydi')
+        ensure_not_prechecked(order)
         if order.version != payload.expected_version:
             raise HTTPException(409, 'Hisob o‘zgargan. Yangilangan hisobni tekshirib qayta saqlang')
         before = dict(mode=order.delivery_fee_mode, percent=order.service_fee_percent,
@@ -90,6 +92,7 @@ class OrderPaymentService:
             raise HTTPException(404, 'Buyurtma topilmadi')
         if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
             raise HTTPException(409, 'Yopilgan hisobning xizmat haqini o‘zgartirib bo‘lmaydi')
+        ensure_not_prechecked(order)
         if order.version != payload.expected_version:
             raise HTTPException(409, 'Hisob o‘zgargan. Yangilangan hisobni tekshirib qayta saqlang')
         if order.table_id:
@@ -153,6 +156,7 @@ class OrderPaymentService:
                 "unit_price": it.unit_price,
                 "total_price": it.total_price,
                 "size": it.portion_size,
+                "takeaway": bool(it.is_takeaway),
                 "weight": it.weight,
                 "manual_price": it.manual_price,
                 "unit": (getattr(it.menu_item, "unit", None) or "kg") if it.menu_item else "kg",
@@ -196,6 +200,7 @@ class OrderPaymentService:
         )
 
         job = None
+        mark_prechecked(order, settings)  # AliPos «Пречек»: hisob qulflanadi (sozlama bo'yicha)
         if cust_printer:
             job = await enqueue_print_job(
                 db,
@@ -218,13 +223,19 @@ class OrderPaymentService:
             "printed": False,
             "queued": True if job else False,
             "print_error": None if (job or not getattr(settings, "auto_print_customer_bill", True)) else "Printer sozlanmagan",
+            "precheck_locked": bool(order.precheck_locked),
+            "precheck_at": order.precheck_at.isoformat() if order.precheck_at else None,
         }
 
 
     # ─── Oshxonaga yuborish (На кухню — Begunok) ───────────────────
         await idempotency.save_response(current_user.id, response)
+        await db.flush()
+        updated = build_order_response(await load_order_full(db, order.id) or order).model_dump(mode='json')
         await db.commit()
         wake_printer_worker()
+        await manager.broadcast_to_restaurant(order.restaurant_id,
+            dict(type='order_updated', order_id=order.id, table_id=order.table_id, order=updated))
         return response
 
     async def checkout_order(
@@ -499,6 +510,7 @@ class OrderPaymentService:
                 "unit_price": it.unit_price,
                 "total_price": it.total_price,
                 "size": it.portion_size,
+                "takeaway": bool(it.is_takeaway),
                 "weight": it.weight,
                 "manual_price": it.manual_price,
                 "unit": (getattr(it.menu_item, "unit", None) or "kg") if it.menu_item else "kg",

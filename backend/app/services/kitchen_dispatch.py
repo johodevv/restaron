@@ -89,6 +89,8 @@ class KitchenDispatchService:
                 station_items_by_route.setdefault(route, []).append({
                     'name': it.name_snapshot or getattr(it.menu_item, 'name', 'Таом'),
                     'quantity': quantity, 'note': it.special_note, 'size': it.portion_size,
+                    'takeaway': bool(it.is_takeaway),
+                    'guest': it.guest_number or 1,
                     'weight': it.weight, 'manual_price': it.manual_price,
                     'unit': getattr(it.menu_item, 'unit', None) or 'kg',
                     'is_weighted': bool(getattr(it.menu_item, 'is_weighted', False)),

@@ -39,6 +39,11 @@ from app.schemas.order import (
     UpdateItemDeltaRequest,
     PrepareItemRequest,
     UpdateItemSizeRequest,
+    UpdateItemTakeawayRequest,
+    UpdateGuestCountRequest,
+    MoveItemGuestRequest,
+    SplitGuestsRequest,
+    MoveOrderTableRequest,
     UpdateItemWeightRequest,
     OrderNoteUpdate, OrderCheckoutRequest, OrderCheckoutResponse, CheckoutPrintRequest,
     StaleOrderResponse
@@ -226,6 +231,69 @@ async def update_item_weight(
     )
 
 
+# ─── AliPos «С собой»: taom olib ketiladi ─────
+@router.patch("/{order_id}/items/{item_id}/takeaway", response_model=OrderResponse,
+              summary="Taomni «С собой» (olib ketish) deb belgilash")
+async def update_item_takeaway(
+    order_id: int,
+    item_id: int,
+    payload: UpdateItemTakeawayRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+):
+    return await OrderItemService(db).update_item_takeaway(
+        order_id=order_id, item_id=item_id, payload=payload, current_user=current_user,
+    )
+
+
+# ─── AliPos «Гость N»: mehmonlar soni va taomni mehmonga o'tkazish ─────
+@router.patch("/{order_id}/guests", response_model=OrderResponse, summary="Mehmonlar soni («+ Гость»)")
+async def set_guest_count(
+    order_id: int,
+    payload: UpdateGuestCountRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+):
+    return await OrderItemService(db).set_guest_count(order_id=order_id, payload=payload, current_user=current_user)
+
+
+@router.patch("/{order_id}/items/{item_id}/guest", response_model=OrderResponse,
+              summary="Taomni boshqa mehmonga o'tkazish (admin / kassir)")
+async def move_item_guest(
+    order_id: int,
+    item_id: int,
+    payload: MoveItemGuestRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer", "cashier")),
+):
+    return await OrderItemService(db).move_item_guest(
+        order_id=order_id, item_id=item_id, payload=payload, current_user=current_user,
+    )
+
+
+# ─── O8: stolda bir nechta buyurtma ─────
+@router.post("/{order_id}/split-guests", summary="Mehmonlar bo'yicha alohida buyurtma (admin / kassir)")
+async def split_order_guests(
+    order_id: int,
+    payload: SplitGuestsRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer", "cashier")),
+):
+    from app.services.order_split import OrderSplitService
+    return await OrderSplitService(db).split_guests(order_id, payload.guest_numbers, current_user)
+
+
+@router.post("/{order_id}/move-table", summary="Buyurtmani yoki mehmonni boshqa stolga ko'chirish")
+async def move_order_table(
+    order_id: int,
+    payload: MoveOrderTableRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+):
+    from app.services.order_split import OrderSplitService
+    return await OrderSplitService(db).move_to_table(order_id, payload.table_id, payload.guest_numbers, current_user)
+
+
 # ─── O'lchanadigan taom hajmini belgilash (1.5 L / 1.4 kg) ─────
 @router.patch("/{order_id}/items/{item_id}/size", response_model=OrderResponse,
               summary="Taom hajmini (o'lchamini) belgilash")
@@ -254,10 +322,14 @@ async def update_item_size(
 async def delete_order_item(
     order_id: int,
     item_id: int,
+    reason_id: Optional[int] = Query(default=None, ge=1),
+    reason_comment: Optional[str] = Query(default=None, max_length=255),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
 ):
-    return await OrderItemService(db).delete_order_item(order_id=order_id, item_id=item_id, current_user=current_user)
+    """A dish the kitchen already has needs `reason_id` (and `reason_comment` when the reason asks)."""
+    return await OrderItemService(db).delete_order_item(order_id=order_id, item_id=item_id, current_user=current_user,
+                                                        reason_id=reason_id, reason_comment=reason_comment)
 
 
 # ─── Oshxona va chek izohlarini yangilash ─────────────────────
@@ -284,6 +356,16 @@ async def print_order_bill(
         current_user=current_user,
         idempotency=idempotency,
     )
+
+@router.post("/{order_id}/precheck/cancel", response_model=OrderResponse, summary="Пречекни bekor qilish (admin / kassir)")
+async def cancel_order_precheck(
+    order_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+):
+    from app.services.precheck_service import PrecheckService
+    return await PrecheckService(db).cancel_order_precheck(order_id=order_id, user=current_user)
+
 
 @router.post("/{order_id}/send-to-kitchen", summary="Oshxonaga yuborish (Xprinter Begunok)")
 async def send_to_kitchen(

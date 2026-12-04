@@ -165,6 +165,7 @@ class OrderQueryService:
                             total_price=it.total_price,
                             special_note=it.special_note,
                             portion_size=it.portion_size,
+                            is_takeaway=bool(it.is_takeaway),
                             item_time=it.item_time,
                             added_by_name=it.added_by_name,
                             added_by_user_id=it.added_by_user_id,
@@ -204,6 +205,9 @@ class OrderQueryService:
                     service_fee_percent=order_fee_percent(order),
                     service_fee_amount=order.service_fee_amount or 0,
                     service_fee_fixed=order.service_fee_fixed or 0,
+                    precheck_at=order.precheck_at,
+                    precheck_locked=bool(order.precheck_locked),
+                    guest_count=order.guest_count or 1,
                     delivery_fee_mode=order.delivery_fee_mode,
                     discount=order.discount or 0,
                     advance_amount=(order.advance_amount or 0) if order.is_paid else

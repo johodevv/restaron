@@ -10,6 +10,7 @@ import { prefetchCustomerMenu } from './utils/menuPrefetch';
 // Components
 import Navbar from './components/Navbar';
 import ToastContainer from './components/ToastContainer';
+import ConnectionBanner from './components/ConnectionBanner';
 
 // Lazy-loaded Pages (Admin, Waiter, Customer, Kitchen/POS)
 const CustomerMenu = lazy(() => import('./pages/customer/CustomerMenu'));
@@ -138,6 +139,7 @@ export const App = () => {
           <ToastContainer />
 
           {/* If user clicked Login */}
+          {currentView === 'login' && !user && <ConnectionBanner />}
           {currentView === 'login' && !user && (
             <Suspense fallback={<PageLoader />}>
               <Login
@@ -150,6 +152,7 @@ export const App = () => {
           {/* If Logged in as Staff */}
           {user && (
             <div className="staff-app-shell h-full min-h-0 flex flex-col overflow-hidden">
+              <ConnectionBanner />
               <div className={`shrink-0 ${isWaiter && waiterOrderOpen ? 'hidden' : ''}`}>
                 <Navbar currentView={currentView} onNavigate={setCurrentView} />
               </div>

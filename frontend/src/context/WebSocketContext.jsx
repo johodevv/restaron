@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { useAuth } from './AuthContext';
 import { openSocketConnection } from '../utils/socketConnection';
 import { openHttpEventConnection } from '../utils/httpEventConnection';
+import { connectionMonitor } from '../utils/connectionStatus';
 
 const WebSocketContext = createContext(null);
 const NotificationContext = createContext(null);
@@ -142,15 +143,21 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
 
     wsUrl = `${baseWs.replace(/\/+$/, '')}/${targetRestId}?${params.toString()}`;
 
-    let established = false, fallback, fallbackReady = false, socketReady = false, fallbackTimer;
+    let established = false, fallback, fallbackReady = false, socketReady = false, fallbackTimer, linkCheckTimer;
     const publishState = value => {
       setConnected(value);
       setConnectionPhase(value ? 'connected' : established ? 'reconnecting' : 'connecting');
       if (value) {
+        clearTimeout(linkCheckTimer); linkCheckTimer = undefined;
         established = true; setConnectionError(null);
+        connectionMonitor.noteContact();
         window.dispatchEvent(new Event('restaron:ws-open'));
+      } else if (linkCheckTimer === undefined) {
+        // A live channel that stays down is the first sign of an outage: ask why.
+        linkCheckTimer = setTimeout(() => { linkCheckTimer = undefined; void connectionMonitor.requestCheck(); }, 3000);
       }
     };
+    const alive = () => connectionMonitor.noteContact();
     const denied = code => {
       setConnected(false); setConnectionPhase('denied');
       if (code === 4401) window.dispatchEvent(new Event('restaron:unauthorized'));
@@ -224,7 +231,7 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
       endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
       endpoint.pathname = endpoint.pathname.replace(/\/ws\/[^/]+$/, `/ws/events/${targetRestId}`);
       endpoint.search = '';
-      fallback = openHttpEventConnection({url:endpoint.href, token, onMessage:handleMessage, onDenied:denied,
+      fallback = openHttpEventConnection({url:endpoint.href, token, onMessage:handleMessage, onDenied:denied, onAlive:alive,
         onState: value => { fallbackReady = value; if (!socketReady) publishState(value); }});
     };
     const connection = openSocketConnection({
@@ -237,11 +244,19 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
       },
       onDenied: denied,
       onMessage: handleMessage,
+      onAlive: alive,
     });
     // A stalled Upgrade must not hold up staff until every WebSocket retry fails.
     if (!socketReady) fallbackTimer = setTimeout(startFallback, 4000);
     const controls = { retryNow() { if (navigator.onLine === false) return; connection.retryNow(); fallback?.retryNow(); } };
     connectionRef.current = controls;
+    // The server is back (the monitor saw it): reconnect now instead of waiting out the backoff.
+    let linkWasDown = connectionMonitor.getState().status === 'down';
+    const stopWatchingLink = connectionMonitor.subscribe(link => {
+      const down = link.status === 'down';
+      if (linkWasDown && !down && !socketReady && !fallbackReady) controls.retryNow();
+      linkWasDown = down;
+    });
     const resume = () => { if (navigator.onLine === false) return; connection.resume(); fallback?.resume(); };
     const offline = () => { connection.pause(); fallback?.pause(); socketReady = false; fallbackReady = false; publishState(false); };
     const onVisible = () => { if (document.visibilityState === 'visible') resume(); };
@@ -255,8 +270,10 @@ export const WebSocketProvider = ({ children, restaurantId = 1, tableId = null, 
       window.removeEventListener('online', resume);
       window.removeEventListener('offline', offline);
       window.removeEventListener('pageshow', resume);
+      stopWatchingLink();
       connection.dispose();
       clearTimeout(fallbackTimer);
+      clearTimeout(linkCheckTimer);
       fallback?.dispose();
       if (connectionRef.current === controls) connectionRef.current = null;
     };

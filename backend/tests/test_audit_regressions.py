@@ -11,6 +11,7 @@ from app.core.security import create_access_token
 from app.models import Restaurant, RestaurantSettings, User, Table, Category, MenuItem, Order, PrintJob, ReceiptArchive
 from app.models.debt import Debt, DebtPaymentRecord
 from app.models.deposit import DepositMovement
+from app.models.cancel_reason import CancelReason
 
 pytestmark = pytest.mark.anyio
 _ids = itertools.count(20000, 10)
@@ -39,9 +40,18 @@ async def env(monkeypatch, tmp_path):
             db.add(Table(id=rid+offset, restaurant_id=rid, number=offset+1, qr_token=f'qr-{rid+offset}'))
         db.add(MenuItem(id=rid+2, category_id=rid, name='Baliq', price=50000, is_weighted=True, kitchen_station='cold_kitchen'))
         db.add(MenuItem(id=rid+3, category_id=rid, name='Suv', price=5000, kitchen_station='bar'))
+        await db.flush()
+        db.add(CancelReason(id=rid, restaurant_id=rid, name='Sinov sababi', sort_order=0))
         await db.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://regression') as client:
-        async def req(method, path, body=None, role='admin', key=None):
+        async def req(method, path, body=None, role='admin', key=None, reason=True):
+            # O4: a cut of a sent dish needs a reason; old tests get the seeded one, reason=None sends none.
+            if reason and path.startswith('/orders/'):
+                if method == 'DELETE' and '/items/' in path and 'reason_id' not in path:
+                    path += ('&' if '?' in path else '?') + f'reason_id={rid}'
+                elif method == 'PATCH' and isinstance(body, dict) and (
+                        path.endswith(('/delta', '/quantity')) or body.get('status') == 'cancelled'):
+                    body = {'reason_id': rid, **body}
             headers = {} if role is None else {'Authorization': 'Bearer '+create_access_token({'sub': str(rid+('admin','waiter','cashier','chef').index(role)), 'role':role})}
             if key: headers['Idempotency-Key'] = key
             return await client.request(method, '/api/v1'+path, json=body, headers=headers)

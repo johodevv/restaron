@@ -1,6 +1,6 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
 from app.services.kitchen_dispatch import KitchenDispatchService
-from datetime import datetime
+from datetime import datetime, timezone
 from app.core.portions import portion
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,12 +12,15 @@ from app.core.database import release_committed_writer
 from app.core.transactions import lock_rows
 from app.core.kitchen_permissions import kitchen_sent_quantity, require_kitchen_item_editor
 from app.core.kitchen_cancellations import record_kitchen_cancellation, notify_kitchen_cancellation
+from app.core.cancel_reasons import cut_amount, resolve_cancel_reason
+from app.core.precheck import ensure_not_prechecked
+from app.core.guests import grow_guest_count, guests_needed
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.menu import MenuItem
 from app.models.table import TableStatus
 from app.models.user import User
 from app.models.restaurant import RestaurantSettings
-from app.schemas.order import WaiterAddItemsRequest, UpdateItemQtyRequest, UpdateItemDeltaRequest, UpdateItemSizeRequest, UpdateItemWeightRequest, OrderNoteUpdate
+from app.schemas.order import WaiterAddItemsRequest, UpdateItemQtyRequest, UpdateItemDeltaRequest, UpdateItemSizeRequest, UpdateItemTakeawayRequest, UpdateGuestCountRequest, MoveItemGuestRequest, UpdateItemWeightRequest, OrderNoteUpdate
 from app.core.printer_queue import wake_printer_worker
 from app.websockets.manager import manager
 from app.core.idempotency import IdempotencyHandler
@@ -56,6 +59,7 @@ class OrderItemService:
 
         if order.is_paid or order.status in [OrderStatus.PAID, OrderStatus.CANCELLED]:
             raise HTTPException(status_code=400, detail="Ushbu buyurtma yopilgan yoki bekor qilingan")
+        ensure_not_prechecked(order)
 
         # Barcha taomlarni bitta SQL so'rovda olish (1.5.1)
         item_ids = [item_data.menu_item_id for item_data in payload.items]
@@ -65,6 +69,7 @@ class OrderItemService:
         now_time_str = datetime.now().strftime("%H:%M")
         new_subtotal = order.subtotal or 0.0
         added_details = []
+        grow_guest_count(order, payload.items)
 
         for item_data in payload.items:
             menu_item = menu_items_map.get(item_data.menu_item_id)
@@ -81,6 +86,8 @@ class OrderItemService:
                 (it for it in order.items if it.menu_item_id == item_data.menu_item_id
                  and (it.special_note or None) == (item_data.special_note or None)
                          and (it.portion_size or None) == (item_data.portion_size or None)
+                         and bool(it.is_takeaway) == bool(item_data.is_takeaway)
+                         and (it.guest_number or 1) == item_data.guest_number
                          and it.added_by_user_id == current_user.id
                          and not menu_item.is_weighted
                          and it.unit_price == menu_item.price
@@ -108,6 +115,8 @@ class OrderItemService:
                     total_price=tot_price,
                     special_note=item_data.special_note,
                     portion_size=(item_data.portion_size or None),
+                    is_takeaway=bool(item_data.is_takeaway),
+                    guest_number=item_data.guest_number,
                     weight=item_data.weight,
                     item_time=now_time_str,
                     sent_to_kitchen=False,
@@ -189,6 +198,7 @@ class OrderItemService:
 
         if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
             raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
 
         cancellation_event = None
         order_item = next((it for it in order.items if it.id == item_id), None)
@@ -203,6 +213,7 @@ class OrderItemService:
         sent_qty = kitchen_sent_quantity(order_item)
         if payload.quantity < sent_qty:
             require_kitchen_item_editor(current_user)
+            reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment)
 
             # Admin oshxonaga ketgan taom sonini kamaytirsa
             cancelled_qty = portion(sent_qty - payload.quantity)
@@ -219,6 +230,8 @@ class OrderItemService:
                     "cancelled_qty": cancelled_qty,
                     "new_qty": payload.quantity,
                     "table": order.table.number if order.table else None,
+                    "amount": cut_amount(order_item, cancelled_qty),
+                    **reason,
                 },
             )
             KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
@@ -306,6 +319,7 @@ class OrderItemService:
 
         if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
             raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
 
         cancellation_event = None
         order_item = next((it for it in order.items if it.id == item_id), None)
@@ -323,6 +337,7 @@ class OrderItemService:
         if new_quantity <= 0:
             if kitchen_sent_quantity(order_item):
                 require_kitchen_item_editor(current_user)
+                reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment)
 
                 cancelled_qty = kitchen_sent_quantity(order_item)
                 cancellation_event = await record_kitchen_cancellation(
@@ -337,6 +352,8 @@ class OrderItemService:
                         "dish_name": order_item.menu_item.name if order_item.menu_item else "Taom",
                         "cancelled_qty": cancelled_qty,
                         "table": order.table.number if order.table else None,
+                        "amount": cut_amount(order_item, cancelled_qty),
+                        **reason,
                     },
                 )
                 KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
@@ -370,6 +387,7 @@ class OrderItemService:
             sent_qty = kitchen_sent_quantity(order_item)
             if new_quantity < sent_qty:
                 require_kitchen_item_editor(current_user)
+                reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment)
 
                 cancelled_qty = portion(sent_qty - new_quantity)
                 cancellation_event = await record_kitchen_cancellation(
@@ -385,6 +403,8 @@ class OrderItemService:
                         "cancelled_qty": cancelled_qty,
                         "new_qty": new_quantity,
                         "table": order.table.number if order.table else None,
+                        "amount": cut_amount(order_item, cancelled_qty),
+                        **reason,
                     },
                 )
                 KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)
@@ -469,6 +489,7 @@ class OrderItemService:
             raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
         if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
             raise HTTPException(status_code=400, detail="Yopilgan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
 
         menu_item = order_item.menu_item
         if not menu_item:
@@ -554,6 +575,7 @@ class OrderItemService:
             raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
         if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
             raise HTTPException(status_code=400, detail="Yopilgan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
 
         size = (payload.portion_size or "").strip()
         if kitchen_sent_quantity(order_item) > 0 and size != (order_item.portion_size or ""):
@@ -571,11 +593,94 @@ class OrderItemService:
         )
         return resp
 
+    async def update_item_takeaway(self, order_id: int, item_id: int, payload: UpdateItemTakeawayRequest,
+                                   current_user: User = None):
+        """AliPos «С собой»: shu taom olib ketiladi. Faqat oshxonaga hali yuborilmagan qatorda o'zgaradi —
+        yuborilgan taomni oshpaz allaqachon stol uchun tayyorlayapti."""
+        db = self.db
+        await lock_rows(db, Order, [order_id])
+        order = await load_order_full(db, order_id)
+        if not order:
+            raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
+        order_item = next((it for it in order.items if it.id == item_id), None)
+        if not order_item:
+            raise HTTPException(status_code=404, detail="Taom topilmadi")
+        if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
+            raise HTTPException(status_code=400, detail="Yopilgan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
+        if bool(order_item.is_takeaway) == payload.is_takeaway:
+            return build_order_response(order)
+        if kitchen_sent_quantity(order_item) > 0:
+            raise HTTPException(409, "Taom oshxonaga yuborilgan. «С собой» uchun yangi taom qo'shing va eskisini bekor qiling")
+        order_item.is_takeaway = payload.is_takeaway
+        await recalc_order_totals(db, order)  # «С собой» xizmat haqi foiziga kirmasligi mumkin
+        order.updated_at = datetime.now(timezone.utc)  # versiya oshadi: eski ekran ustidan yozolmaydi
+
+        await db.flush()
+        await db.commit()
+        full_order = await load_order_full(db, order_id) or order
+        resp = build_order_response(full_order)
+        resp_dict = resp.model_dump() if hasattr(resp, "model_dump") else resp.dict()
+        await manager.broadcast_to_restaurant(
+            resp_dict.get("restaurant_id", 1),
+            {"type": "order_updated", "order": resp_dict, "order_id": resp_dict.get("id", order_id)}
+        )
+        return resp
+
+    async def _open_order_for_guests(self, order_id: int):
+        await lock_rows(self.db, Order, [order_id])
+        order = await load_order_full(self.db, order_id)
+        if not order:
+            raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
+        if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
+            raise HTTPException(status_code=400, detail="Yopilgan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
+        return order
+
+    async def _save_guests(self, order):
+        order.updated_at = datetime.now(timezone.utc)  # versiya oshadi: eski ekran ustidan yozolmaydi
+        await self.db.flush()
+        await self.db.commit()
+        full_order = await load_order_full(self.db, order.id) or order
+        resp = build_order_response(full_order)
+        resp_dict = resp.model_dump() if hasattr(resp, "model_dump") else resp.dict()
+        await manager.broadcast_to_restaurant(
+            resp_dict.get("restaurant_id", 1),
+            {"type": "order_updated", "order": resp_dict, "order_id": resp_dict.get("id", order.id)}
+        )
+        return resp
+
+    async def set_guest_count(self, order_id: int, payload: UpdateGuestCountRequest, current_user: User = None):
+        """AliPos «+ Гость» / «Кол-во гостей». Taomi bor mehmonni olib tashlab bo'lmaydi."""
+        order = await self._open_order_for_guests(order_id)
+        used = guests_needed(order.items)
+        if payload.guest_count < used:
+            raise HTTPException(409, f"«Гость {used}» da taom bor. Avval taomni boshqa mehmonga o'tkazing")
+        if (order.guest_count or 1) == payload.guest_count:
+            return build_order_response(order)
+        order.guest_count = payload.guest_count
+        return await self._save_guests(order)
+
+    async def move_item_guest(self, order_id: int, item_id: int, payload: MoveItemGuestRequest,
+                              current_user: User = None):
+        """AliPos «Разделение блюд»: butun qator boshqa mehmonga o'tadi. Pul va oshxona tarixi o'zgarmaydi."""
+        order = await self._open_order_for_guests(order_id)
+        order_item = next((it for it in order.items if it.id == item_id), None)
+        if not order_item:
+            raise HTTPException(status_code=404, detail="Taom topilmadi")
+        if (order_item.guest_number or 1) == payload.guest_number:
+            return build_order_response(order)
+        order_item.guest_number = payload.guest_number
+        grow_guest_count(order, [order_item])
+        return await self._save_guests(order)
+
     async def delete_order_item(
         self,
         order_id: int,
         item_id: int,
         current_user: User = None,
+        reason_id: int = None,
+        reason_comment: str = None,
     ):
         db = self.db
         await lock_rows(db, Order, [order_id])
@@ -594,6 +699,7 @@ class OrderItemService:
 
         if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED) or order.is_paid:
             raise HTTPException(status_code=400, detail="Yopilgan yoki bekor qilingan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
 
         cancellation_event = None
         order_item = next((it for it in order.items if it.id == item_id), None)
@@ -602,6 +708,7 @@ class OrderItemService:
 
         if kitchen_sent_quantity(order_item):
             require_kitchen_item_editor(current_user)
+            reason = await resolve_cancel_reason(db, order.restaurant_id, reason_id, reason_comment)
 
             cancelled_qty = kitchen_sent_quantity(order_item)
             cancellation_event = await record_kitchen_cancellation(
@@ -616,6 +723,8 @@ class OrderItemService:
                     "dish_name": order_item.menu_item.name if order_item.menu_item else "Taom",
                     "cancelled_qty": cancelled_qty,
                     "table": order.table.number if order.table else None,
+                    "amount": cut_amount(order_item, cancelled_qty),
+                    **reason,
                 },
             )
             KitchenDispatchService.reduce_dispatched_quantity(order_item, cancelled_qty)

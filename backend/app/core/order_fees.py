@@ -17,11 +17,25 @@ def initial_fees(order_type, settings):
     return (12.0 if rate is None else rate), 0.0
 
 
-def order_fee_amount(order, subtotal, rate):
+def takeaway_items_amount(order, items) -> float:
+    """«С собой» lines left out of the service-fee percent (restaurant setting, saved on the order)."""
+    if getattr(order, "service_fee_takeaway_items", False) or order.order_type == "delivery":
+        return 0.0
+    return money_sum((item.total_price or 0) for item in items or () if getattr(item, "is_takeaway", False))
+
+
+def order_fee_amount(order, subtotal, rate, items=None):
+    """`items`: the order's lines; when omitted they must already be loaded on `order`."""
     if subtotal <= 0 or (order.order_type == "takeaway" and not order.is_paid):
         return 0.0
     fixed = getattr(order, "service_fee_fixed", 0) or 0
-    return money(fixed) if fixed else percent(subtotal, rate)
+    if fixed:
+        return money(fixed)  # admin typed the amount — it stays as typed
+    if items is None:
+        items = order.__dict__.get("items")  # never lazy-load inside async code
+        if items is None:
+            raise RuntimeError("order_fee_amount: buyurtma qatorlari yuklanmagan")
+    return percent(max(0.0, subtotal - takeaway_items_amount(order, items)), rate)
 
 
 def combined_fees(orders, fallback):

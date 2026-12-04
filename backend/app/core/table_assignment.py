@@ -23,7 +23,7 @@ from app.core.audit import log_audit_event
 
 CLAIM_SECONDS = 120
 _resource_id = TypeAdapter(int)
-_ITEM_CHANGE = re.compile(r'/orders/[^/]+/items/[^/]+/(?:quantity|delta|weight|size)$')
+_ITEM_CHANGE = re.compile(r'/orders/[^/]+/items/[^/]+/(?:quantity|delta|weight|size|takeaway)$')
 _ITEM_DELETE = re.compile(r'/orders/[^/]+/items/[^/]+$')
 
 
@@ -48,6 +48,8 @@ def helper_operation(request):
         return 'read'
     if request.method == 'POST' and path.endswith(('/orders/waiter-create', '/add-items', '/send-to-kitchen')):
         return 'add'
+    if request.method == 'PATCH' and path.endswith('/guests'):
+        return 'add'  # O7 «+ Гость» at another waiter's table
     if (request.method == 'PATCH' and _ITEM_CHANGE.search(path)) or (
             request.method == 'DELETE' and _ITEM_DELETE.search(path)):
         return 'item'
@@ -68,7 +70,8 @@ async def open_accounts(db, table_ids, *, for_display=False):
         .order_by(Order.id))
     if for_display:
         query = query.options(load_only(Order.id, Order.table_id, Order.waiter_id,
-                                        Order.created_at, Order.total, Order.version))
+                                        Order.created_at, Order.total, Order.version,
+                                        Order.precheck_at, Order.precheck_locked))
     rows = (await db.execute(query)).all()
     result = {identity: [] for identity in table_ids}
     for row in rows:
@@ -131,8 +134,6 @@ async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, relea
             raise HTTPException(409, 'Stol hisobi o‘zgardi. Ro‘yxatni yangilab qayta kiring')
     if not admin and not accounts and (not table.is_active or table.status.value == 'maintenance'):
         raise HTTPException(409, 'Bu stol hozir buyurtma olish uchun ochiq emas')
-    if len(accounts) > 1:
-        raise HTTPException(409, 'Stolda bir nechta ochiq hisob bor. Kassir tekshirishi kerak')
     if serialized_sqlite_writer(db):
         # Reuse only inside this same BEGIN IMMEDIATE transaction. It excludes
         # other writers; no data is cached across requests/commit/rollback.

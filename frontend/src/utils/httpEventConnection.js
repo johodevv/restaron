@@ -1,5 +1,5 @@
 // Authenticated streaming fallback for networks which stall WebSocket upgrades.
-export function openHttpEventConnection({ url, token, onState, onMessage, onDenied,
+export function openHttpEventConnection({ url, token, onState, onMessage, onDenied, onAlive = () => {},
   fetcher = fetch, later = setTimeout, cancelLater = clearTimeout, now = Date.now }) {
   let disposed=false, paused=false, controller, retry, deadline, attempt=0, generation=0, lastResume=-Infinity, lastManualRetry=-Infinity;
   const clearDeadline=()=>{cancelLater(deadline);deadline=undefined;};
@@ -31,6 +31,7 @@ export function openHttpEventConnection({ url, token, onState, onMessage, onDeni
             if(!line.startsWith('data:'))continue;
             let data;try{data=JSON.parse(line.slice(5).trim())}catch{continue;}
             if(!data||typeof data!=='object')continue;
+            onAlive();
             if(!ready){ready=true;attempt=0;arm(45000);onState(true);}
             if(data.type!=='ping'&&data.type!=='pong')onMessage(data);
           }

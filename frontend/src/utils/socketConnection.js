@@ -1,5 +1,5 @@
 // One owner per connection. Old sockets and timers cannot replace a newer login.
-export function openSocketConnection({ url, onState, onMessage, onDenied, onRetry = () => {}, Socket = WebSocket,
+export function openSocketConnection({ url, onState, onMessage, onDenied, onRetry = () => {}, onAlive = () => {}, Socket = WebSocket,
   now = Date.now, later = setTimeout, cancelLater = clearTimeout,
   repeat = setInterval, cancelRepeat = clearInterval, random = Math.random }) {
   let socket, retry, heartbeat, deadline, disposed = false, paused = false, denied = false, attempts = 0, lastSeen = 0, connectingSince = 0;
@@ -61,7 +61,7 @@ export function openSocketConnection({ url, onState, onMessage, onDenied, onRetr
         let data;
         try { data = JSON.parse(event.data); } catch { return; }
         if (!data || typeof data !== 'object') return;
-        lastSeen = now(); clearProbe();
+        lastSeen = now(); clearProbe(); onAlive();
         if (data.type === 'ping') {
           send(current, 'pong');
           return;

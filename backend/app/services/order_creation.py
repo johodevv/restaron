@@ -1,5 +1,6 @@
 """Request-scoped orders operations. HTTP dependencies are resolved by the router."""
 import uuid
+from app.core.guests import grow_guest_count, guests_needed
 from datetime import datetime, timezone
 from app.core.portions import portion
 from fastapi import HTTPException
@@ -128,12 +129,12 @@ class OrderCreationService:
                         OrderStatus.SERVED,
                     ]),
                 )
-                .order_by(Order.created_at.desc())
+                .order_by(Order.id)
             )
-            existing_orders = existing_order_res.scalars().all()
-            if len(existing_orders) > 1:
-                raise HTTPException(409, "Stolda bir nechta eski hisob bor. Ofitsiantni chaqiring")
-            existing_order = existing_orders[0] if existing_orders else None
+            # O8: stolda bir nechta buyurtma bo'lsa, mijoz taomi birinchi (asosiy) buyurtmaga tushadi (egasi qarori).
+            existing_order = existing_order_res.scalars().first()
+            if existing_order and existing_order.precheck_locked:
+                raise HTTPException(409, "Hisob chiqarilgan. Yana buyurtma berish uchun ofitsiantni chaqiring")
             if existing_order:
                 item_ids = [item_data.menu_item_id for item_data in payload.items]
                 items_result = await db.execute(
@@ -148,6 +149,7 @@ class OrderCreationService:
                 now_time_str = datetime.now().strftime("%H:%M")
                 new_subtotal = existing_order.subtotal or 0.0
                 added_details = []
+                grow_guest_count(existing_order, payload.items)
 
                 for item_data in payload.items:
                     menu_item = menu_items_map.get(item_data.menu_item_id)
@@ -161,6 +163,8 @@ class OrderCreationService:
                          and it.added_by_user_id is None
                            and (it.special_note or None) == (item_data.special_note or None)
                          and (it.portion_size or None) == (item_data.portion_size or None)
+                         and bool(it.is_takeaway) == bool(item_data.is_takeaway)
+                         and (it.guest_number or 1) == item_data.guest_number
                          and not menu_item.is_weighted
                          and it.unit_price == menu_item.price
                          and (it.name_snapshot or menu_item.name) == menu_item.name),
@@ -185,6 +189,8 @@ class OrderCreationService:
                             total_price=tot_price,
                             special_note=item_data.special_note,
                             portion_size=(item_data.portion_size or None),
+                            is_takeaway=bool(item_data.is_takeaway),
+                            guest_number=item_data.guest_number,
                             weight=item_data.weight,
                             item_time=now_time_str,
                             sent_to_kitchen=False,
@@ -240,6 +246,8 @@ class OrderCreationService:
         order = Order(
             service_fee_percent=fee_pct,
             service_fee_fixed=fixed,
+            service_fee_takeaway_items=bool(getattr(settings, "service_fee_takeaway_items", False)),
+            guest_count=guests_needed(payload.items),
             delivery_fee_mode=(getattr(settings, "delivery_fee_mode", "none") if norm_order_type == "delivery" else None),
             order_number=tmp_order_number,
             restaurant_id=restaurant_id,
@@ -275,6 +283,7 @@ class OrderCreationService:
         menu_items_map = {mi.id: mi for mi in items_result.scalars().all()}
 
         subtotal = 0.0
+        fee_items = []  # yangi qatorlar: xizmat haqi «С собой»siz hisoblanadi
         items_details = []
         now_time_str = datetime.now().strftime("%H:%M")
         for item_data in payload.items:
@@ -304,12 +313,15 @@ class OrderCreationService:
                 total_price=total_price,
                 special_note=item_data.special_note,
                 portion_size=(item_data.portion_size or None),
+                is_takeaway=bool(item_data.is_takeaway),
+                guest_number=item_data.guest_number,
                 weight=item_data.weight,
                 item_time=now_time_str,
                 sent_to_kitchen=False,
                 sent_quantity=0,
             )
             db.add(order_item)
+            fee_items.append(order_item)
             menu_item.total_ordered = (menu_item.total_ordered or 0) + item_data.quantity
 
             items_details.append({
@@ -321,7 +333,7 @@ class OrderCreationService:
             })
 
         order.subtotal = money(subtotal)
-        order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct)
+        order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct, items=fee_items)
         order.total = money_sum([order.subtotal, order.service_fee_amount])
 
         waiter_name = (assigned_waiter.full_name or assigned_waiter.username) if assigned_waiter else None
@@ -478,12 +490,11 @@ class OrderCreationService:
                             OrderStatus.SERVED,
                         ]),
                     )
-                    .order_by(Order.created_at.desc())
+                    .order_by(Order.id)
                 )
                 existing_ids = existing_order_id_res.scalars().all()
-            if len(existing_ids) > 1:
-                raise HTTPException(409, "Stolda bir nechta eski hisob bor. Kassir hisoblarni alohida tekshirsin")
-            existing_order_id = existing_ids[0] if existing_ids else None
+            # O8: «Новый заказ на стол» opens a separate order; otherwise dishes join the main (first) order.
+            existing_order_id = None if payload.new_order else (min(existing_ids) if existing_ids else None)
             if existing_order_id:
                 if payload.items:
                     delegated = await OrderItemService(db).waiter_add_items(
@@ -547,6 +558,8 @@ class OrderCreationService:
             receipt_note=payload.receipt_note,
             service_fee_percent=service_fee_pct,
             service_fee_fixed=fixed,
+            service_fee_takeaway_items=bool(getattr(settings, "service_fee_takeaway_items", False)),
+            guest_count=guests_needed(payload.items),
             delivery_fee_mode=delivery_mode,
             status=OrderStatus.PENDING,
         )
@@ -617,6 +630,7 @@ class OrderCreationService:
         menu_items_map = {mi.id: mi for mi in items_res.scalars().all()}
 
         subtotal = 0.0
+        fee_items = []  # yangi qatorlar: xizmat haqi «С собой»siz hisoblanadi
         now_time_str = datetime.now().strftime("%H:%M")
         items_details = []
 
@@ -649,12 +663,15 @@ class OrderCreationService:
                 total_price=tot_price,
                 special_note=item_data.special_note,
                 portion_size=(item_data.portion_size or None),
+                is_takeaway=bool(item_data.is_takeaway),
+                guest_number=item_data.guest_number,
                 weight=item_data.weight,
                 item_time=now_time_str,
                 sent_to_kitchen=False,
                 sent_quantity=0,
             )
             db.add(order_item)
+            fee_items.append(order_item)
             menu_item.total_ordered = (menu_item.total_ordered or 0) + item_data.quantity
             items_details.append({
                 "name": menu_item.name,
@@ -666,7 +683,7 @@ class OrderCreationService:
             })
 
         subtotal = money(subtotal)
-        fee_amount = order_fee_amount(order, subtotal, service_fee_pct)
+        fee_amount = order_fee_amount(order, subtotal, service_fee_pct, items=fee_items)
         order.subtotal = subtotal
         order.service_fee_amount = fee_amount
         order.total = money_sum([subtotal, fee_amount])

@@ -581,6 +581,20 @@ def printer_options(settings: Any) -> Dict[str, Any]:
     }
 
 
+# AliPos «С собой» belgisi: oshxona chekida alohida qator, mijoz chekida nom yonida.
+TAKEAWAY_KITCHEN = ">> С СОБОЙ <<"
+
+
+def kitchen_guest_title(guest) -> str:
+    """AliPos «Гость N» heading on the kitchen ticket."""
+    return f"--- ГОСТЬ {guest} ---"
+
+
+def by_guest(items):
+    """Kitchen lines grouped by guest (stable). Items without a `guest` key keep their order."""
+    return sorted(items, key=lambda item: item.get("guest") or 0)
+TAKEAWAY_CUSTOMER = " (с собой)"
+
 def merge_receipt_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Bir xil qatorlarni birlashtiradi.
 
@@ -602,6 +616,8 @@ def merge_receipt_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         key = (
             it.get("name_cyrillic") or it.get("name") or "",
             (it.get("size") or "").strip(),
+            bool(it.get("takeaway")),
+            it.get("guest"),
             (it.get("note") or "").strip(),
             round(float(it.get("unit_price") or it.get("price") or 0.0), 2),
         )
@@ -682,7 +698,11 @@ def format_kitchen_ticket(
     # Oshpaz qaysi taomdan nechta kerakligini ustunlardan bir qarashda
     # ko'radi — ilgari nom va soni bir qatorda chalkashib ketardi.
     rows = []
-    for item in merge_receipt_items(items):
+    guest_shown = None
+    for item in by_guest(merge_receipt_items(items)):
+        if item.get("guest") and item["guest"] != guest_shown:
+            guest_shown = item["guest"]
+            rows.append([kitchen_guest_title(guest_shown), ""])
         raw_name = item.get("name_cyrillic") or item.get("name") or "Таом"
         name = latin_to_cyrillic(raw_name)
         # O'lchanadigan taom hajmi (1.5 L / 1.4 kg) nom bilan birga chiqadi.
@@ -706,6 +726,9 @@ def format_kitchen_ticket(
             amount = f"{qty} та"
 
         rows.append([name, amount])
+        if item.get("takeaway"):
+            # AliPos «С собой»: oshpaz idishga emas, olib ketish qutisiga soladi.
+            rows.append([TAKEAWAY_KITCHEN, ""])
         if item.get("note"):
             rows.append([f"* {latin_to_cyrillic(item['note'])}", ""])
 
@@ -820,6 +843,8 @@ def format_pre_check(
         size = (it.get("size") or "").strip()
         if size:
             name = f"{name} [{latin_to_cyrillic(size)}]"
+        if it.get("takeaway"):
+            name += TAKEAWAY_CUSTOMER
         qty = it.get("quantity") or 1
         unit_price = it.get("unit_price") or it.get("price") or 0.0
         line_total = it["total_price"] if it.get("total_price") is not None else (qty * unit_price)
@@ -1444,48 +1469,67 @@ def print_to_network_printer(
         except Exception:
             pass
 
-    # 1. LAN real-time status tekshiruvi
     from app.core.config import settings as app_settings
-    status = check_lan_printer_status(host, port, timeout=app_settings.LAN_PRINT_STATUS_TIMEOUT)
-    if status["state"] in ("offline", "paper_out", "cover_open", "error"):
-        err_msg = status.get("error") or status.get("detail")
-        logger.warning(f"Tarmoq printeri ({host}:{port}) holat xatosi: {err_msg}")
-        return {
-            "success": False,
-            "error": err_msg,
-        }
+    from app.core.printer_status import book, query, decode, snapshot, BLOCKING, STATES
 
-    # 2. Chop etish
+    key = f"{host}:{port}"
+    sent = {"success": True, "printer": f"LAN {host}:{port}",
+            "message": f"Chek oshxona printeriga ({host}:{port}) tarmoq orqali muvaffaqiyatli yuborildi"}
     delivery_started = False
     s = None
-    try:
-        payload = build_escpos_payload(raw_text, cut_paper=cut_paper,
-                                       codepage=codepage, font_size=font_size,
-                                       char_spacing=char_spacing, line_spacing=line_spacing, print_document=print_document)
+    # One connection per ticket. A printer that answers status questions is asked before
+    # the ticket (nothing is sent while paper is out or the cover is open: the ticket
+    # waits in the queue) and after it (its answer proves the whole ticket arrived, so
+    # no close-wait is needed; trouble after sending makes the ticket uncertain). A
+    # printer that never answers is remembered and printed the tested way, unasked.
+    with book.lock(key):
+        try:
+            payload = build_escpos_payload(raw_text, cut_paper=cut_paper,
+                                           codepage=codepage, font_size=font_size,
+                                           char_spacing=char_spacing, line_spacing=line_spacing, print_document=print_document)
 
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(2.5)
-        s.connect((host, port))
-        delivery_started = True
-        s.sendall(payload)
-        confirm_lan_delivery(s, app_settings.LAN_PRINT_CLOSE_TIMEOUT)
-
-        return {
-            "success": True,
-            "printer": f"LAN {host}:{port}",
-            "message": f"Chek oshxona printeriga ({host}:{port}) tarmoq orqali muvaffaqiyatli yuborildi",
-        }
-    except Exception as e:
-        logger.error(f"Tarmoq printeriga ({host}:{port}) ulanishda xatolik: {e}")
-        return {
-            "success": False,
-            "error": (f"Printer chekni oxirigacha qabul qilmay ulanishni uzdi ({host}:{port})" if delivery_started
-                      else f"Printerga ulanib bo'lmadi ({host}:{port})"),
-            "delivery_unknown": delivery_started,
-        }
-    finally:
-        if s is not None:
-            s.close()
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(2.5)
+            try:
+                s.connect((host, port))
+            except OSError:
+                book.record(key, snapshot('offline', target=key, supports_status=None, latency_ms=None))
+                raise
+            if book.capable(key) is not False:
+                replies = query(s, (2, 4, 3), app_settings.LAN_PRINT_STATUS_TIMEOUT)
+                book.learn(key, bool(replies))
+                if replies:
+                    state = decode(replies)
+                    book.record(key, snapshot(state, target=key, supports_status=True, latency_ms=None))
+                    if state in BLOCKING:
+                        logger.warning(f"Tarmoq printeri ({key}) tayyor emas: {state}")
+                        return {"success": False, "printer_state": state,
+                                "error": f"{STATES[state][1]} ({key})"}
+            delivery_started = True
+            s.settimeout(2.5)
+            s.sendall(payload)
+            if book.capable(key):
+                replies = query(s, (2, 4, 3), app_settings.LAN_PRINT_CONFIRM_TIMEOUT)
+                if replies:
+                    state = decode(replies)
+                    book.record(key, snapshot(state, target=key, supports_status=True, latency_ms=None))
+                    if state in BLOCKING:
+                        return {"success": False, "delivery_unknown": True, "printer_state": state,
+                                "error": f"Chop etish paytida: {STATES[state][1]} — chek chala chiqqan bo'lishi mumkin ({key})"}
+                    return sent
+            confirm_lan_delivery(s, app_settings.LAN_PRINT_CLOSE_TIMEOUT)
+            return sent
+        except Exception as e:
+            logger.error(f"Tarmoq printeriga ({host}:{port}) ulanishda xatolik: {e}")
+            return {
+                "success": False,
+                "error": (f"Printer chekni oxirigacha qabul qilmay ulanishni uzdi ({host}:{port})" if delivery_started
+                          else f"Printerga ulanib bo'lmadi ({host}:{port})"),
+                "delivery_unknown": delivery_started,
+            }
+        finally:
+            if s is not None:
+                s.close()
 
 
 def print_to_windows_printer(

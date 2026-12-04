@@ -18,17 +18,18 @@ from app.services.reporting_periods import report_period
 
 CATALOG = [
     ('summary','Umumiy yakun'), ('orders','Buyurtmalar'), ('payments','To‘lovlar'),
-    ('days','Kunlar'), ('tables','Stollar'), ('zones','Zonalar'), ('dishes','Taomlar'), ('categories','Kategoriyalar'),
+    ('days','Kunlar'), ('weekdays','Hafta kunlari'), ('tables','Stollar'), ('zones','Zonalar'), ('dishes','Taomlar'),
+    ('abc-xyz','ABC/XYZ tahlil'), ('categories','Kategoriyalar'),
     ('employees','Xodimlar'), ('payment-types','To‘lov turlari'),
     ('order-types','Buyurtma turlari'), ('cancellations','Bekor qilishlar'), ('discounts','Chegirmalar'),
     ('debts','Qarzlar'), ('preorders','Oldindan buyurtmalar'),
     ('preorder-times','Oldindan buyurtma vaqti'), ('services','Xizmatlar'),
     ('ingredients','Ingredientlar'), ('receipts','Kirimlar'),
-    ('ingredient-movements','Ingredient harakati'), ('couriers','Kuryerlar'), ('shifts','Smenalar')]
+    ('ingredient-movements','Ingredient harakati'), ('couriers','Kuryerlar'), ('shifts','Kassa smenalari')]
 MISSING = {'preorders','preorder-times','couriers'}
 DISH_TOTAL_NOTE = 'Taom savdosi satr narxidan; umumiy chegirma va xizmat ulushi taomga taxminiy taqsimlanmagan.'
 MAX_ROWS = 50000
-CALCULATION_VERSION = '4'
+CALCULATION_VERSION = '5'
 
 
 def amount(value):
@@ -130,7 +131,10 @@ class ReportCatalogService:
                         'order_cancelled':'Buyurtma bekor qilindi','item_removed':'Taom olib tashlandi'}[r.action],
                 'employee':r.user_name,'dish_name':(r.details or {}).get('dish_name'),
                 'cancelled_quantity':(r.details or {}).get('cancelled_qty'),
-                'reason':(r.details or {}).get('reason'),
+                'reason':(r.details or {}).get('reason') or (r.details or {}).get('note'),
+                'write_off':(r.details or {}).get('write_off'),
+                'comment':(r.details or {}).get('comment'),
+                'amount':(r.details or {}).get('amount'),
                 'order_ids':[int((r.details or {}).get('order_id') or r.entity_id)] if str((r.details or {}).get('order_id') or (r.entity_id if r.entity_type=='order' else '') or '').isdigit() else [],
                 'entity_type':r.entity_type,'entity_id':r.entity_id,'details':r.details} for r in records]
             warnings.add('Faqat saqlangan audit hodisalari. Yo‘q miqdor, qaytarish va sabablar taxmin qilinmaydi.')
@@ -241,6 +245,13 @@ class ReportCatalogService:
                 for row in rows:
                     row['sales_share']=amount(decimal(row['sales_amount'])/decimal(known_total)*100) if known_total and all(r['sales_amount'] is not None for r in rows) else None
                 warnings.add('Kategoriya savdosi taom satrlari summasidan; umumiy chegirma va xizmat alohida hisoblanadi.')
+            elif kind=='abc-xyz':
+                from app.services.report_final import abc_xyz_rows
+                rows=abc_xyz_rows(self,orders,receipts,start,end,warnings)
+                warnings.add(DISH_TOTAL_NOTE)
+            elif kind=='weekdays':
+                from app.services.report_final import weekday_rows
+                rows=weekday_rows(orders,start,end)
             elif kind=='dishes':
                 rows=self.dishes(orders,receipts,warnings)
                 warnings.add(DISH_TOTAL_NOTE)
@@ -294,10 +305,11 @@ class ReportCatalogService:
                         'service_share':None})
                 if kind=='tables':
                     warnings.add('Tarixiy stol bandlik hodisalari yo‘q; davomiylik buyurtma vaqtlaridan taxmin qilinmadi.')
-            if kind in ('categories','dishes'):
+            if kind in ('categories','dishes','abc-xyz'):
                 totals['item_sales_amount']=None if any(r['sales_amount'] is None for r in rows) else amount(money_sum(r['sales_amount'] for r in rows))
             result['rows'],result['totals']=rows,totals
-        sort_rows(result['rows'],sort)
+        if kind!='weekdays':  # AliPos keeps Monday..Sunday
+            sort_rows(result['rows'],sort)
         result['warnings']=sorted(warnings)
         if warnings:
             result['data_status']='partial'

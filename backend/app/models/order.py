@@ -71,6 +71,13 @@ class Order(Base):
     service_fee_percent = Column(Float, default=12.0)    # Xizmat haqi foizi (masalan 12%, 13%)
     delivery_fee_mode = Column(String(12), nullable=True)
     service_fee_fixed = Column(Float, nullable=False, default=0, server_default="0")
+    # Ochilgandagi sozlama: «С собой» taomlar xizmat haqi foiziga kiradimi
+    service_fee_takeaway_items = Column(Boolean, nullable=False, default=False, server_default="0")
+    # AliPos «Пречек»: mijoz hisobi chiqarilgan vaqt; `precheck_locked` — hisob qulflangan (admin/kassir ochadi)
+    precheck_at = Column(UTCDateTime(), nullable=True)
+    precheck_locked = Column(Boolean, nullable=False, default=False, server_default="0")
+    # AliPos «Гость N»: stoldagi mehmonlar soni (tablar). Taom `OrderItem.guest_number` bilan mehmonga bog'lanadi.
+    guest_count = Column(Integer, nullable=False, default=1, server_default="1")
     service_fee_amount = Column(Float, default=0.0)     # Xizmat haqi summasi
     discount = Column(Float, default=0.0)                # Chegirma
     total = Column(Float, default=0.0)                   # Jami to'lov (subtotal + service_fee - discount)
@@ -136,6 +143,12 @@ class OrderItem(Base):
     # Ofitsiant kiritadi: "1.5 L", "1.4 kg", "katta kosa".
     # Bo'sh bo'lsa — taom o'lchanmaydi (osh, shashlik va h.k.).
     portion_size = Column(String(50), nullable=True)
+
+    # AliPos «С собой»: shu taom olib ketiladi (stolda yeyilmaydi). Oshxona chekida alohida qatorda,
+    # mijoz chekida nom yonida chiqadi. Oshxonaga yuborilgandan keyin o'zgarmaydi.
+    is_takeaway = Column(Boolean, nullable=False, default=False, server_default="0")
+    # AliPos «Гость N»: qaysi mehmonning taomi (1 dan). Pulga ta'sir qilmaydi.
+    guest_number = Column(Integer, nullable=False, default=1, server_default="1")
 
     # Tortiladigan taomning ANIQ og'irligi (1.35 kg). Narx shunga
     # ko'paytiriladi — chekda mijoz nechchi kg olganini va aynan shuning

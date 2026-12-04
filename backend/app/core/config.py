@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     LAN_PRINT_STATUS_TIMEOUT: float = Field(default=0.35, ge=0.1, le=2.0)
     # After sending a ticket, wait this long for the printer to close or reset the link.
     LAN_PRINT_CLOSE_TIMEOUT: float = Field(default=0.5, ge=0.1, le=3.0)
+    # A status-capable printer answers DLE EOT after taking the whole ticket; a long
+    # ticket can fill its buffer, so this is the upper bound for that answer.
+    LAN_PRINT_CONFIRM_TIMEOUT: float = Field(default=3.0, ge=0.5, le=10.0)
+    # Background printer status check (AliPos: every 15 s). 0 turns it off.
+    PRINTER_STATUS_POLL_SECONDS: int = Field(default=15, ge=0, le=300)
     # A ticket that never reached the printer is retried automatically while it is
     # younger than this. Older ones wait for an operator: the kitchen may already
     # have prepared the dish from a verbal order.

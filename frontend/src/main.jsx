@@ -23,6 +23,11 @@ import '@fontsource/playfair-display/700.css';
 import '@fontsource/playfair-display/600-italic.css';
 
 import './index.css';
+import { connectionMonitor } from './utils/connectionStatus';
+import { registerServiceWorker } from './utils/serviceWorker';
+
+connectionMonitor.start();
+registerServiceWorker();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

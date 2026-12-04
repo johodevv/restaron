@@ -154,6 +154,38 @@ class PrinterToolService:
             "count": len(results),
         }
 
+    async def _settings_for(self, current_user: User):
+        rest_id = current_user.restaurant_id or 1
+        st = (await self.db.execute(
+            select(RestaurantSettings).where(RestaurantSettings.restaurant_id == rest_id)
+        )).scalar_one_or_none()
+        if not st and current_user.role == UserRole.DEVELOPER:
+            st = (await self.db.execute(select(RestaurantSettings))).scalars().first()
+        return st
+
+    async def printers_status(self, current_user: User=None):
+        """AliPos-style printer list: last known state of every slot, nothing asked now."""
+        from app.core.printer_monitor import SLOTS, view
+        st = await self._settings_for(current_user)
+        rows = []
+        for slot, label, field in SLOTS:
+            target = ((getattr(st, field, None) if st else None) or '').strip()
+            if slot == 'bar' and not target and st:
+                target = (st.printer_customer_name or '').strip()
+            rows.append({'slot': slot, 'label': label, 'printer': target or None, **view(target or None)})
+        return {'printers': rows, 'count': len(rows)}
+
+    async def check_printer(self, payload: PrinterTestPrintRequest, current_user: User=None):
+        """«Проверить связь»: ask the printer now, with its model name when it reports one."""
+        from app.core.printer_monitor import check_now
+        target = (payload.printer or '').strip()
+        if not target:
+            raise HTTPException(status_code=400, detail="Printer nomi yoki IP manzili kiritilmadi")
+        status = await asyncio.to_thread(check_now, target, True, 5.0)
+        if status is None:
+            raise HTTPException(status_code=409, detail="Printer hozir chek chiqaryapti, birozdan keyin qayta tekshiring")
+        return {'printer': target, **status}
+
     async def test_print_printer(self, payload: PrinterTestPrintRequest, current_user: User=None):
         """
         80 mm kenglikda qisqa test chek (printer nomi, turi LAN/USB, hozirgi UZ vaqti) ni

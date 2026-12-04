@@ -65,7 +65,7 @@ async def test_catalog_missing_data_and_exports(env):
     rid, req, _ = env
     await history(rid)
     catalog=(await req('GET','/stats/report-catalog')).json()
-    assert len(catalog)==22
+    assert len(catalog)==24  # O9: weekdays and abc-xyz
     assert {'categories','zones','discounts'} <= {item['type'] for item in catalog}
     for kind in ('ingredients','receipts','ingredient-movements','couriers','preorders','preorder-times'):
         data=(await req('GET',f'/stats/reports/{kind}?restaurant_id={rid}'+PERIOD)).json()

@@ -8,8 +8,9 @@ from fastapi import HTTPException
 from starlette.responses import Response
 from app.core.payment_reports import csv_text
 
-LABELS={'sales_share':'Savdodagi ulush (%)','cash_received':'Naqd tushum','card_received':'Karta tushumi','click_received':'Click tushumi',
-    'item_sales_amount':'Taom satrlari summasi','dish_name':'Taom','reason':'Sabab',
+LABELS={'cumulative_share':'Jamlangan ulush (%)','abc':'ABC','xyz':'XYZ','variation':'O‘zgaruvchanlik (%)','group':'Guruh','weekday':'Hafta kuni','days_count':'Kunlar soni','average_per_day':'Kunlik o‘rtacha',
+    'sales_share':'Savdodagi ulush (%)','cash_received':'Naqd tushum','card_received':'Karta tushumi','click_received':'Click tushumi',
+    'item_sales_amount':'Taom satrlari summasi','dish_name':'Taom','reason':'Sabab','write_off':'Hisobdan chiqarish','comment':'Izoh','amount':'Summa',
     'opening_cash':'Boshlang‘ich kassa','other_cash_in':'Qo‘shimcha kirim','other_cash_out':'Qo‘shimcha chiqim',
     'expected_cash':'Kutilgan naqd','counted_at':'Sanash vaqti','counted_by':'Sanagan xodim',
     'name':'Nomi','quantity':'Miqdor','unit':'Birlik','orders_count':'Buyurtmalar soni',

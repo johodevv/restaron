@@ -296,6 +296,16 @@ async def set_table_service_fee(
     return await TableAccountService(db).set_table_service_fee(table_id=table_id, payload=payload, current_user=current_user)
 
 
+@router.post("/{table_id}/precheck/cancel", summary="Stol пречекини bekor qilish (admin / kassir)")
+async def cancel_table_precheck(
+    table_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+):
+    from app.services.precheck_service import PrecheckService
+    return await PrecheckService(db).cancel_table_precheck(table_id=table_id, user=current_user)
+
+
 @router.post("/{table_id}/print-bill", summary="Stol hisob chekini Printer 1 ga chop etish (Kassa / Mijoz)")
 async def print_table_bill(
     table_id: int,

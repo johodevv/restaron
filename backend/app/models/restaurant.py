@@ -72,6 +72,12 @@ class RestaurantSettings(Base):
 
     # Xizmat haqi foizi (Admin paneldan o'zgartiriladi: masalan 12%, 13%)
     service_fee_percent = Column(Float, default=12.0)
+    # «С собой» taomlarga ham xizmat haqi olinsinmi (standart — yo'q). Buyurtma ochilganda unga yoziladi.
+    service_fee_takeaway_items = Column(Boolean, nullable=False, default=False, server_default="0")
+    # Пречек chiqqach hisob qulflansin (AliPos «Блокировать после пречека»)
+    lock_after_precheck = Column(Boolean, nullable=False, default=True, server_default="1")
+    # Oshxona chekida taomlar «Гость N» bo'yicha guruhlanadi (stolda 2+ mehmon bo'lsa)
+    kitchen_ticket_show_guests = Column(Boolean, nullable=False, default=True, server_default="1")
     delivery_fee_mode = Column(String(12), nullable=False, default="none", server_default="none")
     delivery_fee_value = Column(Float, nullable=False, default=0, server_default="0")
 

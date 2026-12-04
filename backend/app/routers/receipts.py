@@ -231,6 +231,24 @@ async def get_printers_health(
     return await PrinterToolService(db).get_printers_health(printer=printer, current_user=current_user)
 
 
+@router.get("/printers/status", summary="Printerlar holati (AliPos kabi, oxirgi tekshiruv)")
+async def get_printers_status(
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+):
+    """Har 15 soniyada fonda tekshirilgan holat; bu so'rov printerga hech narsa yubormaydi."""
+    return await PrinterToolService(db).printers_status(current_user=current_user)
+
+
+@router.post("/printers/check", summary="Printer bilan aloqani hozir tekshirish (chek chiqmaydi)")
+async def check_printer_now(
+    payload: PrinterTestPrintRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "cashier", "developer")),
+):
+    return await PrinterToolService(db).check_printer(payload=payload, current_user=current_user)
+
+
 @router.post("/printers/test-print", summary="Printerni 80mm test cheki bilan sinash")
 async def test_print_printer(
     payload: PrinterTestPrintRequest,

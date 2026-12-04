@@ -155,6 +155,11 @@ class OrderKitchenService:
             raise HTTPException(400, "Oshxona printeri yoki KDS ekranini yoqing")
 
         station_items_by_route = await dispatch_service.group_items(order, target_items, reprint=reprint)
+        # AliPos «Гость N» on the ticket: only with 2+ guests and while the setting is on.
+        if not (getattr(settings, "kitchen_ticket_show_guests", True) and (order.guest_count or 1) > 1):
+            for station_items in station_items_by_route.values():
+                for station_item in station_items:
+                    station_item['guest'] = None
 
         prepared_tickets = []
         combined_texts = []

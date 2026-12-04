@@ -9,6 +9,9 @@ from app.models.order import OrderStatus, CallStatus, OrderType
 
 
 # ─── OrderItem ────────────────────────────────────────────
+MAX_GUESTS = 50
+
+
 class OrderItemCreate(BaseModel):
     menu_item_id: int
     quantity: Portion = Field(..., gt=0, le=50)
@@ -17,6 +20,10 @@ class OrderItemCreate(BaseModel):
     portion_size: Optional[str] = Field(default=None, max_length=50)
     # Tortiladigan taomning aniq og'irligi (kg/l). Narx shunga ko'paytiriladi.
     weight: Optional[float] = Field(default=None, gt=0, le=1000)
+    # AliPos «С собой» — shu taom olib ketiladi
+    is_takeaway: bool = False
+    # AliPos «Гость N» — qaysi mehmonga (1 dan). Mehmonlar soni kerak bo'lsa o'zi oshadi.
+    guest_number: int = Field(default=1, ge=1, le=MAX_GUESTS)
 
 
 class OrderItemResponse(BaseModel):
@@ -29,6 +36,8 @@ class OrderItemResponse(BaseModel):
     total_price: float
     special_note: Optional[str] = None
     portion_size: Optional[str] = None
+    is_takeaway: bool = False
+    guest_number: int = 1
     item_time: Optional[str] = None
 
     # Tortiladigan taom (baliq, go'sht) ma'lumotlari
@@ -100,6 +109,9 @@ class WaiterOrderCreate(BaseModel):
     draft: bool = False
     delivery_fee: Optional[DeliveryFeeOverride] = None
     send_to_kitchen_immediately: bool = False
+    # O8 AliPos «Новый заказ на стол»: band stolda alohida yangi buyurtma ochiladi.
+    # Aks holda taom stoldagi birinchi (asosiy) buyurtmaga qo'shiladi.
+    new_order: bool = False
 
 
 class WaiterAddItemsRequest(BaseModel):
@@ -118,12 +130,17 @@ class UpdateItemQtyRequest(BaseModel):
     quantity: Portion = Field(..., gt=0, le=500)
     expected_amount: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     expected_version: int = Field(..., ge=1)
+    # Required only when the new quantity is below what the kitchen already has (see core/cancel_reasons.py).
+    reason_id: Optional[int] = Field(default=None, ge=1)
+    reason_comment: Optional[str] = Field(default=None, max_length=255)
 
 
 class UpdateItemDeltaRequest(BaseModel):
     """Taom miqdorini nisbiy o'zgartirish (delta)"""
     delta: Portion = Field(..., ge=-50, le=50)
     unsent_only: bool = False
+    reason_id: Optional[int] = Field(default=None, ge=1)
+    reason_comment: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("delta")
     @classmethod
@@ -145,6 +162,36 @@ class UpdateItemWeightRequest(BaseModel):
     """
     weight: Optional[float] = Field(default=None, gt=0, le=1000)
     price: Optional[float] = Field(default=None, ge=0, le=1_000_000_000)
+
+
+class UpdateItemTakeawayRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    is_takeaway: bool
+
+
+class UpdateGuestCountRequest(BaseModel):
+    """AliPos «+ Гость» / «Кол-во гостей»."""
+    model_config = {"extra": "forbid"}
+    guest_count: int = Field(..., ge=1, le=MAX_GUESTS)
+
+
+class MoveItemGuestRequest(BaseModel):
+    """AliPos «Разделение блюд»: qatorni boshqa mehmonga o'tkazish."""
+    model_config = {"extra": "forbid"}
+    guest_number: int = Field(..., ge=1, le=MAX_GUESTS)
+
+
+class SplitGuestsRequest(BaseModel):
+    """O8 AliPos «Разделить заказ по гостям»: tanlangan mehmonlar shu stolda alohida buyurtma bo'ladi."""
+    model_config = {"extra": "forbid"}
+    guest_numbers: List[int] = Field(..., min_length=1, max_length=MAX_GUESTS)
+
+
+class MoveOrderTableRequest(BaseModel):
+    """O8 AliPos «Перенести на другой стол» (butun buyurtma) yoki «Перенести гостя на другой стол» (guest_numbers)."""
+    model_config = {"extra": "forbid"}
+    table_id: int
+    guest_numbers: Optional[List[int]] = Field(default=None, max_length=MAX_GUESTS)
 
 
 class UpdateItemSizeRequest(BaseModel):
@@ -184,7 +231,8 @@ class CallWaiterRequest(BaseModel):
 
 class OrderStatusUpdate(BaseModel):
     status: OrderStatus
-    note: Optional[str] = Field(default=None, max_length=255)
+    note: Optional[str] = Field(default=None, max_length=255)  # cancel: the reason's comment
+    reason_id: Optional[int] = Field(default=None, ge=1)        # cancel: required
 
 
 class OrderDeliverRequest(BaseModel):
@@ -216,6 +264,10 @@ class OrderResponse(BaseModel):
     subtotal: float
     service_fee_percent: float = 12.0
     service_fee_fixed: float = 0.0
+    service_fee_takeaway_items: bool = False
+    precheck_at: Optional[datetime] = None
+    precheck_locked: bool = False
+    guest_count: int = 1
     delivery_fee_mode: Optional[Literal['none', 'percent', 'fixed']] = None
     service_fee_amount: float = 0.0
     discount: float = 0.0
@@ -311,6 +363,8 @@ class BillItemSummary(BaseModel):
     menu_item_id: int
     name: str
     portion_size: Optional[str] = None
+    is_takeaway: bool = False
+    guest_number: int = 1
     weight: Optional[float] = None
     # Ofitsiant qo'lda yozgan summa (baliqning kg i emas, puli)
     manual_price: Optional[float] = None

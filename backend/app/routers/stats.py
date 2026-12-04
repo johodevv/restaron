@@ -219,7 +219,27 @@ async def payments_period_export(
 
 @router.get('/report-catalog')
 async def report_catalog(current_user: User = Depends(require_role('admin','cashier','developer'))):
-    return [{'type':key,'title':title} for key,title in CATALOG]
+    from app.services.report_final import TITLES
+    return [{'type':key,'title':title,'titles':dict(zip(('uz','ru','en'),TITLES.get(key,(title,)*3)))} for key,title in CATALOG]
+
+
+@router.get('/report-final')
+async def report_final(restaurant_id: int, mode: str = 'shift', from_at: Optional[str] = None, to_at: Optional[str] = None,
+    order_type: str = 'all', db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    """AliPos «Итоговый»: «По последней смене» (mode=shift) or «По фильтру» (mode=filter)."""
+    from app.services.report_final import FinalReportService
+    return await FinalReportService(db).build(restaurant_id,current_user,mode,from_at,to_at,order_type)
+
+
+@router.post('/report-final/print')
+async def print_report_final(restaurant_id: int, mode: str = 'shift', from_at: Optional[str] = None, to_at: Optional[str] = None,
+    order_type: str = 'all', db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    """«Печатать» the «Итоговый» report on the receipt printer."""
+    from app.services import report_final as rf
+    result=await rf.FinalReportService(db).build(restaurant_id,current_user,mode,from_at,to_at,order_type)
+    return await _print_report(db,current_user,restaurant_id,result,rf.final_report_text)
 
 
 @router.get('/report-overview')
@@ -257,6 +277,31 @@ async def export_catalog_report(report_type: str, restaurant_id: int,
     from app.services.report_exports import export_report
     result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
     return await asyncio.to_thread(export_report,result,format)
+
+
+@router.post('/reports/{report_type}/print')
+async def print_catalog_report(report_type: str, restaurant_id: int, from_at: str, to_at: str, sort: str = '-sales_amount',
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    """«Печатать»: the report as text on the receipt printer."""
+    from app.services import report_final as rf
+    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
+    return await _print_report(db,current_user,restaurant_id,result,rf.catalog_report_text)
+
+
+async def _print_report(db, current_user, restaurant_id, result, formatter):
+    from app.services import report_final as rf
+    from app.services.report_catalog import scope
+    from app.models.restaurant import Restaurant
+    rid=scope(current_user,restaurant_id)
+    restaurant=await db.get(Restaurant,rid)
+    if restaurant is None:
+        raise HTTPException(404,'Restoran topilmadi')
+    period=result['period']
+    start=datetime.fromisoformat(period.get('start') or period['from_at'].replace('Z','+00:00'))
+    end=datetime.fromisoformat(period.get('end') or period['to_at'].replace('Z','+00:00'))
+    text=formatter(result,restaurant.name,start,end,await rf.report_width(db,rid))
+    return await rf.print_report_text(db,rid,text)
 
 
 @router.post('/report-snapshots',status_code=201)

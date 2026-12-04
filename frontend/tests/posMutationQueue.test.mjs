@@ -89,3 +89,34 @@ test('half a loaf previews half the price and the matching service fee', () => {
   assert.equal(projected.items[0].total_price, 2500);
   assert.equal(projected.total, 2800);
 });
+
+test('a cut with a cancel reason is never merged into a neighbouring minus tap', async () => {
+  const gate = deferred(), calls = [];
+  const order = { ...base, items: [{ ...base.items[0], quantity: 5, total_price: 25000 }] };
+  const q = createPosMutationQueue({ onChange: () => {}, execute: async (intent, current) => {
+    calls.push({ delta: intent.delta, reason: intent.reason?.reason_id ?? null }); await gate.promise; return projectPosOrder(current, [intent]);
+  } });
+  const minus = reason => ({ kind: 'delta', itemId: 10, delta: -1, reason });
+  q.enqueue('t:1', order, minus(null), 'a'); await tick();
+  q.enqueue('t:1', order, minus(null), 'b');
+  q.enqueue('t:1', order, minus({ reason_id: 7 }), 'c');
+  const idle = q.enqueue('t:1', order, minus({ reason_id: 8 }), 'd');
+  gate.resolve(); await idle;
+  assert.deepEqual(calls, [{ delta: -1, reason: null }, { delta: -1, reason: null }, { delta: -1, reason: 7 }, { delta: -1, reason: 8 }]);
+});
+
+test('a takeaway tap is its own line and request, never merged into the table line', async () => {
+  const gate = deferred(), calls = [], views = [];
+  const q = createPosMutationQueue({ onChange: (_, order) => views.push(order), execute: async (intent, current) => {
+    calls.push([intent.quantity, !!intent.isTakeaway]); await gate.promise; return projectPosOrder(current, [intent]);
+  } });
+  const tap = isTakeaway => ({ kind: 'add', menu, quantity: 1, isTakeaway });
+  q.enqueue('t:1', base, tap(false), 'a'); await tick();
+  q.enqueue('t:1', base, tap(false), 'b');
+  q.enqueue('t:1', base, tap(true), 'c');
+  const idle = q.enqueue('t:1', base, tap(true), 'd');
+  const lines = views.at(-1).items;
+  assert.deepEqual(lines.map(line => [line.quantity, !!line.is_takeaway]), [[3, false], [2, true]]);
+  gate.resolve(); await idle;
+  assert.deepEqual(calls, [[1, false], [1, false], [2, true]]);
+});

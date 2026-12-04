@@ -27,7 +27,7 @@ const titles = {
   sales_share:'Savdodagi ulush (%)',cash_received:'Naqd tushum',card_received:'Karta tushumi',click_received:'Click tushumi',
   refund_amount:'Qaytarilgan pul',invoiced_amount:'Hisobga yozilgan',
   opening_cash:'Boshlang‘ich kassa',other_cash_in:'Qo‘shimcha kirim',other_cash_out:'Qo‘shimcha chiqim',expected_cash:'Kutilgan naqd',counted_at:'Sanalgan vaqt',counted_by:'Sanagan xodim',
-  details:'Tafsilot',entity_type:'Obyekt turi',entity_id:'Obyekt raqami',dish_name:'Taom',reason:'Sabab',
+  details:'Tafsilot',entity_type:'Obyekt turi',entity_id:'Obyekt raqami',dish_name:'Taom',reason:'Sabab',write_off:'Hisobdan chiqarish',comment:'Izoh',amount:'Summa',
 };
 const formatReportCell = (key,value,ui) => {
   if (value == null) return ui('Ma’lumot yo‘q');

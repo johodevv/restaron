@@ -108,6 +108,17 @@ async def isolate_test_schema(anyio_backend, manage_test_db, monkeypatch, tmp_pa
 
 
 @pytest.fixture(autouse=True)
+def quiet_printer_status(monkeypatch):
+    """No background printer polling in tests; every test starts with nothing learned."""
+    from app.core.config import settings
+    from app.core.printer_status import book
+    monkeypatch.setattr(settings, 'PRINTER_STATUS_POLL_SECONDS', 0)
+    book.clear()
+    yield
+    book.clear()
+
+
+@pytest.fixture(autouse=True)
 def deny_external_test_transports(monkeypatch):
     """Allow local HTTP fixtures; fail closed before contacting a LAN printer or provider."""
     import ipaddress

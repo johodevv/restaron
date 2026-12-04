@@ -227,7 +227,7 @@ def raster_payload(document, cut_paper=True):
 
 
 def styled_receipt(text, kind, appearance, paper_width, fields):
-    from app.core.printer_service import latin_to_cyrillic, merge_receipt_items, fmt_percent
+    from app.core.printer_service import latin_to_cyrillic, merge_receipt_items, fmt_percent, TAKEAWAY_CUSTOMER, TAKEAWAY_KITCHEN, by_guest, kitchen_guest_title
     a = ReceiptAppearance.model_validate(appearance).model_dump()
     validate_fonts(a)
     blocks = []
@@ -263,10 +263,16 @@ def styled_receipt(text, kind, appearance, paper_width, fields):
         if fields.get('is_reprint'):
             row('ТАКРОР — ЯНГИ БУЮРТМА ЭМАС', role='header')
         rule()
-    for index, item in enumerate(merge_receipt_items(fields['items']), 1):
+    guest_shown = None
+    for index, item in enumerate(by_guest(merge_receipt_items(fields['items'])), 1):
+        if kind != 'customer' and item.get('guest') and item['guest'] != guest_shown:
+            guest_shown = item['guest']
+            row(kitchen_guest_title(guest_shown), role='header')
         name = cyr(item.get('name_cyrillic') or item.get('name') or 'Таом')
         if item.get('size'):
             name += f" [{cyr(item['size'])}]"
+        if item.get('takeaway') and kind == 'customer':
+            name += TAKEAWAY_CUSTOMER
         qty = item.get('quantity') or 1
         count = str(qty)
         price = money(item.get('unit_price') or item.get('price'))
@@ -287,6 +293,8 @@ def styled_receipt(text, kind, appearance, paper_width, fields):
             rule(True)
         else:
             row(name, count, widths=[4, 1])
+            if item.get('takeaway'):
+                row(TAKEAWAY_KITCHEN, role='header')
         if item.get('note'):
             row(cyr(item['note']), role='meta')
     rule()

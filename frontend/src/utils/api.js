@@ -1,3 +1,5 @@
+import { connectionMonitor, reasonForStatus } from './connectionStatus.js';
+
 const rawApiUrl = import.meta.env?.VITE_API_URL || '';
 export const BASE_URL = rawApiUrl
   ? (rawApiUrl.endsWith('/api/v1') ? rawApiUrl : `${rawApiUrl.replace(/\/+$/, '')}/api/v1`)
@@ -12,8 +14,15 @@ const transportMessages = {
   invalid_response: 'Server dastur kutgan shaklda javob bermadi.',
 };
 
-function transportError(code, isRead, cause) {
-  const message = transportMessages[code];
+// What a proxy error in front of RestAron means for staff (see utils/connectionStatus.js).
+const gatewayMessages = {
+  server_offline: "Server kompyuteri bilan aloqa yo'q: kompyuter o'chiq yoki unda internet yo'q.",
+  server_app_down: 'Server kompyuteri yoniq, lekin RestAron dasturi javob bermayapti.',
+  server_slow: 'Server juda sekin javob beryapti.',
+};
+
+function transportError(code, isRead, cause, text = null) {
+  const message = text || transportMessages[code];
   const error = new Error(isRead ? message : message + ' Natija noma’lum. Qayta yuborishdan oldin hisobni tekshiring.', { cause });
   error.code = code;
   error.isTimeout = code === 'server_timeout';
@@ -202,6 +211,8 @@ async function request(endpoint, options = {}) {
   } catch (netErr) {
     if (config.signal?.aborted) throw config.signal.reason;
     const failure = fetchError(netErr, url, isGet);
+    if (failure.code === 'client_offline') connectionMonitor.noteFailure('device_offline');
+    else void connectionMonitor.requestCheck();
     if (['client_offline', 'mixed_connection'].includes(failure.code) ||
         (!isIdempotent && (netErr.isTimeout || !isGet))) throw failure;
 
@@ -224,6 +235,11 @@ async function request(endpoint, options = {}) {
       throw fetchError(lastErr, url, isGet);
     }
   }
+
+  // Any reply from RestAron itself is contact; a proxy error page says why it is missing.
+  const linkReason = reasonForStatus(response.status, response.headers.get('content-type'));
+  if (linkReason) connectionMonitor.noteFailure(linkReason);
+  else connectionMonitor.noteContact();
 
   // SPA fallback (masalan Vercel) API so'roviga HTML qaytarsa, quyidagi
   // response.json() tushunarsiz "Unexpected token '<'" xatosini beradi.
@@ -257,10 +273,11 @@ async function request(endpoint, options = {}) {
       429: 'So‘rovlar juda ko‘p. Biroz kutib, qayta urining.',
       503: 'Server xizmati vaqtincha ishlamayapti.',
     };
-    const err = gateway ? transportError('gateway_unreachable', isGet) : new Error(
+    const err = gateway ? transportError('gateway_unreachable', isGet, undefined, gatewayMessages[linkReason]) : new Error(
       errorDetail || defaults[status] || (status >= 500 ? `Serverda ichki xato (${status}).` : `So‘rov bajarilmadi (${status}).`)
     );
     err.status = response.status;
+    if (gateway && linkReason) err.reason = linkReason;
     if (errorData) {
       err.response = { status: response.status, data: errorData };
     } else {

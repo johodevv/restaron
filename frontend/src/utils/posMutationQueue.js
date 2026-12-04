@@ -1,6 +1,10 @@
 import { roundPortion } from './portionPrice.js';
 import { previewOrderTotals } from './posTotals.js';
 
+// One line per dish, «С собой» mark and guest (AliPos «Гость N»).
+export const sameLineKind = (item, intent) => !!item.is_takeaway === !!intent.isTakeaway
+  && (item.guest_number || 1) === (intent.guestNumber || 1);
+
 // Project only unconfirmed intentions on top of the last confirmed server order.
 // Acknowledgements remove one intention; they cannot roll back later taps.
 export function projectPosOrder(base, intents) {
@@ -8,12 +12,14 @@ export function projectPosOrder(base, intents) {
   let items = (base.items || []).map(item => ({ ...item }));
   for (const intent of intents) {
     if (intent.kind === 'add' && !intent.menu.is_weighted) {
-      const found = items.find(item => !item.is_weighted && item.menu_item_id === intent.menu.id && item.added_by_user_id === intent.actorId);
+      const found = items.find(item => !item.is_weighted && item.menu_item_id === intent.menu.id && item.added_by_user_id === intent.actorId
+        && sameLineKind(item, intent));
       if (found) { found.quantity = roundPortion(found.quantity + intent.quantity); found.total_price = found.manual_price ?? found.unit_price * found.quantity; }
-      else items.push({ id: `pending:${intent.menu.id}`, menu_item_id: intent.menu.id, menu_item_name: intent.menu.name, added_by_user_id: intent.actorId, added_by_name: intent.actorName,
+      else items.push({ id: `pending:${intent.menu.id}${intent.isTakeaway ? ':takeaway' : ''}${(intent.guestNumber || 1) > 1 ? `:g${intent.guestNumber}` : ''}`, is_takeaway: !!intent.isTakeaway, guest_number: intent.guestNumber || 1, menu_item_id: intent.menu.id, menu_item_name: intent.menu.name, added_by_user_id: intent.actorId, added_by_name: intent.actorName,
         unit_price: intent.menu.price, quantity: intent.quantity, total_price: intent.menu.price * intent.quantity, sent_quantity: 0 });
     } else if (intent.kind === 'delta') {
-      const item = items.find(item => item.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && item.menu_item_id === intent.menuId && item.added_by_user_id === intent.actorId && !item.is_weighted));
+      const item = items.find(item => item.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && item.menu_item_id === intent.menuId && item.added_by_user_id === intent.actorId && !item.is_weighted
+        && sameLineKind(item, intent)));
       if (!item) continue;
       item.quantity = roundPortion(item.quantity + intent.delta);
       if (item.quantity <= 0) { items = items.filter(line => line !== item); continue; }
@@ -21,7 +27,7 @@ export function projectPosOrder(base, intents) {
         : item.is_weighted ? (item.weight || 0) * item.unit_price * item.quantity : item.unit_price * item.quantity;
     }
   }
-  return { ...base, items, ...previewOrderTotals(base, items.reduce((sum, item) => sum + item.total_price, 0)) };
+  return { ...base, items, ...previewOrderTotals(base, items.reduce((sum, item) => sum + item.total_price, 0), items) };
 }
 
 export function createPosMutationQueue({ execute, onChange, onError = () => {}, onConfirmed = () => {} }) {
@@ -55,7 +61,9 @@ export function createPosMutationQueue({ execute, onChange, onError = () => {}, 
       const tail = jobs.at(-1);
       const merge = tail && !tail.started && tail.scope === scope && tail.intent.kind === intent.kind && (
         intent.kind === 'add' ? !intent.menu.is_weighted && tail.intent.menu.id === intent.menu.id && tail.intent.quantity + intent.quantity <= 50
+            && !!tail.intent.isTakeaway === !!intent.isTakeaway && (tail.intent.guestNumber || 1) === (intent.guestNumber || 1)
           : tail.intent.itemId === intent.itemId && !!tail.intent.unsentOnly === !!intent.unsentOnly
+            && !tail.intent.reason && !intent.reason // a cancel with a reason keeps its own request
             && Math.sign(tail.intent.delta) === Math.sign(intent.delta) && Math.abs(tail.intent.delta + intent.delta) <= 50);
       if (merge) {
         if (intent.kind === 'add') tail.intent.quantity = roundPortion(tail.intent.quantity + intent.quantity);

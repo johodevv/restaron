@@ -78,11 +78,17 @@ async def merge_accounts(db, source_id, target_id, payload, user, idempotency):
         payload.source_order_id, payload.target_order_id, payload.source_version, payload.target_version
     ):
         raise HTTPException(409, 'Tasdiqlash vaqtida hisob o‘zgargan. Yangilangan summani qayta tekshiring')
+    from app.core.precheck import ensure_not_prechecked
+    ensure_not_prechecked(source, target)
     before = [build_order_response(order).model_dump(mode='json') for order in (source, target)]
     moved_ids = [item.id for item in source.items]
     old_statuses = [source.status, target.status]
+    # AliPos: the merged table's order becomes the next guests of the target («Гость 2 …»).
+    guest_offset = target.guest_count or 1
     for item in list(source.items):
+        item.guest_number = (item.guest_number or 1) + guest_offset
         item.order = target
+    target.guest_count = guest_offset + (source.guest_count or 1)
     target.discount = preview['discount']
     for name in ('kitchen_note', 'receipt_note'):
         if getattr(source, name):

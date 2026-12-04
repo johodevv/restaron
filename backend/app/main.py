@@ -51,6 +51,9 @@ async def _lifespan_unlocked(app: FastAPI):
     # Printer retry queue workerni ishga tushirish
     from app.core.printer_queue import start_printer_worker, stop_printer_worker
     start_printer_worker()
+    # Printer holatini fonda tekshirish (AliPos kabi har 15 soniyada)
+    from app.core.printer_monitor import start_printer_monitor, stop_printer_monitor
+    start_printer_monitor()
 
     # WebSocket heartbeat monitorini ishga tushirish
     from app.websockets.manager import manager as ws_manager
@@ -66,6 +69,7 @@ async def _lifespan_unlocked(app: FastAPI):
         await asyncio.gather(maintenance_task, return_exceptions=True)
         await ws_manager.stop_heartbeat()
         await stop_printer_worker()
+        await stop_printer_monitor()
         from app.routers.orders import _bg_tasks
         tasks = [task for task in _bg_tasks if task.get_loop() is asyncio.get_running_loop()]
         if tasks:
@@ -205,6 +209,8 @@ from app.routers.pos import router as pos_router
 app.include_router(pos_router, prefix="/api/v1")
 from app.routers.kitchen import router as kitchen_router
 app.include_router(kitchen_router, prefix="/api/v1")
+from app.routers.cancel_reasons import router as cancel_reasons_router
+app.include_router(cancel_reasons_router, prefix="/api/v1")
 
 
 # ─── Health Check ─────────────────────────────────────────
@@ -350,6 +356,25 @@ if os.path.exists(frontend_dist) and os.path.exists(os.path.join(frontend_dist, 
     @app.get("/", include_in_schema=False)
     async def serve_spa_root():
         return FileResponse(os.path.join(frontend_dist, "index.html"))
+
+    # The page guard (frontend/public/sw.js) and its message page. Never cached by the
+    # browser or Cloudflare, so a fix or a removal reaches every phone on its next visit;
+    # always JavaScript, because Windows can map .js to text/plain and browsers then refuse it.
+    _NO_STORE = {"Cache-Control": "no-store, max-age=0"}
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def serve_service_worker():
+        target = os.path.join(frontend_dist, "sw.js")
+        if not os.path.isfile(target):
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(target, media_type="text/javascript", headers=_NO_STORE)
+
+    @app.get("/offline.html", include_in_schema=False)
+    async def serve_offline_page():
+        target = os.path.join(frontend_dist, "offline.html")
+        if not os.path.isfile(target):
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(target, media_type="text/html", headers=_NO_STORE)
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str):
