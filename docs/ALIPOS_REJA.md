@@ -936,10 +936,19 @@ yuborilmagan.
 3. Uzun hisobotda sahifaning oq foni oxirigacha yetmasdi (`.apr-page` siqilib qolardi). Tuzatildi; lokal nusxada
    1280px va 375px kenglikda tekshirildi, frontend testlari 222.
 
+**Ikki eski xato ham tuzatildi (egasi ruxsati bilan, 2026-12-05)**
+1. To'lanmagan hisob bor payt Z bosilsa, oynada JSON chiqardi. Endi: «Smena yopilmadi: 9 ta to'lanmagan buyurtma bor.
+   Avval ularning hisobini yoping yoki bekor qiling, keyin Z-hisobotni qayta bosing.» (ru/en tarjimasi bilan).
+   Smena yopish qoidasi o'zgarmagan.
+2. To'lov chekida (va umumiy stol hisobida) stol «Н#5» bo'lib chiqardi. Endi «#5», пречекdagidek. O'zgarish faqat chek
+   matnida (`format_pre_check`); arxivdagi stol nomi va qidiruv o'zgarmagan. Ilgari saqlangan cheklar qayta chop
+   etilsa, eski matni bilan chiqadi.
+
+Lokal nusxada tekshirildi: Z xabari o'zbekcha va ruscha; naqd yopilgan sinov hisobining cheki printer
+simulyatorida «Стол: АудЗал #4». Testlar: backend 791, ildiz 85, frontend 224, build o'tdi.
+
 **Qulaylik va eski ekranlar**
 - Smenani yopish (Z) yangi hisobotlarda yo'q: «Прочее» → «To'lovlar ro'yxati (eski)» → «Batafsil kassa».
-- (Eski) To'lanmagan hisob bor payt Z bosilsa, oynada tushunarli matn o'rniga JSON ko'rinadi.
-- (Eski) To'lov chekida stol «Н#5» bo'lib chiqadi (`N#` kirillga o'girilgan); пречекda «#5».
 - (Avvaldan shunday) Oshxonaga ketgan taom bekor qilinsa oshxonaga chek chiqmaydi; ofitsiantga og'zaki aytish
   eslatiladi, administratorga xabar boradi.
 

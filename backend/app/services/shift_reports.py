@@ -116,7 +116,7 @@ class ShiftReportService:
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail={
                             "error_code": "OPEN_UNPAID_ORDERS_EXIST",
-                            "message": f"Diqqat! Hozirda {open_orders_count} ta stolda to'lanmagan buyurtmalar mavjud. Smenani yopishdan oldin ushbu hisoblarni yoping yoki 'force_close=True' parametri bilan tasdiqlang.",
+                            "message": f"Smena yopilmadi: {open_orders_count} ta to'lanmagan buyurtma bor. Avval ularning hisobini yoping yoki bekor qiling, keyin Z-hisobotni qayta bosing.",
                             "open_orders_count": open_orders_count,
                             "open_orders": open_details,
                         },

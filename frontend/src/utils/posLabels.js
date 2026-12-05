@@ -193,6 +193,9 @@ const patterns = [
   ['Yopilish vaqti yo‘q {0} ta eski savdo davrga kiritilmadi (butun restoran bo‘yicha).',
     'Старых продаж без времени закрытия: {0}; они не вошли в период (по всему ресторану).',
     '{0} old sales without a closing time are not in the period (whole restaurant).'],
+  ['Smena yopilmadi: {0} ta to‘lanmagan buyurtma bor. Avval ularning hisobini yoping yoki bekor qiling, keyin Z-hisobotni qayta bosing.',
+    'Смена не закрыта: неоплаченных заказов — {0}. Сначала закройте или отмените эти счета, затем снова нажмите Z-отчёт.',
+    'The shift was not closed. Unpaid orders: {0}. Close or cancel these bills first, then press the Z report again.'],
 ];
 const apostrophes = text => text.replace(/[’‘ʻʼ`]/g, "'");
 const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

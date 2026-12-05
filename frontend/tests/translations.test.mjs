@@ -55,3 +55,10 @@ test('server notes written in Uzbek carry no Russian words and are translated', 
     assert.notEqual(formatUiLabel(text, 'ru'), text, text);
   }
 });
+
+test('the refusal to close a shift with unpaid bills is shown in Russian and English', () => {
+  const written = server('services/shift_reports.py').match(/"message": f"(Smena yopilmadi:[^"]+)"/)[1];
+  const message = written.replace('{open_orders_count}', '9');
+  assert.match(formatUiLabel(message, 'ru'), /^Смена не закрыта: неоплаченных заказов — 9\. /);
+  assert.match(formatUiLabel(message, 'en'), /^The shift was not closed\. Unpaid orders: 9\. /);
+});

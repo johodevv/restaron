@@ -794,6 +794,8 @@ def format_pre_check(
     """
     Mijoz hisob cheki (Pre-check / Bill) — To'liq Kirill alifbosida
     """
+    # "N#5" is the stored table label (the archive search knows it); on paper the "N" turns into the stray "Н#5".
+    table_name = re.sub(r'\bN#\s*', '#', table_name or '')
     col_width = receipt_columns(paper_width, font_size, char_spacing)
     sep = "-" * col_width
     double_sep = "=" * col_width

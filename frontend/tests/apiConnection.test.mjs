@@ -42,3 +42,9 @@ test("RestAron's own error is contact, not a lost connection", async t => {
   await assert.rejects(api.post('/debts/', {}), { status: 503 });
   assert.equal(connectionMonitor.getState().status, 'ok');
 });
+
+test('a refusal that carries details reads as its sentence, not as JSON', async t => {
+  const message = "Smena yopilmadi: 9 ta to'lanmagan buyurtma bor. Avval ularning hisobini yoping yoki bekor qiling, keyin Z-hisobotni qayta bosing.";
+  setup(t, async () => Response.json({ detail: { error_code: 'OPEN_UNPAID_ORDERS_EXIST', message, open_orders_count: 9 } }, { status: 400 }));
+  await assert.rejects(api.post('/receipts/shift-report', {}), error => error.message === message && error.response.data.detail.open_orders_count === 9);
+});

@@ -2,6 +2,7 @@
 import pytest
 from app.core.printer_service import (format_pre_check, receipt_columns, build_escpos_payload,
     receipt_line_roles, _wrap_words, _font_spec, clean_for_cp866, _center_line, _amount_line)
+from app.core.receipt_styles import ReceiptAppearance
 
 
 def sample(**options):
@@ -72,3 +73,16 @@ def test_large_total_uses_compact_digits_on_narrow_paper():
     text = _amount_line('ЖАМИ:', '999 999 999', 10)
     assert '999999999' in text
     assert max(map(len, text.splitlines())) <= 10
+
+@pytest.mark.parametrize('stored, printed', [('AudZal N#5', 'АудЗал #5'), ('N#5', '#5'), ('Zal N# 12', 'Зал #12'),
+                                              ('AudZal #5', 'АудЗал #5')])
+def test_stored_table_label_prints_without_a_stray_letter(stored, printed):
+    args = dict(restaurant_name='Dunyo', address='Xiva', phone='1', table_name=stored, waiter_name='Ali',
+                order_number='TEST', items=[{'name': 'Osh', 'quantity': 1, 'unit_price': 1000, 'total_price': 1000}],
+                subtotal=1000, service_fee_percent=0, service_fee_amount=0, discount=0, total=1000)
+    plain = format_pre_check(**args)
+    styled = format_pre_check(**args, layout=ReceiptAppearance().model_dump())
+    cells = [cell for block in styled.print_document['blocks'] for cell in block.get('cells', [])]
+    assert f'Стол: {printed}' in plain
+    assert printed in cells
+    assert 'Н#' not in plain and not any('Н#' in cell for cell in cells)

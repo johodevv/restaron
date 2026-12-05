@@ -104,7 +104,7 @@ export function formatApiError(errorData) {
       .filter(Boolean);
     return msgs.length ? msgs.join('\n') : null;
   }
-  if (typeof detail === 'object') return detail.msg || JSON.stringify(detail);
+  if (typeof detail === 'object') return detail.msg || detail.message || JSON.stringify(detail);
   return String(detail);
 }
 

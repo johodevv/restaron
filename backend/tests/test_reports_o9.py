@@ -195,3 +195,14 @@ def test_print_text_fits_a_narrow_paper():
     assert all(len(line) <= 22 for line in text.splitlines()), text
     assert 'По последней смене' in text and 'С собой' in text and '2 шт.' in text and '1 234 567.50' in text
     assert 'неполные' not in text
+
+
+async def test_z_close_with_unpaid_bills_is_refused_in_plain_words(env):
+    rid, req, create = env
+    await create([{'menu_item_id': rid, 'quantity': 1}])
+    refused = await req('POST', '/receipts/shift-report', {'restaurant_id': rid, 'report_type': 'z_report'}, 'cashier')
+    assert refused.status_code == 400, refused.text
+    detail = refused.json()['detail']
+    assert detail['error_code'] == 'OPEN_UNPAID_ORDERS_EXIST' and detail['open_orders_count'] == 1
+    assert detail['message'] == ("Smena yopilmadi: 1 ta to'lanmagan buyurtma bor. "
+                                 "Avval ularning hisobini yoping yoki bekor qiling, keyin Z-hisobotni qayta bosing.")
