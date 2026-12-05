@@ -38,6 +38,9 @@ export function otherItems(role) {
   ].filter(Boolean);
 }
 
+/** The list key of a classic screen. An admin tab is marked, so «Qarzlar» is never taken for the report «debts». */
+export const otherKey = item => item.view || `tab:${item.tab}`;
+
 const DAY = 86400000;
 const LONG = ['weekdays', 'weekday-dishes', 'abc-xyz', 'shifts'];
 const inputValue = date => new Date(date.getTime() + 5 * 3600000).toISOString().slice(0, 16);
@@ -161,9 +164,11 @@ export function footerItems(kind, totals) {
   return names.filter(([key]) => key in totals).map(([key, title]) => [title, totals[key]]);
 }
 
-/** «Оплаты заказов»: the server's sums by tender, each with its share of those listed. */
+/** «Оплаты заказов»: the server's sums by tender, each with its share of those listed. «Avans» is the part of
+ * the closed bills that was prepaid, so the rows add up to the sales. */
 export function tenderRows(tiles) {
-  const rows = [['Naqd', tiles.cash_amount], ['Karta', tiles.card_amount], ['Click', tiles.click_amount], ['Qarz', tiles.debt_amount]];
+  const rows = [['Naqd', tiles.cash_amount], ['Karta', tiles.card_amount], ['Click', tiles.click_amount], ['Qarz', tiles.debt_amount],
+    ['Avans', tiles.advance_amount]];
   const known = rows.every(([, value]) => value != null);
   const sum = known ? rows.reduce((total, [, value]) => total + Number(value), 0) : 0;
   return rows.map(([name, value]) => ({ name, value, share: sum > 0 ? Math.round(Number(value) / sum * 1000) / 10 : null }));
@@ -192,5 +197,7 @@ export function shiftRows(listed, reportRows, openFinal) {
     .map(row => ({ ...row, key: row.id, open: false, cashier: cashiers.get(row.shift_number) || null }));
   if (!open) return closed;
   return [{ key: 'open', open: true, shift_number: open.number, opened_at: open.opened_at, closed_at: null, cashier: null,
-    sales_amount: openFinal?.tiles?.sales_amount ?? null, cash_amount: openFinal?.tiles?.cash_amount ?? null }, ...closed];
+    sales_amount: openFinal?.tiles?.sales_amount ?? null,
+    // As a closed shift shows it (the Z report): with prepayments and paid-off debts.
+    cash_amount: openFinal?.tiles?.received_cash_amount ?? null }, ...closed];
 }

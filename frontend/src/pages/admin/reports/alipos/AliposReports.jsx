@@ -7,7 +7,7 @@ import { ReportPeriodBar } from '../ReportPeriodContext';
 import FinalReport from './FinalReport';
 import ShiftsReport from './ShiftsReport';
 import TableReport from './TableReport';
-import { REPORT_GROUPS, otherItems, reportTitle } from './reportModel';
+import { REPORT_GROUPS, otherItems, otherKey, reportTitle } from './reportModel';
 import { useRead } from './reportParts';
 import './reports.css';
 
@@ -24,10 +24,10 @@ function useTitles() {
 export function AliposReportNav({ role, tab, onTab, reports }) {
   const { ui, title } = useTitles();
   const others = otherItems(role);
-  const current = isHome(tab) ? reports.view : tab;
+  const current = isHome(tab) ? reports.view : otherKey({ tab });
   const choose = key => {
-    const other = others.find(item => item.tab === key);
-    if (other) { onTab(key); return; }
+    const other = others.find(item => otherKey(item) === key);
+    if (other?.tab) { onTab(other.tab); return; }
     reports.setView(key);
     if (!isHome(tab)) onTab(reports.homeTab);
   };
@@ -36,11 +36,11 @@ export function AliposReportNav({ role, tab, onTab, reports }) {
     <div className="apr-navhead"><strong>{ui('Hisobot')}</strong><ModeButton mode={reports.mode} onToggle={reports.toggleMode} label={ui} /></div>
     <select className="apr-navselect" aria-label={ui('Hisobot turi')} value={current} onChange={event => choose(event.target.value)}>
       {REPORT_GROUPS.map(group => <optgroup key={group.title} label={ui(group.title)}>{group.items.map(([key]) => <option key={key} value={key}>{title(key)}</option>)}</optgroup>)}
-      <optgroup label={ui('Boshqalar')}>{others.map(item => <option key={item.view || item.tab} value={item.view || item.tab}>{ui(item.title)}</option>)}</optgroup>
+      <optgroup label={ui('Boshqalar')}>{others.map(item => <option key={otherKey(item)} value={otherKey(item)}>{ui(item.title)}</option>)}</optgroup>
     </select>
     <nav className="apr-navlist" aria-label={ui('Hisobot bo‘limlari')}>
       {REPORT_GROUPS.map(group => <div key={group.title}>{group.title !== 'Hisobot' && <p>{ui(group.title)}</p>}{group.items.map(([key]) => button(key, title(key)))}</div>)}
-      <div><p>{ui('Boshqalar')}</p>{others.map(item => button(item.view || item.tab, ui(item.title)))}</div>
+      <div><p>{ui('Boshqalar')}</p>{others.map(item => button(otherKey(item), ui(item.title)))}</div>
     </nav>
   </AliposRoot>;
 }

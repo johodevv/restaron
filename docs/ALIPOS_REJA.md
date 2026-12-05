@@ -76,8 +76,8 @@ Qismlar shu tartibda bajariladi. Model almashganda egasiga aytiladi (ilovada mod
 | 13 | O14 | Opus | Server: AliPoster «по дням недели» (taomlar, vaqt oralig'i), ABC/XYZ sozlamalari (kategoriya, kun/hafta, chegaralar) | O13 | tayyor (2026-12-05) |
 | 14 | S8 | Sonnet | Hisobot ro'yxati nomlari AliPoster'dagidek va ekranlar: «Итоговый», jadvallar, ABC/XYZ, «Кассовые смены», «Печатать» | O14, B2 | tayyor (2026-12-05) |
 | **5-bosqich: Yakun** |||||||
-| 15 | S9 | Sonnet | Tarjimalar (uz/ru/en) va qo'llanma matnlari | hammasi | |
-| 16 | S12 | Sonnet | To'liq tekshiruv (alohida nusxa, printer simulyatori); egasi telefonda sinaydi; tasdiqdan keyin yangi ko'rinish standart bo'ladi; ish vaqtidan tashqarida choyxonani yangilash va haqiqiy printerda tekshirish | S9 | |
+| 15 | S9 | Sonnet | Tarjimalar (uz/ru/en) va qo'llanma matnlari | hammasi | tayyor (2026-12-05) |
+| 16 | S12 | Sonnet | To'liq tekshiruv (alohida nusxa, printer simulyatori); egasi telefonda sinaydi; tasdiqdan keyin yangi ko'rinish standart bo'ladi; ish vaqtidan tashqarida choyxonani yangilash va haqiqiy printerda tekshirish | S9 | lokal tekshiruv bajarildi, 2 xato tuzatildi (2026-12-05); telefon sinovi qoldi |
 
 **Har qism oxirida:** testlar va build, alohida nusxada brauzer tekshiruvi, shu faylga yozuv, commit/push uchun egasidan
 ruxsat. Opus qismini boshlashdan oldin ham ruxsat so'raladi. Pul, chek va oshxonaga yuborish mantiqini faqat Opus
@@ -896,3 +896,61 @@ summa va foizlarni server hisoblaydi (ekranda faqat «Оплаты заказо�
   chek oynasi, «Печатать»; «Продукты по дням недели» 3 soatlik oraliqda; kategoriya tanlovi va chegaralar oynasi;
   «Кассовые смены» va kassani sanash oynasi (saqlanmadi); ruscha, tungi rejim, 375px; klassik rejim o'zgarmagan.
   Haqiqiy printer va haqiqiy telefonda tekshirilmagan.
+
+### S9 — tarjimalar va qo'llanma (tayyor, 2026-12-05)
+
+- Yangi amallarning server xabarlari (skidka, stollarni ajratish, smenalar, hisobot sozlamalari, tayyor izohlar)
+  ruscha va inglizcha. Raqam yoki mehmon nomi bor xabarlar (`posLabels.js` dagi `patterns`) ham tarjima qilinadi,
+  jumladan ABC/XYZ ogohlantirishi.
+- O'zbekcha server matnlaridagi ruscha so'zlar almashtirildi: «Olib ketish», «Mehmon N», «Variatsiya», «Kassaga
+  kirim va xarajatlar», «Ochiq buyurtmalar». Hisob va qoidalar o'zgarmagan, faqat matn.
+- Xodimlar uchun qo'llanma: `docs/YANGI_KORINISH_QOLLANMA.md`.
+- Tarjima qilinmagan: eski printer sinovi oynasining ko'p qatorli xabarlari va bir eski oshxona ogohlantirishi
+  (klassik ekranlar); chekka chiqadigan matnlar o'zgarmagan.
+- Testlar: `frontend/tests/translations.test.mjs` (4); frontend 220, build o'tdi. Sinov (lokal nusxa): «ABC/XYZ»
+  va «Итоговый» izohlari ruscha va o'zbekcha.
+
+### S12 — to'liq tekshiruv (lokal nusxa, 2026-12-05; telefon sinovi qoldi)
+
+Alohida nusxa va faqat 127.0.0.1 dagi printer simulyatori; ishlayotgan serverga va haqiqiy printerga so'rov
+yuborilmagan.
+
+**O'tdi**
+- Ofitsiant (375px): bo'sh stol → miqdor va tayyor izoh, tortiladigan taom (1,5 kg = 180 000), 2-mehmon,
+  «Olib ketish» → «Oshxonaga»: 3 ta chek sozlangan printerlarga, mehmon sarlavhasi, izoh va «С СОБОЙ» belgisi bilan;
+  yuborilgan taomdan 1 portsiya sabab bilan bekor qilindi; пречек chiqdi va hisob qulflandi.
+- Kassa (1280px): пречекni bekor qilish; 15 % skidka kassirga rad etildi, 10 % saqlandi; 100 000 avans; to'lov
+  oynasida qoldiq 137 000; chekda jami 237 000, avans 100 000, qolgan 137 000; stol bo'shadi.
+- Hisobot: X-hisobot (naqd 237 000, xizmat 23 700); «Итоговый»da tushum, xizmat, skidka, bekor qilingan 45 000 (1),
+  mehmonlar 2, eng ko'p sotilgan taomlar to'g'ri; ochiq buyurtmalar 1 150 150 = stollarda 1 145 150 + olib ketish 5 000.
+- Testlar (S9 dan keyin): backend 785, ildiz 85, frontend 220, build o'tdi.
+
+**Topilgan va tuzatilgan xatolar (egasi ruxsati bilan)**
+1. «По долгам» hisoboti ochilmasdi: ro'yxatdagi nomi «Прочее» ichidagi «Qarzlar» bilan bir xil kalitga (`debts`)
+   ega edi. Eski bo'limlar kaliti endi `tab:` bilan boshlanadi (`otherKey`).
+2. «Итоговый»da avans ko'rinmasdi (237 000 savdoda naqd 137 000 = 100 %), «Кассовые смены»dagi ochiq smena naqdi
+   X-hisobotdan farq qilardi. Endi to'lovlar jadvalida «Аванс» qatori bor, qatorlar tushumga teng; ostida va
+   chop etilgan matnda kassaga tushgan naqd (olingan avanslar va to'langan qarzlar bilan, Z-hisobotdagidek;
+   buyurtma turi tanlanganda ko'rsatilmaydi). Ochiq smena «Naqd» ustuni shu summani ko'rsatadi. To'lov va X/Z
+   hisobi o'zgarmagan.
+
+**Topilgan, hali tuzatilmagan**
+- Hisobot sahifasining oq foni balandlik bo'yicha uzun hisobotning oxirigacha yetmaydi (`.apr-page`).
+
+**Qulaylik va eski ekranlar**
+- Smenani yopish (Z) yangi hisobotlarda yo'q: «Прочее» → «To'lovlar ro'yxati (eski)» → «Batafsil kassa».
+- (Eski) To'lanmagan hisob bor payt Z bosilsa, oynada tushunarli matn o'rniga JSON ko'rinadi.
+- (Eski) To'lov chekida stol «Н#5» bo'lib chiqadi (`N#` kirillga o'girilgan); пречекda «#5».
+- (Avvaldan shunday) Oshxonaga ketgan taom bekor qilinsa oshxonaga chek chiqmaydi; ofitsiantga og'zaki aytish
+  eslatiladi, administratorga xabar boradi.
+
+**Tekshirilmadi:** smenani haqiqatan yopish (nusxadagi 9 ochiq hisob sabab; majburan yopilmadi), karta va Click
+to'lovi, haqiqiy printer, haqiqiy telefon.
+
+**Egasi telefonda sinaydigan ro'yxat**
+1. `?design=alipos` bilan oching, stollar o'qilishini va qidiruvni tekshiring.
+2. Bo'sh stol: oddiy taom, tayyor izoh, tortiladigan taom, 2-mehmon, «С собой».
+3. «На кухню»: har bir chek kerakli printerdan chiqdimi, izoh va mehmon o'qiladimi.
+4. Yuborilgan taomni bekor qiling va oshxonaga og'zaki ayting.
+5. Пречек chiqaring; kassada skidka, avans, to'lov; chekdagi summalarni solishtiring.
+6. Telefonning «orqaga» tugmasi, ekran o'chib yonishi va Wi-Fi uzilib ulanishini sinang.

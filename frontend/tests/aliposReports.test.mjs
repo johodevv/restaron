@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_SETTINGS, REPORT_GROUPS, cellText, checkLimits, defaultDates, finalQuery, footerItems, otherItems, reportColumns, reportQuery, reportTitle, restOfAbc, shiftRows, tenderRows, word } from '../src/pages/admin/reports/alipos/reportModel.js';
+import { DEFAULT_SETTINGS, REPORT_GROUPS, cellText, checkLimits, defaultDates, finalQuery, footerItems, otherItems, otherKey, reportColumns, reportQuery, reportTitle, restOfAbc, shiftRows, tenderRows, word } from '../src/pages/admin/reports/alipos/reportModel.js';
 
 const kinds = REPORT_GROUPS.flatMap(group => group.items.map(([key]) => key));
 const range = { from: '2026-12-01T00:00:00+05:00', to: '2026-12-02T00:00:00+05:00' };
@@ -28,6 +28,18 @@ test('the classic screens stay reachable, by role as before', () => {
   assert.deepEqual(keys('admin'), ['classic-overview', 'classic-payments', 'waiter_kpi', 'receipts', 'kitchen_cancellations', 'debts']);
   assert.deepEqual(keys('developer'), ['classic-overview', 'classic-payments', 'waiter_kpi', 'kitchen_cancellations', 'debts']);
   assert.deepEqual(keys('cashier'), ['classic-payments', 'debts']);
+});
+
+test('no classic screen shares its list key with a report, so «По долгам» opens', () => {
+  for (const role of ['admin', 'developer', 'cashier']) {
+    const all = [...kinds, ...otherItems(role).map(otherKey)];
+    assert.equal(new Set(all).size, all.length, role);
+    assert.equal(otherItems(role).map(otherKey).includes(otherKey({ tab: 'debts' })), true, role);
+  }
+  assert.notEqual(otherKey({ tab: 'debts' }), 'debts');
+  const nav = source('pages/admin/reports/alipos/AliposReports.jsx');
+  assert.match(nav, /const current = isHome\(tab\) \? reports\.view : otherKey\(\{ tab \}\);/);
+  assert.doesNotMatch(nav, /item\.view \|\| item\.tab/);
 });
 
 test('a report starts with today or the last 30 days, Tashkent time', () => {
@@ -72,8 +84,11 @@ test('cells and totals show what the server counted and never invent a missing s
   const orders = footerItems('orders', { orders_count: 5, cancelled_count: 2, debt_count: 1, guests_count: 9, sales_amount: '100.00' });
   assert.deepEqual(orders.map(([, value]) => value), [7, 2, 1, 9, '100.00']);
   assert.deepEqual(footerItems('weekday-dishes', { orders_count: 3, average_per_day: '2.00', item_sales_amount: null }).map(([name]) => name), ['Buyurtmalar soni', 'Taomlar summasi']);
-  assert.deepEqual(tenderRows({ cash_amount: '75.00', card_amount: '25.00', click_amount: '0.00', debt_amount: '0.00' }).map(row => row.share), [75, 25, 0, 0]);
-  assert.deepEqual(tenderRows({ cash_amount: null, card_amount: '25.00', click_amount: '0.00', debt_amount: '0.00' }).map(row => row.share), [null, null, null, null]);
+  assert.deepEqual(tenderRows({ cash_amount: '75.00', card_amount: '25.00', click_amount: '0.00', debt_amount: '0.00', advance_amount: '0.00' }).map(row => row.share), [75, 25, 0, 0, 0]);
+  // A prepaid bill: the rows add up to the sale and the shares are of the whole sale.
+  const prepaid = tenderRows({ cash_amount: '137000.00', card_amount: '0.00', click_amount: '0.00', debt_amount: '0.00', advance_amount: '100000.00' });
+  assert.deepEqual(prepaid.map(row => [row.name, row.share]), [['Naqd', 57.8], ['Karta', 0], ['Click', 0], ['Qarz', 0], ['Avans', 42.2]]);
+  assert.deepEqual(tenderRows({ cash_amount: null, card_amount: '25.00', click_amount: '0.00', debt_amount: '0.00', advance_amount: '0.00' }).map(row => row.share), [null, null, null, null, null]);
 });
 
 test('«Итоговый» asks for a shift by its number or for a period', () => {
@@ -91,7 +106,8 @@ test('«Кассовые смены» puts the open shift first and leaves out i
     { id: 2, name: 'x_report #2', shift_number: 2, is_closed: false },
     { id: 3, name: 'z_report #2', shift_number: 2, is_closed: true },
   ];
-  const shown = shiftRows(listed, rows, { tiles: { sales_amount: '50.00', cash_amount: '20.00' } });
+  const shown = shiftRows(listed, rows, { tiles: { sales_amount: '50.00', cash_amount: '20.00', received_cash_amount: '35.00' } });
+  assert.equal(shown[0].cash_amount, '35.00'); // with the shift's prepayments, as its Z report will show it
   assert.deepEqual(shown.map(row => [row.key, row.shift_number, row.open, row.cashier]), [['open', 3, true, null], [3, 2, false, 'Dilnoza'], [1, 1, false, null]]);
   assert.equal(shown[0].sales_amount, '50.00');
   assert.equal(shiftRows(listed, rows, null)[0].sales_amount, null);

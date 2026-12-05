@@ -44,7 +44,7 @@ async def test_guest_count_add_and_remove_only_empty_guests(env):
     assert grown.status_code == 200 and grown.json()['guest_count'] == 4
     assert grown.json()['version'] > order['version']
     refused = await req('PATCH', path, {'guest_count': 1}, 'waiter')
-    assert refused.status_code == 409 and 'Гость 2' in refused.text
+    assert refused.status_code == 409 and 'Mehmon 2' in refused.text
     assert (await req('PATCH', path, {'guest_count': 2}, 'waiter')).json()['guest_count'] == 2
 
 

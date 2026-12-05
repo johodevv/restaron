@@ -133,6 +133,29 @@ async def test_final_report_by_last_shift_counts_only_the_open_shift(env):
     assert tiles['cash_in_amount'] == '0.00' and final.json()['mode'] == 'shift'
 
 
+async def test_final_report_shows_prepayments_and_the_cash_the_x_report_counts(env):
+    rid, req, create = env
+    bill = await create([{'menu_item_id': rid, 'quantity': 3}])
+    prepaid = await req('PUT', f"/orders/{bill['id']}/prepayment", {'amount': 10000}, 'cashier')
+    assert prepaid.status_code == 200, prepaid.text
+    early = (await req('GET', f'/stats/report-final?restaurant_id={rid}')).json()['tiles']
+    assert (early['sales_amount'], early['advance_amount'], early['received_cash_amount']) == ('0.00', '0.00', '10000.00')
+    paid = await req('POST', f"/orders/{bill['id']}/checkout", {'payment_method': 'cash'}, 'cashier')
+    assert paid.status_code == 200, paid.text
+    tiles = (await req('GET', f'/stats/report-final?restaurant_id={rid}')).json()['tiles']
+    assert (tiles['sales_amount'], tiles['cash_amount'], tiles['advance_amount']) == ('33000.00', '23000.00', '10000.00')
+    assert tiles['received_cash_amount'] == '33000.00'
+    x = await req('POST', '/receipts/shift-report', {'restaurant_id': rid, 'report_type': 'x_report'}, 'cashier')
+    assert x.status_code in (200, 201), x.text
+    assert x.json()['total_cash'] == 33000
+    by_type = (await req('GET', f'/stats/report-final?restaurant_id={rid}&order_type=table')).json()['tiles']
+    assert by_type['advance_amount'] == '10000.00' and by_type['received_cash_amount'] is None
+    printed = await req('POST', f'/stats/report-final/print?restaurant_id={rid}')
+    assert printed.status_code == 200, printed.text
+    text = (await jobs(rid))[-1].raw_text
+    assert all(word in text for word in ('Из аванса', 'Нал. в кассу', '23 000', '10 000'))
+
+
 async def jobs(rid):
     async with AsyncSessionLocal() as db:
         return (await db.execute(select(PrintJob).where(PrintJob.restaurant_id == rid, PrintJob.order_id.is_(None))
@@ -163,7 +186,8 @@ def test_print_text_fits_a_narrow_paper():
     result = {'mode': 'shift', 'order_type': 'takeaway', 'warnings': [],
               'tiles': dict.fromkeys(('sales_amount', 'average_check', 'cash_amount', 'card_amount', 'click_amount',
                                       'debt_amount', 'cash_in_amount', 'cash_out_amount', 'service_amount',
-                                      'delivery_amount', 'discount_amount', 'cancelled_amount', 'open_orders_amount'),
+                                      'delivery_amount', 'discount_amount', 'cancelled_amount', 'open_orders_amount',
+                                      'advance_amount', 'received_cash_amount'),
                                      '1234567.50') | {'orders_count': 3, 'open_orders_count': 1},
               'top_dishes': [{'name': 'Juda uzun nomli taom', 'quantity': '2', 'unit': 'dona', 'sales_amount': '20000'}],
               'order_types': [{'name': 'С собой', 'orders_count': 3, 'sales_amount': '1234567.50'}]}

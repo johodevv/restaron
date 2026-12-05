@@ -611,7 +611,7 @@ class OrderItemService:
         if bool(order_item.is_takeaway) == payload.is_takeaway:
             return build_order_response(order)
         if kitchen_sent_quantity(order_item) > 0:
-            raise HTTPException(409, "Taom oshxonaga yuborilgan. «С собой» uchun yangi taom qo'shing va eskisini bekor qiling")
+            raise HTTPException(409, "Taom oshxonaga yuborilgan. «Olib ketish» uchun yangi taom qo'shing va eskisini bekor qiling")
         order_item.is_takeaway = payload.is_takeaway
         await recalc_order_totals(db, order)  # «С собой» xizmat haqi foiziga kirmasligi mumkin
         order.updated_at = datetime.now(timezone.utc)  # versiya oshadi: eski ekran ustidan yozolmaydi
@@ -689,7 +689,7 @@ class OrderItemService:
         order = await self._open_order_for_guests(order_id)
         used = guests_needed(order.items)
         if payload.guest_count < used:
-            raise HTTPException(409, f"«Гость {used}» da taom bor. Avval taomni boshqa mehmonga o'tkazing")
+            raise HTTPException(409, f"«Mehmon {used}» da taom bor. Avval taomni boshqa mehmonga o'tkazing")
         if (order.guest_count or 1) == payload.guest_count:
             return build_order_response(order)
         order.guest_count = payload.guest_count

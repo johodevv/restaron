@@ -31,7 +31,7 @@ def report_options(options=None):
     if raw['interval_hours'] not in INTERVALS:
         raise HTTPException(422, 'Vaqt oralig‘i 1, 2, 3, 4 yoki 6 soat bo‘lishi kerak')
     if raw['variation'] not in ('day', 'week'):
-        raise HTTPException(422, 'Вариация: day yoki week')
+        raise HTTPException(422, 'Variatsiya: day yoki week')
     a, b, x, y = (float(raw[k]) for k in ('abc_a', 'abc_b', 'xyz_x', 'xyz_y'))
     if not (0 < a < 100 and 0 < b and a + b <= 100):
         raise HTTPException(422, 'ABC chegaralari: A va B musbat, A + B 100 dan oshmasin')

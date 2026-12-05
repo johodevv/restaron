@@ -71,6 +71,8 @@ export default function FinalReport({ title, restaurantId, reports, ui }) {
           <table className="apr-table"><thead><tr><th>{ui('To‘lov usuli')}</th><th className="apr-num">{ui('Ulush')}</th><th className="apr-num">{ui('Summa')}</th></tr></thead>
             <tbody>{tenderRows(tiles).map(row => <tr key={row.name}><td>{ui(row.name)}</td>
               <td className="apr-num">{row.share == null ? '—' : `${number(row.share)} %`}</td><td className="apr-num">{number(row.value)}</td></tr>)}</tbody></table>
+          {tiles.received_cash_amount != null && <p className="apr-hint" data-testid="apr-final-received">
+            {ui('Kassaga tushgan naqd (avans va qarz to‘lovlari bilan): {0}', number(tiles.received_cash_amount))}</p>}
         </section>
         <section>
           <h3>{ui('Eng ko‘p sotilgan 5 taom')}</h3>

@@ -178,9 +178,41 @@ const labels = [
 const normalize = text => text.trim().replace(/[’‘ʻʼ`]/g, "'").replace(/\s+/g, ' ').toLowerCase();
 const translations = new Map([...interfaceLabels, ...labels].map(([uz, ru, en, oz]) => [normalize(uz), { ru, en, oz }]));
 
+// Server messages that carry numbers or names: {0}, {1}… are copied from the message into the translation.
+const patterns = [
+  ['Kassir uchun ruxsat etilgan maksimal chegirma {0}% (kiritilgan: {1}%)',
+    'Максимальная скидка кассира — {0}% (введено: {1}%)', 'A cashier can give at most {0}% (entered: {1}%)'],
+  ["«Mehmon {0}» da taom bor. Avval taomni boshqa mehmonga o'tkazing",
+    'У «Гостя {0}» есть блюда. Сначала перенесите их другому гостю', '«Guest {0}» has dishes. Move them to another guest first'],
+  ['ABC: tushumning birinchi {0}% i A, keyingi {1}% i B, qolgan {2}% i C. XYZ: kunlik miqdor o‘zgaruvchanligi {3}% gacha X, {4}% gacha Y, undan ko‘p Z.',
+    'ABC: первые {0}% выручки — A, следующие {1}% — B, остальные {2}% — C. XYZ: вариация количества по дням до {3}% — X, до {4}% — Y, выше — Z.',
+    'ABC: the first {0}% of revenue is A, the next {1}% B, the remaining {2}% C. XYZ: daily quantity variation up to {3}% is X, up to {4}% Y, above that Z.'],
+  ['ABC: tushumning birinchi {0}% i A, keyingi {1}% i B, qolgan {2}% i C. XYZ: haftalik miqdor o‘zgaruvchanligi {3}% gacha X, {4}% gacha Y, undan ko‘p Z.',
+    'ABC: первые {0}% выручки — A, следующие {1}% — B, остальные {2}% — C. XYZ: вариация количества по неделям до {3}% — X, до {4}% — Y, выше — Z.',
+    'ABC: the first {0}% of revenue is A, the next {1}% B, the remaining {2}% C. XYZ: weekly quantity variation up to {3}% is X, up to {4}% Y, above that Z.'],
+  ['Yopilish vaqti yo‘q {0} ta eski savdo davrga kiritilmadi (butun restoran bo‘yicha).',
+    'Старых продаж без времени закрытия: {0}; они не вошли в период (по всему ресторану).',
+    '{0} old sales without a closing time are not in the period (whole restaurant).'],
+];
+const apostrophes = text => text.replace(/[’‘ʻʼ`]/g, "'");
+const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const compiled = patterns.map(([uz, ru, en]) => ({
+  match: new RegExp(`^${apostrophes(uz).split(/\{\d\}/).map(literal).join('(.+?)')}$`),
+  ru, en,
+}));
+
+function fromPattern(text, lang) {
+  const plain = apostrophes(text.trim());
+  for (const pattern of compiled) {
+    const found = pattern[lang] && plain.match(pattern.match);
+    if (found) return pattern[lang].replace(/\{(\d)\}/g, (marker, index) => found[Number(index) + 1]);
+  }
+  return undefined;
+}
+
 export function posLabel(text, lang) {
   if (typeof text !== 'string' || lang === 'uz' || !text.trim()) return text;
-  const translated = translations.get(normalize(text))?.[lang];
+  const translated = translations.get(normalize(text))?.[lang] ?? fromPattern(text, lang);
   if (translated === undefined) return lang === 'oz' ? latinToCyrillic(text) : text;
   return text.replace(/\S[\s\S]*\S|\S/, () => translated);
 }

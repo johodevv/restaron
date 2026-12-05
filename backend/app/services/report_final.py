@@ -226,11 +226,19 @@ class FinalReportService:
                 ShiftReport.restaurant_id == rid, ShiftReport.report_type == 'z_report', ShiftReport.is_closed == True,
                 ShiftReport.closed_at >= start, ShiftReport.closed_at < end).order_by(ShiftReport.id))
         if types:
-            notes.add('Внесение va Расходы smena bo‘yicha kiritiladi; buyurtma turiga ajratilmaydi.')
+            notes.add('Kassaga kirim va xarajatlar smena bo‘yicha kiritiladi; buyurtma turiga ajratilmaydi.')
         if shift is not None and shift['is_open']:
-            notes.add('Внесение va Расходы smena yopilganda kiritiladi; ochiq smenada ular hali yo‘q.')
+            notes.add('Kassaga kirim va xarajatlar smena yopilganda kiritiladi; ochiq smenada ular hali yo‘q.')
         else:
-            notes.add('«Открытые заказы» — hozir ochiq turgan hisoblar (o‘tgan davr uchun tarixi saqlanmaydi).')
+            notes.add('«Ochiq buyurtmalar» — hozir ochiq turgan hisoblar (o‘tgan davr uchun tarixi saqlanmaydi).')
+
+        # What the drawer took in, counted as the X/Z report counts it: cash of the closed bills, prepayments taken
+        # (less returned) and debts paid off in the period. That money is not split by order type.
+        received = None
+        if not types and all(o.cash_amount is not None for o in orders):
+            from app.core.deposits import extra_cash_in_range
+            extra = await extra_cash_in_range(self.db, rid, start, end)
+            received = amount(money_sum([*(o.cash_amount for o in orders), *extra]))
 
         catalog = ReportCatalogService(self.db)
         dishes = catalog.dishes(orders, receipts, warnings)
@@ -248,6 +256,7 @@ class FinalReportService:
                 'open_orders_count': len(open_orders), 'open_orders_amount': total('total', open_orders),
                 'cash_amount': total('cash_amount'), 'card_amount': total('card_amount'),
                 'click_amount': total('click_amount'), 'debt_amount': total('debt_amount'),
+                'advance_amount': total('advance_amount'), 'received_cash_amount': received,
                 'orders_count': len(orders), 'sales_amount': None if missing_sales else amount(sales),
                 'guests_count': sum(o.guest_count or 0 for o in orders),
                 'average_check': None if missing_sales else amount(decimal(sales) / len(orders)) if orders else '0.00',
@@ -384,10 +393,13 @@ def final_report_text(result, restaurant_name, start, end, width):
     lines += [mode[:width], type_name[:width], '-' * width]
     for key, label in (('sales_amount', 'Выручка'), ('orders_count', 'Количество заказов'),
                        ('average_check', 'Средний чек'), ('cash_amount', 'Наличные'), ('card_amount', 'Карта'),
-                       ('click_amount', 'Click/Payme'), ('debt_amount', 'В долг'), ('cash_in_amount', 'Внесение'),
+                       ('click_amount', 'Click/Payme'), ('debt_amount', 'В долг'), ('advance_amount', 'Из аванса'),
+                       ('received_cash_amount', 'Нал. в кассу'), ('cash_in_amount', 'Внесение'),
                        ('cash_out_amount', 'Расходы'), ('service_amount', 'Обслуживание'),
                        ('delivery_amount', 'Доставка'), ('discount_amount', 'Скидки'),
                        ('cancelled_amount', 'Отмены'), ('open_orders_amount', 'Открытые заказы')):
+        if key == 'received_cash_amount' and tiles.get(key) is None:
+            continue
         value = tiles[key] if key == 'orders_count' else _money(tiles[key])
         lines.append(_line(label, value, width))
     lines.append(_line('Открытых заказов', tiles['open_orders_count'], width))
