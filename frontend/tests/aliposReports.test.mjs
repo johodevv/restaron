@@ -125,6 +125,10 @@ test('the new reports follow the till switch and the classic ones stay otherwise
   assert.match(source('pages/admin/reports/alipos/reportParts.jsx'), /api\.post\(printEndpoint\)/);
 });
 
+test('the background of a long report reaches its end', () => {
+  assert.match(source('pages/admin/reports/alipos/reports.css'), /\.apr-page \{ flex: 1 0 auto; min-height: 100%;/);
+});
+
 test('every word of the new screens has a Russian and an English text', () => {
   const labels = JSON.parse(source('utils/interfaceLabels.json'));
   const known = new Set([...labels.map(row => row[0])]);

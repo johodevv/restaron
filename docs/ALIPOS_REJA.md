@@ -933,9 +933,8 @@ yuborilmagan.
    chop etilgan matnda kassaga tushgan naqd (olingan avanslar va to'langan qarzlar bilan, Z-hisobotdagidek;
    buyurtma turi tanlanganda ko'rsatilmaydi). Ochiq smena «Naqd» ustuni shu summani ko'rsatadi. To'lov va X/Z
    hisobi o'zgarmagan.
-
-**Topilgan, hali tuzatilmagan**
-- Hisobot sahifasining oq foni balandlik bo'yicha uzun hisobotning oxirigacha yetmaydi (`.apr-page`).
+3. Uzun hisobotda sahifaning oq foni oxirigacha yetmasdi (`.apr-page` siqilib qolardi). Tuzatildi; lokal nusxada
+   1280px va 375px kenglikda tekshirildi, frontend testlari 222.
 
 **Qulaylik va eski ekranlar**
 - Smenani yopish (Z) yangi hisobotlarda yo'q: «Прочее» → «To'lovlar ro'yxati (eski)» → «Batafsil kassa».

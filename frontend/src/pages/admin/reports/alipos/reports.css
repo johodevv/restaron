@@ -12,7 +12,8 @@
 .apr-navlist button[aria-current="page"] { background: var(--ap-ac); color: var(--ap-acink); font-weight: 800; }
 .apr-navselect { display: none; flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--ap-ln); background: var(--ap-card); color: var(--ap-tx); font-size: 15px; font-weight: 700; }
 
-.apr-page { min-height: 100%; padding: 14px; border-radius: 16px; }
+/* The page content is a flex column: without «0 auto» a long report is squeezed to its height and runs past the background. */
+.apr-page { flex: 1 0 auto; min-height: 100%; padding: 14px; border-radius: 16px; }
 .apr-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .apr-head, .apr-row, .apr-dates, .apr-settings, .apr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .apr-head { align-items: center; justify-content: space-between; }
