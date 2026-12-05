@@ -169,6 +169,43 @@ class UpdateItemTakeawayRequest(BaseModel):
     is_takeaway: bool
 
 
+class UpdateItemNoteRequest(BaseModel):
+    """O11: oshxonaga hali yuborilmagan qatorning izohi («Piyozsiz»). Bo'sh matn izohni olib tashlaydi."""
+    model_config = {"extra": "forbid"}
+    special_note: Optional[str] = Field(default=None, max_length=255)
+
+    @field_validator("special_note")
+    @classmethod
+    def _clean_note(cls, value):
+        text = " ".join((value or "").split())
+        return text or None
+
+
+class OrderDiscountRequest(BaseModel):
+    """O12 «Скидка»: foiz (subtotal'dan, taom qo'shilsa qayta hisoblanadi) yoki aniq summa. 0 — chegirmani olib tashlash."""
+    model_config = {"extra": "forbid"}
+    percent: Optional[float] = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    amount: Optional[float] = Field(default=None, ge=0, le=10_000_000_000, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _one_kind(self):
+        if (self.percent is None) == (self.amount is None):
+            raise ValueError("Chegirmani foizda yoki summada bering (bittasini)")
+        return self
+
+
+class OrderPrepaymentRequest(BaseModel):
+    """O12 «Добавить предоплату»: stoldagi avansning yangi summasi (naqd). 0 — avansni qaytarish."""
+    model_config = {"extra": "forbid"}
+    amount: float = Field(..., ge=0, le=10_000_000_000, allow_inf_nan=False)
+
+
+class UnmergeTablesRequest(BaseModel):
+    """O12 «Разделить столы»: qaysi qo'shilgan stol hisobini ajratish (bo'sh — oxirgisi)."""
+    model_config = {"extra": "forbid"}
+    source_order_id: Optional[int] = Field(default=None, ge=1)
+
+
 class UpdateGuestCountRequest(BaseModel):
     """AliPos «+ Гость» / «Кол-во гостей»."""
     model_config = {"extra": "forbid"}
@@ -271,6 +308,7 @@ class OrderResponse(BaseModel):
     delivery_fee_mode: Optional[Literal['none', 'percent', 'fixed']] = None
     service_fee_amount: float = 0.0
     discount: float = 0.0
+    discount_percent: Optional[float] = None
     total: float
     is_paid: bool
     payment_method: Optional[str] = "cash"

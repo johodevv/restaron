@@ -9,7 +9,7 @@ bo'ladi (nomi va logotipidan tashqari), hisobotlar bo'limi AliPos «Отчет»
 
 ## Egasining qarorlari (o'zgartirmang)
 - PIN yo'q: kirish login + parol, lekin AliPos ko'rinishida.
-- Kassa va to'lov ekrani o'zgarmaydi. Hisobni faqat admin va kassir yopadi; ofitsiantda «Закрыть заказ» yo'q.
+- To'lov ekrani o'zgarmaydi (kassaning buyurtma olish qismi o'zgaradi — pastda). Hisobni faqat admin va kassir yopadi; ofitsiantda «Закрыть заказ» yo'q.
 - Lokal https manzil yo'q. Server o'chsa / internet yo'q bo'lsa — aniq xabar (1033/530, 502, telefon oflayn).
 - Printer holati AliPos'dagidek (ESC/POS holat so'rovi, «Проверить связь», «Тестовая печать»).
 - AliPos Waiter'dagi hamma narsa: mehmonlar, taom bo'yicha «С собой», stolda bir nechta buyurtma,
@@ -20,6 +20,12 @@ bo'ladi (nomi va logotipidan tashqari), hisobotlar bo'limi AliPos «Отчет»
   kassa tranzaksiyalari yo'q, «Финансы»da faqat «Кассовые смены»; «Расходы/Внесение» — smena yopilishidagi summalar.
 - Printerlar: kassa (mijoz cheki) printeri USB orqali (Windows printer nomi), oshxona printerlari LAN orqali (IP).
 - Bitta stolga har qanday ofitsiant kiradi va har qanday taomni o'zgartiradi; savdo taom qo'shgan ofitsiantga yoziladi.
+- Dastur nomi **JavaPos** (egasining logotipi: `docs/brand/javapos-logo.webp`, belgi `javapos-mark.png`). U xodimlar
+  tomonida (admin, kassa, ofitsiant, kirish oynasi, telefon ilovasi belgisi) AliPoster logotipi turadigan joylarda.
+  Mijoz ko'radigan qismda (QR menyu, mijoz sahifasi, mijoz cheki) — Dunyo Choyxonasi logotipi va nomi.
+- 3 ta rang, foydalanuvchi tanlaydi (maketda: binafsha — standart, yashil, ko'k).
+- Adminning buyurtma olish qismi AliPoster kassasidagidek (stollar va buyurtma ekrani); hisobotlar AliPoster bilan
+  bir xil. To'lov oynasi o'zgarmaydi.
 - AliPos logotipi, nomi va fayllari (belgi, rasm, shrift) ko'chirilmaydi — o'xshash ochiq belgilar (lucide) ishlatiladi.
 
 ## Bo'linish
@@ -28,24 +34,58 @@ bo'ladi (nomi va logotipidan tashqari), hisobotlar bo'limi AliPos «Отчет»
 
 | # | Kim | Qism | Holat |
 |---|---|---|---|
-| O1 | Opus | Printer holati yadrosi: ESC/POS holat protokoli, 15 s so'rov, API, chek yuborishga ulash, simulyator, testlar | tayyor (2026-12-04, commit qilinmagan) |
-| O2 | Opus | Aloqa holati yadrosi: xato turlarini aniqlash (502/530/oflayn), oxirgi aloqa vaqti, service worker xato sahifasi | tayyor (2026-12-04, commit qilinmagan) |
-| O3 | Opus | `WaiterDashboard.jsx` ni hook/komponentlarga ajratish, yangi dizayn bayrog'i, «На кухню»dan keyin navigatsiya | tayyor (2026-12-04, commit qilinmagan) |
-| O4 | Opus | Bekor qilish sabablari: model, admin API, yuborilgan taomni kamaytirish/o'chirish va buyurtmani bekor qilishda tekshiruv | tayyor (2026-12-04, commit qilinmagan) |
-| O5 | Opus | Taom bo'yicha «С собой»: maydon, API, oshxona va mijoz chekida | tayyor (2026-12-04, commit qilinmagan) |
+| O1 | Opus | Printer holati yadrosi: ESC/POS holat protokoli, 15 s so'rov, API, chek yuborishga ulash, simulyator, testlar | tayyor (2026-12-04) |
+| O2 | Opus | Aloqa holati yadrosi: xato turlarini aniqlash (502/530/oflayn), oxirgi aloqa vaqti, service worker xato sahifasi | tayyor (2026-12-04) |
+| O3 | Opus | `WaiterDashboard.jsx` ni hook/komponentlarga ajratish, yangi dizayn bayrog'i, «На кухню»dan keyin navigatsiya | tayyor (2026-12-04) |
+| O4 | Opus | Bekor qilish sabablari: model, admin API, yuborilgan taomni kamaytirish/o'chirish va buyurtmani bekor qilishda tekshiruv | tayyor (2026-12-04) |
+| O5 | Opus | Taom bo'yicha «С собой»: maydon, API, oshxona va mijoz chekida | tayyor (2026-12-04) |
 | O6 | Opus | «Пречек» bloki: holat, tahrirlashni taqiqlash, bekor qilish huquqi, stol holati API'da | tayyor |
 | O7 | Opus | Mehmonlar: model, taomni mehmonga bog'lash, mehmonlar bo'yicha hisob (kassada) | tayyor |
 | O8 | Opus | Stolda bir nechta buyurtma: «bitta stol — bitta hisob» qoidasini o'zgartirish, ko'chirish/birlashtirish/to'lov/hisobotlar | tayyor |
 | O9 | Opus | Hisobotlar backend: «Итоговый» ma'lumotlari, ABC/XYZ, hafta kunlari, chek printeriga chop etish | tayyor |
 | S1 | Sonnet | Admin: printerlar ro'yxatida «Состояние» ustuni, «Проверить связь», «Тестовая печать» (O1 dan keyin) | tayyor (2026-12-04) |
 | S2 | Sonnet | Aloqa xabari satri dizayni va matnlari (uz/ru), xato sahifasi dizayni (O2 dan keyin) | tayyor (2026-12-04) |
-| S3 | Sonnet | Telefon ilovasi: `manifest.webmanifest`, belgilar (192/512/180 PNG), `index.html` meta; service worker QO'SHMANG | |
-| S4 | Sonnet | Maket: AliPos Waiter ekranlari va hisobotlar (HTML), egasi tasdiqlashi uchun | |
-| S5 | Sonnet | Ofitsiant ekranlari AliPos ko'rinishida (O3 dan va S4 tasdiqlangandan keyin): stollar, menyu, taom oynasi, buyurtma, «⋯», «Рассчитать», «Смена», kirish ekrani | |
-| S6 | Sonnet | Tayyor izohlar ro'yxati: admin sozlamasi va taom oynasidagi tanlov | |
-| S7 | Sonnet | O4–O8 uchun ekranlar: sabab tanlash oynasi, «С собой» tugmasi, «Пречек» rangi, «Гость» yorliqlari, «1 заказ ▾» | |
-| S8 | Sonnet | Hisobotlar ekranlari AliPos'dagidek (O9 dan keyin): ro'yxat, umumiy panel, «Итоговый» plitkalari, jadvallar | |
-| S9 | Sonnet | Tarjimalar (uz/ru/en) va qo'llanma matnlari | |
+| S3 | Sonnet | Telefon ilovasi: `manifest.webmanifest`, belgilar (192/512/180 PNG), `index.html` meta; service worker QO'SHMANG | tayyor (2026-12-04) |
+| S4 | Sonnet | Maket: AliPos Waiter ekranlari, admin kassasi va hisobotlar (HTML) | tayyor, egasi tasdiqladi (2026-12-04) |
+
+## Tasdiqlangan reja (2026-12-04): qolgan 16 qism
+Egasi maketni (`docs/maket/alipos_maket.html`) ko'rib tasdiqladi: **qiyin ishlar — Opus, oson ishlar — Sonnet.**
+Maketda ko'rsatilganidek: AliPoster'ning yangi (oq-binafsha) ko'rinishi; ofitsiant пречек chiqara oladi; ofitsiantda
+butun buyurtmani bekor qilish yo'q; taom bosilganda avval oyna ochiladi.
+
+Qismlar shu tartibda bajariladi. Model almashganda egasiga aytiladi (ilovada model tanlanadi).
+
+| Tartib | Qism | Kim | Nima qilinadi | Nimadan keyin | Holat |
+|---|---|---|---|---|---|
+| **1-bosqich: JavaPos** |||||||
+| 1 | B1 | Sonnet | Xodimlar tomonida JavaPos nomi va logotipi: yuqori panel, kirish oynasi, sahifa sarlavhasi, telefon ilovasi belgisi va nomi. Mijoz sahifalari va cheklar — Dunyo Choyxonasi | — | tayyor (2026-12-04) |
+| 2 | B2 | Sonnet | 3 rang (binafsha — standart, yashil, ko'k): xodimlar uchun rang o'zgaruvchilari va tanlash oynasi. Mijoz ko'rinishi va to'lov oynasi o'zgarmaydi. Yorug'/tungi almashtirgich yangi ekranlar bilan (S5a, S10, S8) | B1 | tayyor (2026-12-04) |
+| **2-bosqich: Ofitsiant (telefon)** |||||||
+| 3 | O10 | Opus | Ofitsiant uchun yetishmaydigan mantiq: taomga izoh (`special_note` hook va navbatdan o'tadi, qatorlar izoh bo'yicha ajraladi), tayyor izohlarni saqlash va API, ofitsiant пречек amali | — | tayyor (2026-12-04) |
+| 4 | S5a | Sonnet | Kirish oynasi, stollar (Мои/Все/Свободные, zonalar), «Смена», chaqiruv va tayyor taomlar; yorug'/tungi almashtirgich | B2 | tayyor (2026-12-04) |
+| 5 | S5b | Sonnet | Menyu, taom oynasi (soni/summa/og'irlik), buyurtma, «⋯», «Рассчитать», stol ko'chirish, chiqishdagi savol | S5a, O10 | tayyor (2026-12-05) |
+| 6 | S7 | Sonnet | Sabab tanlash, «С собой», пречек qulfi, mehmonlar, stolda bir nechta buyurtma (O4–O8 eslatmalari) | S5b | tayyor (2026-12-05) |
+| 7 | S6 | Sonnet | Tayyor izohlar: admin sozlamasi va taom oynasidagi tanlov | O10, S5b | tayyor (2026-12-05) |
+| **3-bosqich: Admin kassasi** |||||||
+| 8 | O11 | Opus | Kassaning yangi ko'rinishi uchun asos (dizayn bayrog'i, `pos` amallari): stol kartasidan bekor qilish (sabab bilan), ofitsiantni almashtirish (`POST /tables/{id}/assignment`), yuborilmagan qator izohini o'zgartirish, mehmonlar soni, «Избранное» | O10 | tayyor (2026-12-05) |
+| 9 | O12 | Opus | Pulga tegadigan yangi amallar: buyurtma ichida skidka, oldindan to'lov, stollarni ajratish (to'lov oynasi o'zgarmaydi) | O11 | tayyor (2026-12-05) |
+| 10 | S10 | Sonnet | Kassa «Столы» ekrani: chap panel, zonalar, filtrlar, 4 tugmali stol kartasi, pastki satr | O11, B2 | tayyor (2026-12-05) |
+| 11 | S11 | Sonnet | Kassa buyurtma ekrani: mehmonlar bo'yicha ro'yxat, jami, qator tugmalari, kategoriyalar, «Избранное», «Ещё», «Скидка и действия», «Оплатить» → hozirgi to'lov oynasi | S10, O12 | tayyor (2026-12-05) |
+| **4-bosqich: Hisobotlar** |||||||
+| 12 | O13 | Opus | Server: smena raqami bo'yicha tanlash, «Гостей», «По заказам»da smena raqami, to'lov usuli, holat (bekor qilinganlar bilan) | — | tayyor (2026-12-05) |
+| 13 | O14 | Opus | Server: AliPoster «по дням недели» (taomlar, vaqt oralig'i), ABC/XYZ sozlamalari (kategoriya, kun/hafta, chegaralar) | O13 | tayyor (2026-12-05) |
+| 14 | S8 | Sonnet | Hisobot ro'yxati nomlari AliPoster'dagidek va ekranlar: «Итоговый», jadvallar, ABC/XYZ, «Кассовые смены», «Печатать» | O14, B2 | tayyor (2026-12-05) |
+| **5-bosqich: Yakun** |||||||
+| 15 | S9 | Sonnet | Tarjimalar (uz/ru/en) va qo'llanma matnlari | hammasi | |
+| 16 | S12 | Sonnet | To'liq tekshiruv (alohida nusxa, printer simulyatori); egasi telefonda sinaydi; tasdiqdan keyin yangi ko'rinish standart bo'ladi; ish vaqtidan tashqarida choyxonani yangilash va haqiqiy printerda tekshirish | S9 | |
+
+**Har qism oxirida:** testlar va build, alohida nusxada brauzer tekshiruvi, shu faylga yozuv, commit/push uchun egasidan
+ruxsat. Opus qismini boshlashdan oldin ham ruxsat so'raladi. Pul, chek va oshxonaga yuborish mantiqini faqat Opus
+o'zgartiradi.
+
+**Qilinmaydi (ma'lumot yo'q):** foyda va tannarx, bonus, kuryer, oldindan buyurtma va ingredient hisobotlari.
+
+**Ma'lumotnoma rasmlari:** wiki.alipos.uz `kassa-novyy-dizayn/*` va `kassa-poshagovo/otchety-kassy`.
 
 ## Sonnet uchun qoidalar
 1. Pul, chek, oshxonaga yuborish va hisobot hisob-kitobiga tegmang. Faqat ko'rinish va O-qismlar bergan API.
@@ -206,6 +246,17 @@ Holat: `{status: 'ok'|'down', reason, since, lastContactAt, checking, restoredAt
 **S3 eslatma:** service worker allaqachon bor (`public/sw.js`). S3 faqat `manifest.webmanifest`, belgilar va
 `index.html` meta qo'shadi; `sw.js` ga yangi kesh qoidalari QO'SHMANG.
 
+**S3 bajarildi (2026-12-04)**
+- `public/manifest.webmanifest`: nomi «Dunyo Choyxonasi» (belgi ostida «Dunyo»), to'liq ekran (`standalone`),
+  ochilish manzili `/login` — kirgan xodim o'z paneliga, kirmagan xodim kirish oynasiga tushadi.
+- Belgilar choyxonaning o'z logotipidan (`dunyo-logo.png`): `icon-192.png`, `icon-512.png`,
+  `icon-maskable-512.png` (Android), `apple-touch-icon.png` 180×180 (iPhone).
+- `index.html`: manifest, iPhone belgisi va ilova meta qatorlari. `sw.js` o'zgarmadi, backend o'zgarmadi.
+- O'rnatish: Android Chrome — ⋮ → «Ilovani o'rnatish» / «Bosh ekranga qo'shish»; iPhone Safari —
+  «Ulashish» → «На экран Домой» (ilovada qayta bir marta login so'raladi).
+- Haqiqiy telefonda sinalmagan. Android'da to'liq ilova bo'lib o'rnatilishi uchun https (domen) kerak;
+  lokal http manzilda oddiy yorliq bo'ladi. Test: `frontend/tests/phoneApp.test.mjs`.
+
 ### O3 — Ofitsiant ekranini ajratish, dizayn bayrog'i, «На кухню»dan keyin (tayyor)
 **Nima qilindi** (xatti-harakat o'zgarmadi, faqat bitta yangi qoida — pastda)
 - `frontend/src/pages/waiter/WaiterDashboard.jsx` endi 20 qator: `useWaiterPos(props)` → dizayn tanlash →
@@ -239,7 +290,272 @@ qaytdi, chek simulyatorda; yangi taom yo'q → buyurtmada qoldi (qayta chiqarish
 buyurtmada qoldi («✅ … qabul qilindi»), «To'lov» oynasi to'g'ri summa bilan ochildi (to'lanmadi), «С собой» →
 «Yangi buyurtma» → mijoz oynasi, «Tayyor»/«Chaqiruvlar». Konsolda xato yo'q. Frontend testlari 145/145, build o'tdi.
 
-**S5 — Sonnet vazifasi (S4 maketi tasdiqlangandan keyin)**
+### B1 — JavaPos nomi va logotipi (tayyor)
+
+- `src/utils/brand.js`: xodim (kirgan yoki `/login`da) — JavaPos: sahifa sarlavhasi, tab belgisi, telefon ilovasi
+  (manifest faqat shu tomonda ulanadi), iPhone belgisi. Mijoz — Dunyo Choyxonasi, manifestsiz.
+- Yuqori panel va kirish oynasi: `components/JavaPosMark.jsx` (oq katakda belgi). Mijoz paneli va bosh sahifa
+  o'zgarmadi.
+- Belgilar `docs/brand/javapos-mark.png` dan kesilgan: `public/javapos-*.png`, `icon-192/512/maskable-512.png`.
+- Xodim xabarlaridagi dastur nomi «RestAron» → «JavaPos» (aloqa xabarlari, xato sahifasi, hisobot fayli nomi).
+- O'zgarmadi: cheklar, `RESTARON_*.bat` fayl nomlari va ularning yozuvlari, server ichidagi nomlar.
+- Sinov (lokal nusxa): kirish oynasi, admin paneli, mijoz bosh sahifasi, QR stol sahifasi, xato sahifasi.
+  Haqiqiy telefonda sinalmagan.
+
+### O10 — ofitsiant: taomga izoh, tayyor izohlar, пречек (tayyor)
+
+Ekranlar uchun (S5b, S6) `pos` dan:
+- `pos.handleAddItem(menuItem, quantity, takeaway, guest, note)` — 5-qiymat taom izohi. Izoh tozalanadi (bo'sh joylar,
+  255 belgi; bo'sh — izohsiz). Boshqa izohli bir xil taom alohida qator bo'ladi (server ham shunday birlashtiradi),
+  izoh oshxona chekiga chiqadi. Izohsiz «+» oldingidek.
+- `pos.dishComments` (tayyor izohlar, `{id, text, category_id}`), `pos.dishCommentsFor(menuItem)` (shu taom
+  kategoriyasiga va hammaga), `pos.loadDishComments()`. Bir nechta izohni ekran `, ` bilan qo'shib uzatadi.
+- `pos.canPrintPrecheck`, `pos.unsentDishCount`, `pos.handlePrintBill()` — ofitsiant пречеки. Ofitsiant uchun hamma
+  taom oshxonaga yuborilgan bo'lishi kerak (пречек hisobni qulflaydi, yuborilmagan taom hisobda qolib, oshxonaga
+  bormasligi mumkin edi). Admin/kassir uchun avvalgidek. Qayta bosish bir marta chop etadi (Idempotency-Key).
+
+Server:
+- `dish_comments` jadvali (`models/dish_comment.py`), `GET/POST /dish-comments/`, `PATCH/DELETE /dish-comments/{id}`.
+  O'qish — barcha xodim; o'zgartirish — admin/developer, audit `dish_comment_changed`. O'chirish ro'yxatdan oladi.
+  Birinchi o'qishda 6 ta standart izoh yoziladi (`core/dish_comments.py`). `category_id` boshqa restoranniki
+  bo'lsa — 422. Izoh 2–60 belgi.
+- Testlar: `tests/test_dish_comments_o10.py` (7 ta), `frontend/tests/posMutationQueue.test.mjs` (+3).
+- Yuborilmagan qator izohini keyin o'zgartirish — O11 da.
+
+### B2 — 3 ta tanlanadigan rang (tayyor)
+
+- Rang yuqori paneldagi palitra tugmasidan tanlanadi, shu qurilmada saqlanadi (`restaron_staff_color`, standart
+  binafsha). Xodim tomonida `data-theme="javapos"` + `data-accent`; mijoz tomonida restoran temalari o'zgarmagan.
+- Palitralar `src/index.css` boshida (`--jp-*`). Eski ekranlardagi umumiy ko'k-kulrang ranglar va asosiy yashil
+  tugmalar shu o'zgaruvchilarga o'tdi (`index.css`, `TablesTab.css`). «Tayyor», «bo'sh», «aloqa bor» belgilari
+  yashil qoldi. To'lov oynasi (`.dunyo-checkout`) eski ranglarida.
+- Eski ekranlar faqat tungi ko'rinishga yozilgan. Yorug' rejim va almashtirgich yangi ekranlarda (S5a dan boshlab).
+- Sinov (lokal nusxa): kirish oynasi, kassa stollari va buyurtma (3 rang), «Stollar va QR», hisobot, boshqaruv,
+  to'lov oynasi (ranglari o'zgarmagan), 375 px telefon, mijoz QR sahifasi (o'zgarmagan).
+
+### S5a — ofitsiant: kirish, stollar, bildirishnomalar, «Смена» (tayyor)
+
+Faqat `?design=alipos` yoqilgan qurilmada; `classic` ko'rinish va admin kassasi o'zgarmagan.
+- Kirish oynasi (`pages/auth/AliposLoginView.jsx`; kirish mantiqi `Login.jsx` da): server aloqasi, til, tungi rejim.
+- Stollar: Мои / Все / Свободные, bitta ro'yxatda zonalar bo'yicha, raqam bo'yicha qidirish. Mening stolim — tanlangan
+  rangda, boshqa ofitsiantniki — och rangda, «Пречек» — to'q sariq; summa, ochiq vaqt, «2 ta buyurtma» belgisi.
+  Qo'ng'iroq belgisi — chaqiruvlar va tayyor taomlar soni.
+- Bildirishnomalar: «Вызовы» (Принято) va «Готовые» (Подано).
+- «Смена»: menda ochiq summa, stollarim, zalda band; server aloqasi, tungi rejim, «Столы списком», ovoz, til,
+  dastur rangi, profil, «Выйти». Yuqori umumiy panel bu ko'rinishda yashirilgan.
+- Ranglar `pages/waiter/alipos/alipos.css` da (`--ap-*`, faqat `.ap` ichida); yorug' (standart) / tungi shu qurilmada
+  saqlanadi (`restaron_staff_mode`), ro'yxat ko'rinishi — `restaron_table_list`.
+- Sinov (lokal nusxa, sinov ofitsianti, 375 px): kirish oynasi, stollar, filtrlar, qidiruv, mehmon chaqiruvi va
+  «Принято», «Смена», tungi + ko'k + ro'yxat, brauzer «orqaga», stol ochib qaytish, `?design=classic`.
+  Haqiqiy telefonda sinalmagan. Testlar: backend 765, root 85, frontend 172; build o'tdi.
+
+### S5b — ofitsiant: menyu, taom oynasi, buyurtma (tayyor)
+
+Faqat `?design=alipos` qurilmasida. Server, narx hisobi va oshxonaga yuborish o'zgarmagan — ekranlar `pos`
+amallarini chaqiradi.
+- Band stol hisobda, bo'sh stol menyuda ochiladi. Menyu: Butun menyu / Sevimlilar / Taomlar / Ichimliklar,
+  bo'lim plitkalari, qidiruv, rasmlar almashtirgichi (`restaron_menu_photos`, «Смена» da ham), «Stop», yangi soni,
+  pastda «Tayyor».
+- Taom oynasi: Miqdor / Summa, − son +, tez 0,5·1·2·3·5. Tortiladigan taom avval qo'shiladi, keyin o'zining
+  oynasi: Summa / Og'irlik va ekran klaviaturasi.
+- Buyurtma: yangi qatorda «− n +», yuborilganida son va vaqt; qatorni bosish — miqdor, narx/og'irlik, o'chirish
+  yoki bekor qilish; buyurtma izohi; «+ Menyu», «Oshxonaga (n)» yoki «Hisoblash».
+- «⋯»: boshqa stolga ko'chirish (bo'shiga ko'chirish yoki yangi jami ko'rsatib birlashtirish), izoh, пречек,
+  begunokni qayta chiqarish. «Hisoblash»: summalar va «Пречек chiqarish»; hisobni yopish yo'q.
+- Yuborilmagan taom bilan «orqaga»: yuborish / qolish / yubormasdan chiqish.
+- Fayllar `pages/waiter/alipos/`: `MenuScreen`, `OrderScreen`, `OrderSheets`, `Sheet`, `QuantityPicker`,
+  `orderModel.js`.
+- Bekor qilish sababi, «С собой», mehmon tablari va stoldagi bir nechta buyurtma S7 da qo'shildi (pastda).
+- **Ma'lum cheklov:** telefonning o'z «orqaga» tugmasi buyurtmadan stollarga savolsiz qaytaradi (taomlar
+  buyurtmada saqlanib qoladi, oshxonaga ketmaydi). Savol qo'yish uchun hook o'zgarishi kerak (Opus).
+- Sinov (lokal nusxa, sinov ofitsianti, 375 px, printer o'chiq): bo'sh va band stol, qidiruv, 2 porsiya va
+  1,45 kg baliq qo'shish, yuborish, chiqishdagi savol, «⋯», bo'sh stolga ko'chirish, пречек va qulf, bir nechta
+  buyurtmali stol, bekor qilish oynasi, izoh, «orqaga/oldinga», rus tili + tungi, `?design=classic`.
+  Bitta hisobli band stolga birlashtirish ham sinaldi (jami to'g'ri); ikki hisobli stolga birlashtirishni server
+  rad etadi (qoida shunday). Haqiqiy telefonda sinalmagan. Testlar: frontend 178, root 85; build o'tdi.
+
+### S7 — ofitsiant: sabab, «С собой», пречек, mehmonlar, bir nechta buyurtma (tayyor)
+
+Server, narx hisobi va oshxonaga yuborish o'zgarmagan — ekranlar `pos` amallarini chaqiradi. Ofitsiant ekranlari
+faqat `?design=alipos` qurilmasida; sozlama sahifasi admin panelida hammaga ko'rinadi.
+- **Bekor qilish sababi:** yangi ko'rinishdagi oyna — sabablar ro'yxati, «Hisobdan chiqariladi» belgisi, majburiy
+  yoki ixtiyoriy izoh, «Orqaga» / «Bekor qilish · summa». Telefonning «orqaga» tugmasi oynani yopadi.
+- **«С собой»:** menyu sarlavhasidagi tugma; taom oynasida, og'irlik oynasida va yuborilmagan qator oynasida
+  almashtirgich; qatorda belgi.
+- **Mehmonlar:** «Hammasi / Mehmon N / Olib ketish / +» tablari summalar bilan; menyu sarlavhasida tanlangan mehmon.
+- **Пречек:** qulflangan hisobda «Bekor qilishni administrator yoki kassir qiladi» yozuvi.
+- **Bir nechta buyurtma:** sarlavhada «N buyurtma» ro'yxati; «⋯» da «Stolga yangi buyurtma»,
+  «Boshqa stolga ko'chirish» (stolda bitta hisob — eski ko'chirish/birlashtirish oynasi; bir nechta — shu hisobning
+  o'zi ko'chadi), «Mehmonni boshqa stolga ko'chirish» (kamida ikki mehmonda taom bo'lsa). Boshqa ofitsiantning
+  stolida ko'chirish tugmalari yashirin.
+- **Admin:** «Restoran sozlamalari» → «Bekor qilish sabablari»: qo'shish, nomini o'zgartirish, «Hisobdan
+  chiqariladi», «Izoh majburiy», ro'yxatdan olish va qaytarish. O'zgarishlar darhol saqlanadi.
+- **Kiritilmadi (admin/kassir amallari, S10):** пречекni bekor qilish, taomni boshqa mehmonga o'tkazish
+  («Разделение блюд»), hisobni mehmonlar bo'yicha ajratish, butun buyurtmani bekor qilish.
+- Fayllar: `pages/waiter/alipos/TableOrderSheets.jsx` (yangi), `OrderScreen`, `OrderSheets`, `MenuScreen`, `Sheet`,
+  `orderModel.js`; `pages/admin/CancelReasonsSettings.jsx` (yangi).
+- **Ma'lum cheklov:** telefonning «orqaga» tugmasi buyurtmadan stollarga savolsiz qaytaradi (S5b dagidek); chek
+  ko'rinishi oynasi hozircha eski (tungi).
+- Sinov (lokal nusxa, printer o'chiq, 375 px sinov ofitsianti; sozlama — 1280 px sinov admini): mehmon tablari,
+  «С собой» (menyu, taom, qator, 1,5 kg baliq), yuborilgan taomni majburiy izoh bilan bekor qilish, mehmonni va
+  butun hisobni ko'chirish (summalar to'g'ri), stolda yangi buyurtma va ular orasida almashish, пречек qulfi,
+  rus tili + tungi; sabablarda qo'shish, takror nom rad etilishi, o'zgartirish, olish va qaytarish. Haqiqiy
+  telefonda sinalmagan. Testlar: frontend 181, root 85; build o'tdi (backend o'zgarmagan).
+
+### S6 — tayyor izohlar: admin sozlamasi va taom oynasi (tayyor)
+
+Server va hook o'zgarmagan (O10 API va `pos` amallari).
+- **Taom oynasi** (`?design=alipos`): shu taomga tegishli tayyor izohlar tugmalar bo'lib chiqadi, bir nechtasini
+  tanlash mumkin; «Boshqa…» — o'z matni. Izoh ro'yxat tartibida `, ` bilan qo'shiladi; 255 belgidan uzun bo'lsa
+  qo'shib bo'lmaydi. Ro'yxat har ochilishda qayta o'qiladi. Qisqa ekranda «Qo'shish» tugmasi pastda turadi.
+  Izoh qatorda va qator oynasida ko'rinadi, oshxona chekiga chiqadi.
+- Tugmalar admin yozgan matnning o'zi (tarjima qilinmaydi) — oshxonaga aynan shu matn ketadi.
+- **Admin:** «Restoran sozlamalari» → «Tayyor izohlar»: qo'shish, matnni o'zgartirish, «Barcha taomlar» yoki bitta
+  kategoriya, ro'yxatdan olish va qaytarish. O'zgarishlar darhol saqlanadi.
+- **Ma'lum cheklov:** tortiladigan taomga izoh berib bo'lmaydi (u bosilishi bilan qo'shiladi, tasdiqlangan maketda
+  ham izoh yo'q) va qo'shilgan qator izohini o'zgartirib bo'lmaydi — ikkalasi O11 dagi «yuborilmagan qator izohini
+  o'zgartirish» amalidan keyin qo'shiladi. Klassik ofitsiant ekranida izoh tanlash yo'q.
+- Fayllar: `pages/waiter/alipos/MenuScreen.jsx`, `OrderScreen.jsx`, `orderModel.js` (`dishNote`);
+  `pages/admin/DishCommentsSettings.jsx` (yangi).
+- Sinov (lokal nusxa, printer o'chiq): sinov admini 1280 px — qo'shish, kategoriyaga bog'lash, takror rad etilishi,
+  matn va kategoriyani o'zgartirish, olish; sinov ofitsianti 375 va 360×600 px — ikki tayyor izoh + o'z matni,
+  izohsiz o'sha taom alohida qator, oshxona cheki navbatida izoh bor, kategoriya bo'yicha ko'rinish, rus tili.
+  Haqiqiy telefon va printerda sinalmagan. Testlar: frontend 183, root 85; build o'tdi.
+
+### O11 — kassa uchun asos: dizayn bayrog'i va `pos` amallari (tayyor)
+
+Kassaning ko'rinishi o'zgarmadi — bu S10/S11 chizadigan ekranlar uchun poydevor.
+- **Dizayn bayrog'i:** admin/kassir qurilmasida bir marta `?till=alipos` (yoki `?till=classic`) ochilsa eslab
+  qolinadi (`restaron_till_design`); ofitsiantning `?design=` bayrog'idan alohida. Hozircha
+  `pages/waiter/till/AliposTillView.jsx` klassik kassani ko'rsatadi — S10 shu faylning ichini almashtiradi.
+- **Server:** `PATCH /orders/{id}/items/{item}/note {special_note}` — oshxonaga hali yuborilmagan qator izohi
+  (bo'shliqlar tozalanadi, ≤255, bo'sh = izohni olib tashlash). Yuborilgan qator 409, пречекdan keyin 409, yopilgan
+  hisob 400; versiya oshadi va hamma ekranga `order_updated` boradi. Bir xil izohli qatorlar qo'shilib ketmaydi.
+  Boshqa ofitsiantning stolida yordamchi ofitsiant ham o'zgartira oladi (taom amallari qatori).
+  Pul yozilgan hisobni (avans, naqd/karta/click/qarz summasi) bekor qilish endi 409 — pul izsiz yo'qolmasin.
+- **`pos` amallari** (`pages/waiter/pos/useWaiterPos.js`):
+  - `cancelOrder(order, {reason_id, reason_comment})` — butun hisobni bekor qilish, faqat admin/kassir; sabab
+    majburiy (`cancelReasons`, `loadCancelReasons`); `cancelTableOrder(table, reason)` — stol kartasidan (stolda
+    bitta hisob bo'lsa); `cancellingOrderId`. Oshxonaga yuborilgan taomli hisobni server faqat admin/developerga
+    beradi (kassirga 403 — o'zgarmagan qoida).
+  - `loadAssignmentWaiters()` → `assignmentWaiters`; `changeTableWaiter(waiterId | null, table?)` — stol va undagi
+    barcha ochiq hisoblar boshqa ofitsiantga; `changingWaiter`.
+  - `editItemNote(item, text)` — yuborilmagan qator izohi (tayyor izoh matnlari bilan birga ishlatiladi).
+  - `setGuestCount(n)` — «Количество гостей», 1–50; taomi bor mehmonni olib tashlashni server rad etadi.
+  - `favoriteItems` — «Избранное» = admin belgilagan `is_featured` taomlar (menyu tartibida).
+- **S10/S11 uchun:** bu amallar faqat kassa ekranida chaqiriladi — ofitsiant ekranlarida `cancelOrder` va
+  `changeTableWaiter` ishlatilmasligini test tekshiradi. Bekor qilish oynasi S7 dagi `CancelSheet` ga o'xshash
+  (sabab ro'yxati, majburiy izoh), lekin bitta taom emas, butun hisob uchun.
+- **Ochiq qoldi:** ofitsiant AliPos ekranida qator izohini tahrirlash tugmasi hali yo'q (S6 cheklovi) — amal
+  tayyor, tugmani keyingi kichik qismda qo'shish mumkin.
+- Fayllar: `backend/app/schemas/order.py` (`UpdateItemNoteRequest`), `routers/orders.py`, `services/order_items.py`,
+  `services/order_status.py`, `core/table_assignment.py`; `frontend/src/pages/waiter/waiterDesign.js`,
+  `WaiterDashboard.jsx`, `till/AliposTillView.jsx` (yangi), `pos/useWaiterPos.js`.
+- Sinov: `backend/tests/test_till_actions_o11.py` (6), `frontend/tests/tillActions.test.mjs` (7),
+  `waiterScreens.test.mjs` (+1). Lokal nusxada admin `?till=alipos` bilan kassa ochildi, bayroq saqlandi,
+  ofitsiant bayrog'iga tegmadi. Testlar: backend 771, frontend 191, root 85; build o'tdi.
+
+### O12 — pulga tegadigan amallar: chegirma, oldindan to'lov, stollarni ajratish (tayyor)
+
+Hammasi faqat admin/kassir (ofitsiantga 403), yopilgan hisobda 400. To'lov oynasi o'zgarmadi.
+- **«Скидка»** `PUT /orders/{id}/discount {percent}` yoki `{amount}` (bittasi; 0 — olib tashlash).
+  - Foiz taomlar summasidan olinadi va taom qo'shilsa/kamaysa o'zi qayta hisoblanadi (`orders.discount_percent` —
+    yangi ustun, ishga tushganda qo'shiladi). Summa qo'lda bo'lsa, hisob kamayganda chegirma hisobdan oshmaydi.
+  - Kassir — `MAX_CASHIER_DISCOUNT_PERCENT` (10 %) gacha, admin — cheklovsiz; hisobdan katta summa 400; bo'sh hisob 409;
+    пречекdan keyin 409; avans hisobdan ko'p bo'lib qolsa 409. Audit: `order_discount_set` (oldin/keyin).
+  - To'lov oynasi chegirmani buyurtmadan oladi (avvalgidek). Admin bergan katta chegirmani kassir o'zgartirmasa,
+    yopishda kassir chegarasi tekshirilmaydi; oynada summa o'zgartirilsa foiz o'chadi va oyna qoidalari ishlaydi.
+- **«Добавить предоплату»** `PUT /orders/{id}/prepayment {amount}` — stol avansining yangi summasi (naqd).
+  - Bron avansi bilan bitta daftar (`deposit_movements`, `received`/`refund` + `order_id`), shuning uchun kassa,
+    smena va hisobotlar uni allaqachon hisoblaydi, yopishda esa avans ayriladi (`advance_amount`). 0 — qaytarish.
+  - Faqat stoldagi buyurtma, stolda bitta ochiq hisob bo'lsa (avans stolga yoziladi); hisobdan oshsa 409.
+    Пречекdan keyin ham mumkin (hisob summasi o'zgarmaydi). Audit: `order_prepayment_set`.
+  - **Cheklov:** faqat naqd — karta/click bilan oldindan to'lov uchun daftarga to'lov turi va hisobotlarga
+    o'zgarish kerak bo'ladi (egasi so'rasa alohida qism).
+- **«Разделить столы»** `POST /orders/{id}/unmerge {source_order_id?}` — «Объединить столы»ni bekor qilish:
+  oxirgi qo'shilgan stolning mehmonlari (qo'shilgandan keyin buyurtma qilgan taomlari bilan) o'z stoliga alohida
+  hisob bo'lib qaytadi, mehmonlar 1 dan raqamlanadi, ofitsianti tiklanadi. Qaysi mehmonlar ekani birlashtirish
+  audit yozuvidagi taomlardan aniqlanadi. Chegirma yoki stol avansi bo'lsa 409 (avval to'g'rilanadi), пречекdan keyin
+  409, takror bosilsa 409. Audit: `table_accounts_unmerged`.
+- **`pos` amallari:** `setOrderDiscount({percent} | {amount})`, `setOrderPrepayment(amount)`, `unmergeTables()`,
+  `savingMoney`. Ofitsiant ekranlarida chaqirilmasligini test tekshiradi.
+- **S11 uchun:** «Скидка и действия» oynasi: «Скидка» (foiz tugmalari + summa), «Обслуживание» (mavjud
+  `openAccountFee`), «Добавить предоплату» (hozirgi avans `activeOrder.advance_amount`), «Перенести гостя»
+  (`moveOrderToTable`), «Объединить столы» (mavjud `openTransfer` → birlashtirish), «Разделить столы»
+  (`unmergeTables`), «Разделить заказ по гостям» (`splitGuestToNewOrder`). Chegirma bor bo'lsa mehmonni ko'chirish
+  va bo'lish 409 beradi — ekranda avval chegirmani olib tashlashni ayting.
+- Fayllar: `backend/app/services/order_adjustments.py` (yangi), `order_split.py` (`unmerge_tables`),
+  `order_pricing.py`, `order_payments.py`, `routers/orders.py`, `schemas/order.py`, `models/order.py`,
+  `core/database.py`; `frontend/src/pages/waiter/pos/useWaiterPos.js`.
+- Sinov: `backend/tests/test_money_actions_o12.py` (9), `frontend/tests/tillActions.test.mjs` (+3). Lokal nusxada
+  AudZal 7 (#R1-0009, 22 000): 10 % chegirma → 20 000, 5 000 avans → to'lov oynasida «Avans ayrildi: 5 000»,
+  chegirma maydonida 2 000, qolgan to'lov 15 000; oyna to'lovsiz yopildi, chegirma va avans qaytarildi.
+  Testlar: backend 780, frontend 194, root 85; build o'tdi.
+
+### S10 — kassa «Столы» ekrani (tayyor)
+
+Faqat `?till=alipos` da ko'rinadi; klassik kassa o'zgarmadi. Serverga yangi so'rov yo'q — hamma amal `pos` dan.
+- **Chap panel:** «Столы», «С собой», «Доставка», «Смена», «Chaqiruvlar» (soni bilan; kassirga faqat tayyor
+  taomlar), aloqa holati, yorug'/tungi. Tor ekranda (≤640 px) panel pastga tushadi, yorug'/tungi faqat «Смена»da.
+- **Ekran:** zona tugmalari (band/jami; qayta bosilsa hamma zona), filtrlar Hammasi/Ochiq/Meniki/Bo'shlar (soni
+  bilan), stol raqami bo'yicha qidiruv, zona satrida band soni va ochiq summa, pastda «Band x/y» va rang izohi.
+- **Stol kartasi:** ofitsiant (bir nechta hisob bo'lsa soni), ochilgan vaqti, summa, qoldiq, пречек (to'q sariq).
+  Tugmalar: bekor qilish (sabab va majburiy izoh), hisob chekini chiqarish, ko'chirish/qo'shish/almashtirish,
+  ✓ naqd yopish. **✓ avval summani ko'rsatib so'raydi** (klassik kartadagi tugma darhol yopadi). Stolda bir
+  nechta hisob bo'lsa bekor qilish va ✓ «stolni ochib tanlang» deydi.
+- Kassir oshxonaga yuborilgan taomli hisobni bekor qila olmaydi (server rad etadi, oyna ochiq qoladi).
+- **Maketdan farqi:** kartada buyurtma raqami o'rniga ofitsiant ismi (stollar API'sida raqam yo'q); maketdagi
+  «Зал» va sozlash tugmasi qo'yilmadi (alohida amali yo'q, yuqori admin paneli qoldi).
+- **S11 gacha:** stol ichidagi buyurtma ekrani, «С собой» va «Доставка» ro'yxatlari klassik ko'rinishda
+  (`AliposTillView.jsx` ularga `ClassicWaiterView` beradi). S11 buyurtma ekranini shu yerda almashtiradi va
+  O11/O12 `pos` amallaridan foydalanadi. (Bajarildi — pastdagi S11.)
+- Fayllar: `frontend/src/pages/waiter/till/` — `AliposTillView.jsx`, `TillRail.jsx`, `TillTables.jsx`,
+  `TillDialogs.jsx`, `TillShift.jsx`, `tillModel.js`, `till.css`; `utils/interfaceLabels.json`.
+- Sinov: `frontend/tests/tillScreens.test.mjs` (6); frontend 200, build o'tdi (backend o'zgarmadi). Lokal nusxada:
+  zonalar va filtrlar, bekor qilish, ✓ naqd yopish, ko'chirish oynasi, «С собой»dan qaytish, «Смена», bildirishnomalar,
+  tungi rejim, 375 px (uz/ru). Chek tugmasi brauzerda bosilmadi (haqiqiy printerga so'rov yuborilmaydi).
+
+### S11 — kassa buyurtma ekrani (tayyor)
+
+Faqat `?till=alipos` da (admin panelidagi kassa); klassik kassa va to'lov oynasi o'zgarmadi. Serverga yangi so'rov
+yo'q, summalarni ekran hisoblamaydi — hammasi `pos` va server javobidan. Panel tashqarisida ochilgan kassa klassik
+qoladi.
+- **Chap ustun:** stol nomi, buyurtma raqami (stolda bir nechta hisob bo'lsa ro'yxat), vaqt, mehmonlar, ofitsiant;
+  taomlar mehmonlar bo'yicha (sarlavha bosilsa yangi taomlar shu mehmonga), oshxonadagilarida olov belgisi; taomlar,
+  xizmat (yoki dastavka), chegirma, avans, «To‘lash qoldi», «Jami hisob».
+- **Tanlangan qator tugmalari:** + − , miqdor/summa (tortiladigan taomda narx va og'irlik), izoh (tayyor izohlar
+  bilan), «С собой», boshqa mehmonga, o'chirish. Oshxonaga yuborilgan taomda izoh va «С собой» o'chiq; kamaytirish
+  va o'chirish rolga qarab, sabab oynasi bilan.
+- **Menyu:** rangli kategoriya kartalari → taomlar (bir bosishda 1 ta qo'shiladi), qidiruv, rasmlar; o'ngda
+  «Избранное» (admin «Tavsiya etiladi» deb belgilagan taomlar), tor ekranda yulduz tugmasi.
+- **«Ещё»:** oshxonaga izoh, mehmonlar soni, ofitsiantni almashtirish, olib ketish rejimi, mijoz ma'lumotlari
+  («С собой»/dastavkada). **«Скидка и действия»:** chegirma (foiz/summa), xizmat foizi, avans, mehmonni yoki
+  buyurtmani ko'chirish, stollarni ajratish, hisobni bo'lish. Oyna faqat amal muvaffaqiyatli bo'lsa yopiladi.
+- **Pastki satr:** Orqaga (yuborilmagan taom bo'lsa so'raydi), «+ Mehmon», «Ещё», «Oshxonaga» (yangilar soni),
+  «To‘lash» → hozirgi to'lov oynasi. Avans bo'lsa tugmada serverdagi qoldiq turadi.
+- **«С собой» / «Доставка»:** buyurtmalar kartalari, qidiruv, yangi buyurtma.
+- Tor ekran: ≤1100 px «Избранное» ustuni yashirinadi; ≤760 px bitta ustun, «Taomlar / Buyurtma» almashtirgichi.
+- **Maketdan farqi:** «Комментарий к чеку» qo'yilmadi (`pos` da buni saqlaydigan amal yo'q — Opus ishi); izoh taom
+  qo'shilgach qator tugmasi bilan yoziladi; yettinchi qator tugmasi «С собой»; пречек sarlavhadagi printer tugmasi
+  yoki «Jami hisob ›» oynasidan; ko'chirish/qo'shish/almashtirish oynasi klassik qoldi.
+- Fayllar: `frontend/src/pages/waiter/till/` — `TillOrder.jsx`, `TillOrderSide.jsx`, `TillMenu.jsx`,
+  `TillOrderSheets.jsx`, `TillCounterList.jsx`, `tillOrderModel.js`, `AliposTillView.jsx`, `till.css`;
+  `utils/interfaceLabels.json`.
+- Sinov: `frontend/tests/tillOrder.test.mjs` (6); frontend 206, root 85, build o'tdi (backend o'zgarmadi). Lokal
+  nusxada (printerlar faqat 127.0.0.1): taom qo'shish, mehmonlar, qator tugmalari, chegirma/avans/xizmat,
+  mehmonlar soni, ofitsiant, oshxonaga yuborish, sabab oynasi, пречек va uni bekor qilish, to'lov oynasi ochilishi
+  (to'lov qilinmadi), «С собой» yangi buyurtma, tortiladigan taom, «Избранное», 1280/1000/375 px, ruscha, tungi
+  rejim. Brauzerda sinalmadi: dastavka buyurtmasi, hisobni bo'lish va ko'chirishni oxirigacha bajarish.
+
+**S4 — maket (2026-12-04, egasi tasdiqladi)**
+- Fayl: `docs/maket/alipos_maket.html` — 16 ta telefon ekrani, mijoz qismi, 4 ta admin kassa ekrani, 6 ta hisobot;
+  3 rang va yorug‘/tungi almashtirgich. Brauzerda ochiladi, serverga ulanmaydi, ismlar va summalar namuna.
+- S5/S6 uchun diqqat (O10 da hal qilindi, pastdagi O10 bo‘limiga qarang): taomga izoh (`special_note`) API'da bor, lekin `pos.handleAddItem` uni qabul qilmaydi —
+  taom oynasidagi izoh va tayyor izohlar uchun hook va navbatga o‘zgarish kerak (Opus; navbat qatorlarni izoh
+  bo‘yicha ham ajratishi kerak). «Избранное» = `is_featured`. Printer holati ofitsiantga yopiq (403), «Смена»da
+  faqat server aloqasi ko‘rsatiladi.
+
+**S5 — Sonnet vazifasi (rejada S5a va S5b; ko‘rinish tasdiqlangan maketdagidek)**
 - Yangi ekranlar faqat `frontend/src/pages/waiter/alipos/` ichida. `AliposWaiterView({ pos })` dan boshlang;
   hamma ma'lumot va amal `pos` dan (`pos/useWaiterPos.js` oxiridagi `return` ro'yxati). `classic/` ga tegmang —
   admin kassasi va hali o'tmagan ofitsiantlar undan foydalanadi.
@@ -483,10 +799,100 @@ Backend 751/751, frontend 148/148, build o'tdi.
 «Итоговый» va ABC/XYZ chop etildi, ikkala ish «done», simulyator qabul qildi, matn 22 belgilik qog'ozga sig'di.
 Backend 758/758, frontend 148/148.
 
+### O13 — smenalar, «Гостей», «По заказам» (tayyor)
+
+- **Smena raqami** Z-hisobotdan olinadi (yangi jadval yo'q): yopilgan smena — Z-hisobotning `shift_number`i va
+  `opened_at`..`closed_at`; ochiq smena — oxirgi Z yopilgandan hozirgacha, raqami «Z soni + 1» (kassa keyingi Z
+  hisobotga aynan shu raqamni beradi). Kassir ismi smena yopilgandagi audit yozuvidan (bugungi ism qo'shilmaydi).
+  Yangi fayl: `backend/app/services/report_shifts.py`.
+- `GET /stats/report-shifts?restaurant_id&limit=60` — «По сменам» tanlovi uchun: avval ochiq smena, keyin yopilganlar
+  (yangisi birinchi). Har birida `number`, `opened_at`, `closed_at` (ochiqda `null`), `is_open`, `cashier`, `id`.
+- `GET /stats/report-final?...&mode=shift&shift_number=N` (va `.../print`) — tanlangan smena. `shift_number`siz —
+  ochiq smena (avvalgidek). Noma'lum raqam — 404. Javobda yangi `shift` (smena kartasi: raqam, ochilgan/yopilgan,
+  kassir, ochiqmi; «По фильтру»da `null`) va `tiles.guests_count` («Гостей» — to'langan buyurtmalardagi mehmonlar
+  soni). Yopilgan smenada «Внесение/Расходы» o'sha Z-hisobotdan. «Открытые заказы» doim hozirgi holat (tarixi yo'q) —
+  `notes`da yoziladi. Chekda «Смена №N» va «Гостей» qatori.
+- `GET /stats/reports/orders` («По заказам») qatorlariga qo'shildi: `shift_number` (to'langan — yopilgan vaqti,
+  bekor qilingan — bekor qilingan vaqti bo'yicha; birinchi ma'lum smenadan oldingisi `null`), `closed_at`
+  («Дата окончания»), `payment_method` (`cash|card|click|debt|mixed`), `status` (`paid|cancelled`), `guests_count`.
+  **Bekor qilingan buyurtmalar** ham qator bo'lib keladi: `status='cancelled'`, `sales_amount=null`,
+  `cancelled_amount` (bekor qilingan paytdagi summa), `cancelled_by`, `reason`, `items`. Faqat butun buyurtma
+  bekor qilinganlari (`order_cancelled`); birlashtirilib yopilgan hisob va taomlari bittalab olib tashlangan hisob
+  kirmaydi (ular «По отменам»da). `totals`: `orders_count` va `sales_amount` faqat to'langanlar; yangi
+  `cancelled_count`, `cancelled_amount`, `debt_count`, `guests_count`. Eksport va «Печатать» yangi ustunlar bilan
+  (chekda «[Отменён]»). «Кассовые смены» qatorlarida `shift_number`. Hisoblash versiyasi 6.
+- Testlar: `backend/tests/test_reports_o13.py` (3 ta); backend 783, root 85 (frontend o'zgarmadi).
+- Sinov (lokal nusxa, printerlar faqat 127.0.0.1): ochiq smena №1 → Z-hisobot yopildi → ro'yxatda №2 ochiq va №1
+  yopiq (kassir bilan); «Итоговый» №1 bo'yicha Z-hisobot summasi bilan bir xil (1 buyurtma, 11 000); «По заказам»da
+  bekor qilingan buyurtma sababi va smena raqami bilan, birinchi smenadan oldingi buyurtmada smena yo'q.
+
+**S8 uchun (O13 dan):** «Итоговый»da «По сменам | По периоду»; «По сменам»da `report-shifts` ro'yxatidan smena
+tanlash (standart — ochiq smena), smena kartasi `shift`dan, «Гостей» plitkasi `tiles.guests_count`. «По заказам»
+ustunlari: Тип (`order_type`), Номер заказа, Номер смены, Создано, Дата окончания, Итого (bekor qilinganda
+`cancelled_amount` chizilgan holda), Способ оплаты, Статус («Оплачен» / «Отменён»; `debt_amount` bo'lsa «В долг»
+belgisi). Pastda: Кол-во заказов = `orders_count + cancelled_count`, Отменено = `cancelled_count`, Долг =
+`debt_count`, Общая сумма = `sales_amount`. «Кассовые смены»da ochiq smena qatori `report-shifts`ning birinchi
+yozuvidan.
+
+### O14 — «Продукты по дням недели» va ABC/XYZ sozlamalari (tayyor)
+
+- **Manba:** AliPos wiki (`kassa-poshagovo/otchety-kassy#analitika`) bu ikki hisobotni qisqa tasvirlaydi:
+  «Отчет по продуктам по дням недели» — «Категория», «День недели», sana; vaqt oraliqlari bo'yicha o'rtacha sotuv.
+  ABC/XYZ — «Категории», «Вариация» («День»), chegaralar «A: 80, B: 15, C: 5» (tushum foizida, «Изменить»).
+  Qolgan tafsilotlar wiki'da yo'q — quyidagicha belgilandi.
+- Yangi fayl: `backend/app/services/report_analysis.py`. Sozlamalar barcha katalog hisobotlarining `GET`, `/export`
+  va `/print` so'rovlarida (bilmagan hisobot e'tiborsiz qoldiradi): `category` (bir necha marta — tarixiy kategoriya
+  nomi), `weekday` (1 dushanba … 7 yakshanba), `interval_hours` (1/2/3/4/6, standart 1), `variation` (`day|week`),
+  `abc_a` / `abc_b` (standart 80 / 15; C — qolgani), `xyz_x` / `xyz_y` (standart 10 / 25). Noto'g'ri qiymat — 422.
+- **Yangi hisobot `weekday-dishes`** («Продукты по дням недели», katalogda 25-hisobot): qatorlar — taomlar
+  (`name`, `category`, `quantity` jami porsiya, `average_per_day`, `sales_amount`, `orders_count`), ustunlar —
+  `intervals` ro'yxatidagi vaqt oraliqlari (masalan «12:00–13:00»; qatorda shu nomli kalit). Katakda — davrdagi
+  shunday kunlarda (tanlangan hafta kuni yoki hamma kunlar) o'rtacha nechta porsiya sotilgani. Vaqt — taom
+  buyurtmaga qo'shilgan vaqt (eski satrda buyurtma vaqti); davr — to'langan buyurtmalar yopilgan vaqti. Tortiladigan
+  taomda porsiya soni (kg emas). Javobda `days_count`, `weekday_name`, `settings`; `totals`da har oraliq bo'yicha
+  hammasi, `average_per_day`, `orders_count`, `item_sales_amount`.
+- **ABC/XYZ:** `category` bo'yicha tanlov, `variation=week` — XYZ haftalik miqdordan (4 haftadan qisqa davrda
+  ogohlantirish), chegaralar sozlamadan. Javobda `settings` (`abc_c` bilan), qatorlarda yangi `category`.
+  Standart qiymatlarda natija avvalgidek.
+- «По блюдам» ham `category` bo'yicha tanlanadi, qatorlarda `category`. Kategoriya tanlanganda `totals` faqat
+  tanlangan taomlarni o'z ichiga olgan buyurtmalardan (`orders_count`, `item_sales_amount`).
+- «Печатать»: sozlamalar sarlavha ostida (A/B/C, X/Y, kun/hafta, hafta kuni, kategoriyalar); «Продукты по дням
+  недели»da har taom ostida sotuv bo'lgan oraliqlar. Eksportda «Kategoriya» va oraliq ustunlari. Hisoblash versiyasi 7.
+- Testlar: `backend/tests/test_reports_o14.py` (2 ta); `test_report_catalog.py`da hisobotlar soni 25. Backend 785,
+  root 85 (frontend o'zgarmadi).
+- Sinov (lokal nusxa): «Продукты по дням недели» 30 kunga va bitta hafta kuniga 2 soatlik oraliq bilan; ABC/XYZ
+  70/20/10 va haftalik «Вариация», mavjud bo'lmagan kategoriya — bo'sh natija; A + B > 100 — 422.
+
+**S8 uchun (O14 dan):** «Продукты по дням недели»: «Категория» (ko'p tanlov, `category`), «День недели»
+(Hammasi / Пн…Вс), «Интервал» (1/2/3/4/6 soat), «От/До»; jadval — taom × `intervals`, pastda `totals`.
+«ABC/XYZ анализ»: «Категории», «Вариация» (День / Неделя), «Изменить» oynasida A/B (C avtomatik) va X/Y;
+standartlar 80/15/5 va 10/25. Kategoriya nomlari menyu kategoriyalari ro'yxatidan.
+
 **S8 — Sonnet vazifasi (hisobotlar ekranlari)**
+- O13 va O14 dan keyin boshlanadi; ko‘rinish tasdiqlangan maketdagidek.
 - Hisobotlar ro'yxati AliPos'dagidek guruhlar bilan; nom `titles[til]` dan (`ru` — AliPos atamasi).
 - «Итоговый» sahifasi: «По последней смене | По фильтру» almashtirgich, buyurtma turi filtri, `tiles` plitkalari,
   «Оплаты заказов», «Топ 5 блюд», «Типы заказов» jadvallari; `warnings` sariq, `notes` kulrang.
 - Har hisobotda «Печатать» tugmasi → tegishli `.../print` so'rovi, javobdagi printer nomini ko'rsatish.
 - «ABC/XYZ анализ»: guruh belgisi (AX ... CZ) rangli; «По дням недели»: 7 qator, tartib o'zgarmaydi.
 - «Финансы» bo'limida faqat «Кассовые смены».
+
+**Bajarildi (2026-12-05).** Yangi hisobotlar `?till=alipos` bayrog'i bilan admin «Отчёты» bo'limida chiqadi;
+bayroqsiz klassik hisobotlar o'zgarmagan. Backend o'zgarmadi — ekranlar O13/O14 bergan javoblarni ko'rsatadi,
+summa va foizlarni server hisoblaydi (ekranda faqat «Оплаты заказов» ulushi foizda).
+- Fayllar: `frontend/src/pages/admin/reports/alipos/` (ro'yxat, `FinalReport`, `TableReport`, `ShiftsReport`,
+  sozlamalar, `reports.css`); `AdminDashboard.jsx`ga ulandi.
+- Chapda AliPos ro'yxati (tor ekranda bitta tanlash ro'yxati), yorug'/tungi tugmasi. Oxirida «Прочее»:
+  «Сводка и сохранённые копии» (klassik, saqlangan nusxalar bilan), eski to'lovlar ro'yxati, KPI, cheklar arxivi,
+  taom bekor qilishlar, qarzlar — rol bo'yicha avvalgidek.
+- «Итоговый»: «По сменам | По периоду», smena tanlash, buyurtma turi, plitkalar, uch jadval, yopilgan buyurtmalar
+  ro'yxati va chek oynasi; «Печатать». Jadval hisobotlari: «От/До» + «Сгенерировать», Excel, PDF, «Печатать»,
+  kategoriya / hafta kuni / interval / variatsiya / A-B-X-Y chegaralari. «Кассовые смены»: ochiq smena birinchi,
+  yopiqlarida «Пересчёт кассы».
+- Mijoz so'rovi uchun yangi tarjimalar `interfaceLabels.json`da (O13/O14 server ogohlantirishlari bilan). ABC
+  chegaralari yozilgan ogohlantirish (raqamli matn) hali faqat o'zbekcha — S9.
+- Testlar: `frontend/tests/aliposReports.test.mjs` (10 ta); frontend 216, root 85, build o'tdi.
+- Sinov (lokal nusxa, printer faqat 127.0.0.1): yopiq va ochiq smena «Итоговый»da; «По заказам», Excel javobi,
+  chek oynasi, «Печатать»; «Продукты по дням недели» 3 soatlik oraliqda; kategoriya tanlovi va chegaralar oynasi;
+  «Кассовые смены» va kassani sanash oynasi (saqlanmadi); ruscha, tungi rejim, 375px; klassik rejim o'zgarmagan.
+  Haqiqiy printer va haqiqiy telefonda tekshirilmagan.

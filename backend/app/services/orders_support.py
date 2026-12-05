@@ -230,6 +230,7 @@ def build_order_response(order: Order, table_number: Optional[int] = None, waite
         delivery_fee_mode=_safe_get_attr(order, "delivery_fee_mode"),
         service_fee_amount=_safe_get_attr(order, "service_fee_amount", 0.0),
         discount=_safe_get_attr(order, "discount", 0.0),
+        discount_percent=_safe_get_attr(order, "discount_percent", None),
         total=_safe_get_attr(order, "total", 0.0),
         is_paid=bool(_safe_get_attr(order, "is_paid", False)),
         payment_method=_safe_get_attr(order, "payment_method", "cash"),

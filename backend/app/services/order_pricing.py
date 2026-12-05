@@ -4,7 +4,7 @@ from typing import List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.money import decimal, money, money_sum
+from app.core.money import decimal, money, money_sum, percent
 from app.core.order_fees import order_fee_amount
 from app.models.menu import MenuItem
 from app.models.order import Order, OrderItem
@@ -92,6 +92,14 @@ class OrderPricingService:
         fee_pct = order_fee_percent(order)
         order.subtotal = money(subtotal)
         order.service_fee_amount = order_fee_amount(order, order.subtotal, fee_pct, items=items)
-        order.total = money_sum([order.subtotal, order.service_fee_amount, -(order.discount or 0)])
+        gross = money_sum([order.subtotal, order.service_fee_amount])
+        if not order.is_paid:
+            # O12: foizli chegirma taomlar bilan birga o'zgaradi; qo'lda yozilgan summa hisobdan oshmaydi.
+            pct = getattr(order, "discount_percent", None)
+            if pct:
+                order.discount = min(percent(order.subtotal, pct), gross)
+            elif (order.discount or 0) > gross:
+                order.discount = gross
+        order.total = money_sum([gross, -(order.discount or 0)])
         if order.waiter_share_percent and order.waiter_share_percent > 0:
             order.waiter_share_amount = round(order.subtotal * (order.waiter_share_percent / 100.0), 2)

@@ -1,9 +1,12 @@
 import LanguageSelect from '../../components/LanguageSelect';
+import JavaPosMark from '../../components/JavaPosMark';
+import { STAFF_BRAND } from '../../utils/brand';
 import { useUiLabel } from '../../context/LanguageContext';
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { readWaiterDesign } from '../waiter/waiterDesign';
+import AliposLoginView from './AliposLoginView';
 import {
-  UtensilsCrossed,
   Lock,
   User,
   ArrowRight,
@@ -21,6 +24,8 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // A device switched to the AliPos design (?design=alipos) signs in on the AliPos-style page.
+  const [design] = useState(() => readWaiterDesign());
 
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
@@ -41,18 +46,20 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
     }
   };
 
+  if (design === 'alipos') {
+    return <AliposLoginView username={username} setUsername={setUsername} password={password} setPassword={setPassword}
+      showPassword={showPassword} setShowPassword={setShowPassword} loading={loading} error={error} onSubmit={handleSubmit} onBackToMenu={onBackToMenu} />;
+  }
+
   return (
-    <div data-theme="elegant-dark" style={{ colorScheme: 'dark' }} className="min-h-screen flex items-center justify-center p-4 bg-theme-bg text-theme-text">
+    <div className="min-h-screen flex items-center justify-center p-4 bg-theme-bg text-theme-text">
       <div className="absolute top-3 right-3"><LanguageSelect /></div>
       <div className="w-full max-w-md p-6 sm:p-8 rounded-3xl border border-theme-border bg-theme-surface shadow-2xl space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-theme-primary to-theme-accent flex items-center justify-center text-slate-950 mx-auto shadow-glow">
-            <UtensilsCrossed className="w-7 h-7" />
-          </div>
-          <h2 className="text-2xl font-black text-theme-text tracking-tight">
-            {ui("RestAron Tizimiga Kirish")}
-          </h2>
+          <JavaPosMark className="w-24 h-24 rounded-3xl mx-auto shadow-lg" />
+          <h2 className="text-3xl font-black text-theme-text tracking-tight">{STAFF_BRAND.name}</h2>
+          <p className="text-[11px] uppercase tracking-[0.25em] text-theme-muted">{STAFF_BRAND.tagline}</p>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-theme-primary/10 border border-theme-primary/20 text-theme-primary text-xs font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{ui("Xavfsiz Xodimlar Portali")}</span>

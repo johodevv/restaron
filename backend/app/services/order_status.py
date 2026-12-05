@@ -173,6 +173,9 @@ class OrderStatusService:
 
         cancel_reason = None
         if payload.status == OrderStatus.CANCELLED:
+            # O11: pul yozilgan hisob (avans va h.k.) bekor qilinsa, pul hech qayerda ko'rinmay qoladi.
+            if any(getattr(order, name, 0) for name in ('cash_amount', 'card_amount', 'click_amount', 'debt_amount', 'advance_amount')):
+                raise HTTPException(409, 'Hisobda to‘lov yozuvi bor (avans yoki oldingi to‘lov). Bekor qilishdan oldin kassir tekshirsin')
             if any(kitchen_sent_quantity(item) for item in order.items):
                 require_kitchen_admin(current_user)
             cancel_reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.note)

@@ -40,6 +40,10 @@ from app.schemas.order import (
     PrepareItemRequest,
     UpdateItemSizeRequest,
     UpdateItemTakeawayRequest,
+    UpdateItemNoteRequest,
+    OrderDiscountRequest,
+    OrderPrepaymentRequest,
+    UnmergeTablesRequest,
     UpdateGuestCountRequest,
     MoveItemGuestRequest,
     SplitGuestsRequest,
@@ -246,6 +250,21 @@ async def update_item_takeaway(
     )
 
 
+# ─── O11: yuborilmagan taom izohini o'zgartirish ─────
+@router.patch("/{order_id}/items/{item_id}/note", response_model=OrderResponse,
+              summary="Oshxonaga yuborilmagan taom izohini o'zgartirish")
+async def update_item_note(
+    order_id: int,
+    item_id: int,
+    payload: UpdateItemNoteRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("waiter", "admin", "developer", "cashier")),
+):
+    return await OrderItemService(db).update_item_note(
+        order_id=order_id, item_id=item_id, payload=payload, current_user=current_user,
+    )
+
+
 # ─── AliPos «Гость N»: mehmonlar soni va taomni mehmonga o'tkazish ─────
 @router.patch("/{order_id}/guests", response_model=OrderResponse, summary="Mehmonlar soni («+ Гость»)")
 async def set_guest_count(
@@ -292,6 +311,40 @@ async def move_order_table(
 ):
     from app.services.order_split import OrderSplitService
     return await OrderSplitService(db).move_to_table(order_id, payload.table_id, payload.guest_numbers, current_user)
+
+
+# ─── O12: «Скидка и действия» — pulga tegadigan amallar (admin / kassir) ─────
+@router.put("/{order_id}/discount", response_model=OrderResponse, summary="Buyurtmaga chegirma (foiz yoki summa)")
+async def set_order_discount(
+    order_id: int,
+    payload: OrderDiscountRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer", "cashier")),
+):
+    from app.services.order_adjustments import OrderAdjustmentService
+    return await OrderAdjustmentService(db).set_discount(order_id, payload, current_user)
+
+
+@router.put("/{order_id}/prepayment", response_model=OrderResponse, summary="Oldindan to'lov (stol avansi, naqd)")
+async def set_order_prepayment(
+    order_id: int,
+    payload: OrderPrepaymentRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer", "cashier")),
+):
+    from app.services.order_adjustments import OrderAdjustmentService
+    return await OrderAdjustmentService(db).set_prepayment(order_id, payload, current_user)
+
+
+@router.post("/{order_id}/unmerge", summary="Birlashtirilgan stollarni ajratish («Разделить столы»)")
+async def unmerge_order_tables(
+    order_id: int,
+    payload: UnmergeTablesRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "developer", "cashier")),
+):
+    from app.services.order_split import OrderSplitService
+    return await OrderSplitService(db).unmerge_tables(order_id, payload.source_order_id, current_user)
 
 
 # ─── O'lchanadigan taom hajmini belgilash (1.5 L / 1.4 kg) ─────

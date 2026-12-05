@@ -80,6 +80,8 @@ class Order(Base):
     guest_count = Column(Integer, nullable=False, default=1, server_default="1")
     service_fee_amount = Column(Float, default=0.0)     # Xizmat haqi summasi
     discount = Column(Float, default=0.0)                # Chegirma
+    # O12 «Скидка» foizda berilsa: summa har qayta hisoblashda subtotal'dan olinadi. None — summa qo'lda.
+    discount_percent = Column(Float, nullable=True)
     total = Column(Float, default=0.0)                   # Jami to'lov (subtotal + service_fee - discount)
     is_paid = Column(Boolean, default=False)
 

@@ -120,3 +120,37 @@ test('a takeaway tap is its own line and request, never merged into the table li
   gate.resolve(); await idle;
   assert.deepEqual(calls, [[1, false], [1, false], [2, true]]);
 });
+
+test('O10: a dish with a comment is its own line and request; the same comment merges', async () => {
+  const { normalizeDishNote } = await import('../src/utils/posMutationQueue.js');
+  const gate = deferred(), calls = [], views = [];
+  const q = createPosMutationQueue({ onChange: (_, order) => views.push(order), execute: async (intent, current) => {
+    calls.push([intent.quantity, intent.note || null]); await gate.promise; return projectPosOrder(current, [intent]);
+  } });
+  const tap = note => ({ kind: 'add', menu, quantity: 1, note: normalizeDishNote(note) });
+  q.enqueue('t:1', base, tap(null), 'a'); await tick();
+  q.enqueue('t:1', base, tap('  Piyozsiz '), 'b');
+  q.enqueue('t:1', base, tap('Piyozsiz'), 'c');
+  const idle = q.enqueue('t:1', base, tap('Tuzi   kam'), 'd');
+  assert.deepEqual(views.at(-1).items.map(line => [line.quantity, line.special_note ?? null]),
+    [[2, null], [2, 'Piyozsiz'], [1, 'Tuzi kam']]);
+  assert.equal(new Set(views.at(-1).items.map(line => line.id)).size, 3);
+  gate.resolve(); await idle;
+  assert.deepEqual(calls, [[1, null], [2, 'Piyozsiz'], [1, 'Tuzi kam']]);
+});
+
+test('O10: dish comments are tidied and empty ones mean no comment', async () => {
+  const { normalizeDishNote, DISH_NOTE_MAX } = await import('../src/utils/posMutationQueue.js');
+  for (const empty of [null, undefined, '', '   ', '\n\t']) assert.equal(normalizeDishNote(empty), null);
+  assert.equal(normalizeDishNote(' Piyozsiz,\n tuzi  kam '), 'Piyozsiz, tuzi kam');
+  assert.equal(normalizeDishNote('x'.repeat(400)).length, DISH_NOTE_MAX);
+});
+
+test('O10: a minus on a commented line finds that line, not the plain one', () => {
+  const order = { ...base, items: [
+    { id: 10, menu_item_id: 1, quantity: 2, unit_price: 5000, total_price: 10000 },
+    { id: 11, menu_item_id: 1, quantity: 1, unit_price: 5000, total_price: 5000, special_note: 'Piyozsiz' },
+  ] };
+  const projected = projectPosOrder(order, [{ kind: 'delta', itemId: 11, delta: -1, note: 'Piyozsiz' }]);
+  assert.deepEqual(projected.items.map(line => [line.id, line.quantity]), [[10, 2]]);
+});

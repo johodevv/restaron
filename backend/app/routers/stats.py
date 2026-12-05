@@ -223,22 +223,32 @@ async def report_catalog(current_user: User = Depends(require_role('admin','cash
     return [{'type':key,'title':title,'titles':dict(zip(('uz','ru','en'),TITLES.get(key,(title,)*3)))} for key,title in CATALOG]
 
 
+@router.get('/report-shifts')
+async def report_shifts(restaurant_id: int, limit: int = Query(60,ge=1,le=500),
+    db: AsyncSession = Depends(get_db,scope='function'),
+    current_user: User = Depends(require_role('admin','cashier','developer'))):
+    """«По сменам» picker: the open shift first, then the closed ones (number, opened/closed, cashier)."""
+    from app.services.report_catalog import scope
+    from app.services.report_shifts import shift_list
+    return await shift_list(db,scope(current_user,restaurant_id),limit)
+
+
 @router.get('/report-final')
 async def report_final(restaurant_id: int, mode: str = 'shift', from_at: Optional[str] = None, to_at: Optional[str] = None,
-    order_type: str = 'all', db: AsyncSession = Depends(get_db,scope='function'),
+    order_type: str = 'all', shift_number: Optional[int] = Query(None,ge=1), db: AsyncSession = Depends(get_db,scope='function'),
     current_user: User = Depends(require_role('admin','cashier','developer'))):
-    """AliPos «Итоговый»: «По последней смене» (mode=shift) or «По фильтру» (mode=filter)."""
+    """AliPos «Итоговый»: «По сменам» (mode=shift, the open one or `shift_number`) or «По фильтру» (mode=filter)."""
     from app.services.report_final import FinalReportService
-    return await FinalReportService(db).build(restaurant_id,current_user,mode,from_at,to_at,order_type)
+    return await FinalReportService(db).build(restaurant_id,current_user,mode,from_at,to_at,order_type,shift_number)
 
 
 @router.post('/report-final/print')
 async def print_report_final(restaurant_id: int, mode: str = 'shift', from_at: Optional[str] = None, to_at: Optional[str] = None,
-    order_type: str = 'all', db: AsyncSession = Depends(get_db,scope='function'),
+    order_type: str = 'all', shift_number: Optional[int] = Query(None,ge=1), db: AsyncSession = Depends(get_db,scope='function'),
     current_user: User = Depends(require_role('admin','cashier','developer'))):
     """«Печатать» the «Итоговый» report on the receipt printer."""
     from app.services import report_final as rf
-    result=await rf.FinalReportService(db).build(restaurant_id,current_user,mode,from_at,to_at,order_type)
+    result=await rf.FinalReportService(db).build(restaurant_id,current_user,mode,from_at,to_at,order_type,shift_number)
     return await _print_report(db,current_user,restaurant_id,result,rf.final_report_text)
 
 
@@ -257,13 +267,26 @@ async def count_shift_cash(shift_id: int, payload: ShiftCashCount,
     return await ReportCatalogService(db).count_shift(shift_id,payload,current_user)
 
 
+def report_settings(category: Optional[List[str]] = Query(None), weekday: Optional[int] = Query(None),
+    interval_hours: Optional[int] = Query(None), variation: Optional[str] = Query(None, max_length=10),
+    abc_a: Optional[float] = Query(None), abc_b: Optional[float] = Query(None),
+    xyz_x: Optional[float] = Query(None), xyz_y: Optional[float] = Query(None)):
+    """O14 settings: categories (repeat `category`), weekday 1–7, interval 1/2/3/4/6 h, «Вариация» day|week,
+    ABC limits A/B (C = the rest), XYZ limits X/Y. Checked in `report_analysis.report_options`."""
+    if category and len(category) > 100:
+        raise HTTPException(422,'Kategoriyalar juda ko‘p')
+    return {'categories':category,'weekday':weekday,'interval_hours':interval_hours,'variation':variation,
+            'abc_a':abc_a,'abc_b':abc_b,'xyz_x':xyz_x,'xyz_y':xyz_y}
+
+
 @router.get('/reports/{report_type}')
 async def read_catalog_report(report_type: str, restaurant_id: int,
     from_at: str, to_at: str, sort: str = '-sales_amount',
     offset: int = Query(0,ge=0), limit: int = Query(100,ge=1,le=200),
+    settings: dict = Depends(report_settings),
     db: AsyncSession = Depends(get_db,scope='function'),
     current_user: User = Depends(require_role('admin','cashier','developer'))):
-    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
+    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort,options=settings)
     return {**result,'rows':result['rows'][offset:offset+limit],
         'pagination':{'offset':offset,'limit':limit,'total':len(result['rows'])}}
 
@@ -271,21 +294,23 @@ async def read_catalog_report(report_type: str, restaurant_id: int,
 @router.get('/reports/{report_type}/export')
 async def export_catalog_report(report_type: str, restaurant_id: int,
     from_at: str, to_at: str, format: str = 'csv', sort: str = '-sales_amount',
+    settings: dict = Depends(report_settings),
     db: AsyncSession = Depends(get_db,scope='function'),
     current_user: User = Depends(require_role('admin','cashier','developer'))):
     import asyncio
     from app.services.report_exports import export_report
-    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
+    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort,options=settings)
     return await asyncio.to_thread(export_report,result,format)
 
 
 @router.post('/reports/{report_type}/print')
 async def print_catalog_report(report_type: str, restaurant_id: int, from_at: str, to_at: str, sort: str = '-sales_amount',
+    settings: dict = Depends(report_settings),
     db: AsyncSession = Depends(get_db,scope='function'),
     current_user: User = Depends(require_role('admin','cashier','developer'))):
     """«Печатать»: the report as text on the receipt printer."""
     from app.services import report_final as rf
-    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort)
+    result=await ReportCatalogService(db).build(report_type,restaurant_id,current_user,from_at,to_at,sort,options=settings)
     return await _print_report(db,current_user,restaurant_id,result,rf.catalog_report_text)
 
 

@@ -88,7 +88,7 @@ const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
       const csv = await api.getText(`/stats/payments-period-export?${periodQuery(queryValues, true)}`, { timeoutMs: 60000 });
       const url = URL.createObjectURL(new Blob(['\uFEFF' + csv.replace(/^\uFEFF/, '')], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
-      link.href = url; link.download = `RestAron-tolovlar-${startDate}-${endDate}.csv`;
+      link.href = url; link.download = `JavaPos-tolovlar-${startDate}-${endDate}.csv`;
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {

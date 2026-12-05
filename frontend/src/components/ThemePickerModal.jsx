@@ -3,22 +3,29 @@ import React from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { X, Check } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { STAFF_COLORS } from '../utils/brand';
 
 export const ThemePickerModal = ({ isOpen, onClose }) => {
   const ui = useUiLabel();
-  const { currentTheme, setTheme, activeThemes, allThemes } = useTheme();
+  const { currentTheme, setTheme, activeThemes, allThemes, staffSide, staffColor, setStaffColor } = useTheme();
   const dialogRef = useDialogFocus(isOpen, onClose);
 
   if (!isOpen) return null;
 
   // Foydalanuvchi faqat admin ruxsat bergan 2 ta temadan yoki barchasidan tanlay oladi
-  const selectableThemes = allThemes.filter((t) => activeThemes.includes(t.slug));
+  const guestThemes = allThemes.filter((t) => activeThemes.includes(t.slug));
+  // Xodimlar — 3 ta JavaPos rangi (shu qurilma uchun); mijoz — restoran temalari
+  const options = staffSide
+    ? STAFF_COLORS.map((color) => ({ slug: color.slug, name: color.name, bg: color.swatch, primary: color.swatch }))
+    : (guestThemes.length ? guestThemes : allThemes);
+  const selected = staffSide ? staffColor : currentTheme;
+  const choose = staffSide ? setStaffColor : setTheme;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="theme-picker-title" className="w-full max-w-md p-6 rounded-2xl glass-card border border-theme-border bg-theme-surface shadow-2xl text-theme-text">
         <div className="flex items-center justify-between mb-4">
-          <h3 id="theme-picker-title" className="text-lg font-bold">{ui("🎨 Dizayn Temasini Tanlash")}</h3>
+          <h3 id="theme-picker-title" className="text-lg font-bold">{ui(staffSide ? 'Dastur rangi' : '🎨 Dizayn Temasini Tanlash')}</h3>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-white/10 text-theme-muted hover:text-white transition-colors"
@@ -28,17 +35,18 @@ export const ThemePickerModal = ({ isOpen, onClose }) => {
         </div>
 
         <p className="text-xs text-theme-muted mb-4">
-          {ui("Restoran tomonidan tavsiya etilgan dizayn ko'rinishini tanlang:")}
+          {ui(staffSide ? 'Tanlangan rang shu qurilmada saqlanadi.' : "Restoran tomonidan tavsiya etilgan dizayn ko'rinishini tanlang:")}
         </p>
 
         <div className="grid grid-cols-1 gap-3">
-          {(selectableThemes.length ? selectableThemes : allThemes).map((t) => {
-            const isSelected = currentTheme === t.slug;
+          {options.map((t) => {
+            const isSelected = selected === t.slug;
             return (
               <button
                 key={t.slug}
+                aria-pressed={isSelected}
                 onClick={() => {
-                  setTheme(t.slug);
+                  choose(t.slug);
                   onClose();
                 }}
                 className={`flex items-center justify-between p-3.5 rounded-xl border transition-all ${
@@ -56,9 +64,9 @@ export const ThemePickerModal = ({ isOpen, onClose }) => {
                   </div>
                   <div className="text-left">
                     <div className="text-sm font-semibold">{ui(t.name)}</div>
-                    <div className="text-[11px] text-theme-muted">
+                    {!staffSide && <div className="text-[11px] text-theme-muted">
                       {ui("Asosiy rang:")} <span style={{ color: t.primary }}>{t.primary}</span>
-                    </div>
+                    </div>}
                   </div>
                 </div>
 

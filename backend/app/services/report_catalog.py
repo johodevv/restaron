@@ -18,7 +18,7 @@ from app.services.reporting_periods import report_period
 
 CATALOG = [
     ('summary','Umumiy yakun'), ('orders','Buyurtmalar'), ('payments','To‘lovlar'),
-    ('days','Kunlar'), ('weekdays','Hafta kunlari'), ('tables','Stollar'), ('zones','Zonalar'), ('dishes','Taomlar'),
+    ('days','Kunlar'), ('weekdays','Hafta kunlari'), ('weekday-dishes','Taomlar hafta kunlari bo‘yicha'), ('tables','Stollar'), ('zones','Zonalar'), ('dishes','Taomlar'),
     ('abc-xyz','ABC/XYZ tahlil'), ('categories','Kategoriyalar'),
     ('employees','Xodimlar'), ('payment-types','To‘lov turlari'),
     ('order-types','Buyurtma turlari'), ('cancellations','Bekor qilishlar'), ('discounts','Chegirmalar'),
@@ -29,7 +29,7 @@ CATALOG = [
 MISSING = {'preorders','preorder-times','couriers'}
 DISH_TOTAL_NOTE = 'Taom savdosi satr narxidan; umumiy chegirma va xizmat ulushi taomga taxminiy taqsimlanmagan.'
 MAX_ROWS = 50000
-CALCULATION_VERSION = '5'
+CALCULATION_VERSION = '7'
 
 
 def amount(value):
@@ -80,6 +80,12 @@ def sales_timeline(orders, start, end):
     return {'unit': 'hour' if hourly else 'month' if monthly else 'day', 'rows': list(rows.values())}
 
 
+def payment_method_of(order):
+    """AliPos «Способ оплаты»: the one tender used, «mixed» for several, else what the order recorded."""
+    paid_by = [m for m in ('cash', 'card', 'click', 'debt') if getattr(order, m + '_amount')]
+    return paid_by[0] if len(paid_by) == 1 else 'mixed' if paid_by else (order.payment_method or None)
+
+
 def recorded_waiter_name(order, receipt):
     # Both sources are historical evidence. Never join today's user name.
     return (receipt.waiter_name if receipt else None) or order.waiter_name_snapshot
@@ -103,10 +109,12 @@ class ReportCatalogService:
             raise HTTPException(413, 'Hisobot juda katta. Davrni toraytiring.')
         return rows
 
-    async def build(self, kind, restaurant_id, current_user, from_at, to_at, sort='-sales_amount', *, with_overview=False):
+    async def build(self, kind, restaurant_id, current_user, from_at, to_at, sort='-sales_amount', *, with_overview=False, options=None):
         if kind not in dict(CATALOG):
             raise HTTPException(404, 'Hisobot turi topilmadi')
         sort_rows([],sort)
+        from app.services.report_analysis import report_options
+        options=report_options(options)
         restaurant_id = scope(current_user, restaurant_id)
         start, end = report_period(from_at=from_at, to_at=to_at)
         await ensure_sqlite_snapshot(self.db)
@@ -141,7 +149,7 @@ class ReportCatalogService:
         elif kind == 'shifts':
             records=await self.bounded(select(ShiftReport).where(ShiftReport.restaurant_id==restaurant_id,
                 ShiftReport.created_at>=start,ShiftReport.created_at<end).order_by(ShiftReport.id))
-            result['rows']=[{'id':r.id,'name':f'{r.report_type} #{r.shift_number}', 'opened_at':stamp(r.opened_at),
+            result['rows']=[{'id':r.id,'name':f'{r.report_type} #{r.shift_number}','shift_number':r.shift_number,'opened_at':stamp(r.opened_at),
                 'closed_at':stamp(r.closed_at),'sales_amount':amount(r.total_sales),'cash_amount':amount(r.total_cash),
                 'card_amount':amount(r.total_card),'debt_amount':amount(r.total_debt),'is_closed':r.is_closed,
                 'counted_cash':amount(r.counted_cash),'cash_difference':amount(r.cash_difference),
@@ -194,7 +202,7 @@ class ReportCatalogService:
                 for offset in range(0, len(fallback_ids), 500):
                     query = select(Order).where(Order.id.in_(fallback_ids[offset:offset+500])).options(
                         load_only(Order.id), selectinload(Order.items).load_only(OrderItem.name_snapshot,
-                            OrderItem.quantity, OrderItem.total_price, OrderItem.weight))
+                            OrderItem.quantity, OrderItem.total_price, OrderItem.weight, OrderItem.category_name_snapshot))
                     await self.db.scalars(query)
                 dish_warnings = warnings.copy()
                 dish_rows = self.dishes(orders, receipts, dish_warnings)
@@ -247,21 +255,42 @@ class ReportCatalogService:
                 warnings.add('Kategoriya savdosi taom satrlari summasidan; umumiy chegirma va xizmat alohida hisoblanadi.')
             elif kind=='abc-xyz':
                 from app.services.report_final import abc_xyz_rows
-                rows=abc_xyz_rows(self,orders,receipts,start,end,warnings)
+                rows=abc_xyz_rows(self,orders,receipts,start,end,warnings,options)
                 warnings.add(DISH_TOTAL_NOTE)
+                result['settings']={k:options[k] for k in ('categories','variation','abc_a','abc_b','xyz_x','xyz_y')}
+                result['settings']['abc_c']=round(100-options['abc_a']-options['abc_b'],2)
+            elif kind=='weekday-dishes':
+                from app.services.report_analysis import weekday_dish_rows
+                rows,interval_totals,meta=weekday_dish_rows(orders,start,end,options,warnings)
+                totals.update(interval_totals)
+                result.update(meta)
+                result['settings']={k:options[k] for k in ('categories','weekday','interval_hours')}
             elif kind=='weekdays':
                 from app.services.report_final import weekday_rows
                 rows=weekday_rows(orders,start,end)
             elif kind=='dishes':
-                rows=self.dishes(orders,receipts,warnings)
+                from app.services.report_analysis import category_filter
+                rows=self.dishes(orders,receipts,warnings,category_filter(options,warnings))
+                if options['categories']:
+                    result['settings']={'categories':options['categories']}
                 warnings.add(DISH_TOTAL_NOTE)
             elif kind=='orders':
+                from app.services.report_shifts import load_timeline
+                shifts=await load_timeline(self.db,restaurant_id)
                 rows=[{'id':o.id,'order_ids':[o.id],'name':o.order_number,'time':stamp(o.closed_at),
-                    'created_at':stamp(o.created_at),'employee':recorded_waiter_name(o,receipts.get(o.id)),
+                    'created_at':stamp(o.created_at),'closed_at':stamp(o.closed_at),'status':'paid',
+                    'shift_number':shifts.number_at(o.closed_at),'payment_method':payment_method_of(o),
+                    'guests_count':o.guest_count,'employee':recorded_waiter_name(o,receipts.get(o.id)),
                     'table':receipts[o.id].table_name if o.id in receipts else None,
                     'sales_amount':amount(o.total),'debt_amount':amount(o.debt_amount),'order_type':o.order_type,
                     'discount_amount':amount(o.discount),'service_amount':amount(o.service_fee_amount),
                     'items':[{'name':i.name_snapshot,'quantity':i.quantity,'sales_amount':amount(i.total_price)} for i in o.items]} for o in orders]
+                cancelled=await self.cancelled_orders(restaurant_id,start,end,shifts,warnings)
+                rows+=cancelled
+                totals['cancelled_count']=len(cancelled)
+                totals['cancelled_amount']=None if any(r['cancelled_amount'] is None for r in cancelled) else amount(money_sum(r['cancelled_amount'] for r in cancelled))
+                totals['debt_count']=sum(bool(o.debt_amount) for o in orders)
+                totals['guests_count']=sum(o.guest_count or 0 for o in orders)
             elif kind=='discounts':
                 rows=[{'id':o.id,'order_ids':[o.id],'name':o.order_number,'time':stamp(o.closed_at),
                     'employee':recorded_waiter_name(o,receipts.get(o.id)),
@@ -305,7 +334,11 @@ class ReportCatalogService:
                         'service_share':None})
                 if kind=='tables':
                     warnings.add('Tarixiy stol bandlik hodisalari yo‘q; davomiylik buyurtma vaqtlaridan taxmin qilinmadi.')
-            if kind in ('categories','dishes','abc-xyz'):
+            if kind=='weekday-dishes' or (kind in ('dishes','abc-xyz') and options['categories']):
+                # Only the chosen dishes: the bills' own totals would count the other categories too.
+                kept={k:v for k,v in totals.items() if k not in ('orders_count','sales_amount','average_check')}
+                totals={'orders_count':len({i for r in rows for i in r['order_ids']}),**kept}
+            if kind in ('categories','dishes','abc-xyz','weekday-dishes'):
                 totals['item_sales_amount']=None if any(r['sales_amount'] is None for r in rows) else amount(money_sum(r['sales_amount'] for r in rows))
             result['rows'],result['totals']=rows,totals
         if kind!='weekdays':  # AliPos keeps Monday..Sunday
@@ -411,16 +444,20 @@ class ReportCatalogService:
         return [{'name':row['name'],'sales_amount':None if row['missing'] else amount(row['sales_amount']),
                  'orders_count':len(row['orders']),'order_ids':sorted(row['orders'])} for row in groups.values()]
 
-    def dishes(self, orders, receipts, warnings):
+    def dishes(self, orders, receipts, warnings, keep=None):
+        """Dishes from the final receipts (else the order lines); `keep` narrows the lines (O14: categories)."""
         groups={}
         for order in orders:
             receipt=receipts.get(order.id)
             recorded=receipt.items_json if receipt and isinstance(receipt.items_json,list) else None
             items=recorded if recorded is not None else [
-                {'name':i.name_snapshot,'quantity':i.quantity,'total_price':i.total_price,'unit':None,'weight':i.weight} for i in order.items]
+                {'name':i.name_snapshot,'category_name':i.category_name_snapshot,'quantity':i.quantity,
+                 'total_price':i.total_price,'unit':None,'weight':i.weight} for i in order.items]
             for item in items:
                 if not isinstance(item,dict):
                     warnings.add('Eski chek satri noto‘g‘ri formatda; tashlab ketildi.')
+                    continue
+                if keep is not None and not keep(item):
                     continue
                 name=item.get('name')
                 unit=item.get('unit') if recorded is not None else None
@@ -437,7 +474,8 @@ class ReportCatalogService:
                 if not name or not unit or quantity is None:
                     warnings.add('Ayrim satrlarda tarixiy nom/birlik/aniq miqdor yo‘q. Miqdor taxmin qilinmadi.')
                 key=(name,unit)
-                row=groups.setdefault(key,{'name':name,'unit':unit,'quantity':Decimal(0),'sales_amount':Decimal(0),'order_ids':set(),'incomplete':False,'missing_price':False})
+                row=groups.setdefault(key,{'name':name,'unit':unit,'quantity':Decimal(0),'sales_amount':Decimal(0),'order_ids':set(),'incomplete':False,'missing_price':False,'category':None})
+                row['category']=row['category'] or item.get('category_name') or None
                 if item.get('total_price') is None:
                     row['missing_price']=True
                     warnings.add('Eski taom satrining savdo summasi yo‘q; jami taxmin qilinmadi.')
@@ -449,7 +487,7 @@ class ReportCatalogService:
                     row['quantity']+=quantity
         result=[]
         for row in groups.values():
-            result.append({'name':row['name'],'unit':row['unit'], 'quantity':None if row['incomplete'] else format(row['quantity'],'f'),
+            result.append({'name':row['name'],'category':row['category'],'unit':row['unit'], 'quantity':None if row['incomplete'] else format(row['quantity'],'f'),
                 'sales_amount':None if row['missing_price'] else amount(row['sales_amount']),'order_ids':sorted(row['order_ids']),
                 'orders_count':len(row['order_ids']),'cancelled_quantity':None,'returned_amount':None})
         return result
@@ -479,6 +517,40 @@ class ReportCatalogService:
                 'kind':'deposit','method':'cash','received_amount':amount(r.cash_amount),'cashier_id':r.user_id,'cashier_name':None})
         if len(rows)>MAX_ROWS:
             raise HTTPException(413,'To‘lov hodisalari ko‘p. Davrni toraytiring.')
+        return rows
+
+    async def cancelled_orders(self, rid, start, end, shifts, warnings):
+        """Whole orders cancelled in the period (AliPos «Отменён»), at the time and with the sum the audit recorded.
+
+        A merged-away bill is not a cancellation; a bill emptied dish by dish shows its dishes in «По отменам»."""
+        events=await self.bounded(select(AuditLog).where(AuditLog.restaurant_id==rid,AuditLog.action=='order_cancelled',
+            AuditLog.created_at>=start,AuditLog.created_at<end).order_by(AuditLog.id))
+        latest={}
+        for event in events:
+            key=str((event.details or {}).get('order_id') or event.entity_id or '')
+            if key.isdigit():
+                latest[int(key)]=event
+        if not latest:
+            return []
+        found=await self.bounded(select(Order).where(Order.restaurant_id==rid,Order.id.in_(list(latest)),
+            Order.status==OrderStatus.CANCELLED,Order.merged_into_order_id.is_(None)).order_by(Order.id))
+        rows=[]
+        for order in found:
+            event=latest[order.id]
+            details=event.details or {}
+            value=details.get('amount')
+            if value is None:
+                warnings.add('Ayrim eski bekor qilishlarda summa qayd etilmagan; bekor summasi to‘liq emas.')
+            table=details.get('table')
+            rows.append({'id':order.id,'order_ids':[order.id],'name':order.order_number,'time':stamp(event.created_at),
+                'created_at':stamp(order.created_at),'closed_at':stamp(event.created_at),'status':'cancelled',
+                'shift_number':shifts.number_at(event.created_at),'payment_method':None,'guests_count':order.guest_count,
+                'employee':order.waiter_name_snapshot,'table':None if table is None else str(table),
+                'sales_amount':None,'cancelled_amount':amount(value),'debt_amount':None,'order_type':order.order_type,
+                'discount_amount':None,'service_amount':None,'cancelled_by':event.user_name,
+                'reason':details.get('reason') or details.get('comment') or details.get('note'),
+                'items':[{'name':line.get('dish_name'),'quantity':line.get('quantity'),'sales_amount':amount(line.get('amount'))}
+                         for line in details.get('items') or [] if isinstance(line,dict)]})
         return rows
 
     async def debts(self, rid, start, end, warnings):

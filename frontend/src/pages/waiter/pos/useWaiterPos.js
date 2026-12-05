@@ -9,7 +9,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../../../utils/api';
 import { latestOrder } from '../../../utils/orderSync';
 import { unsentLineCount } from '../../../utils/menuQuantities';
-import { sameLineKind, createPosMutationQueue } from '../../../utils/posMutationQueue';
+import { normalizeDishNote, sameLineKind, createPosMutationQueue } from '../../../utils/posMutationQueue';
 import { canDeleteOrderItem, canDecreaseOrderItem, helpsAtTable, kitchenSentQuantity } from '../../../utils/kitchenPermissions';
 import { convertWeightedInput, weightedUpdatePayload } from '../../../utils/weightedItem';
 import { useAuth } from '../../../context/AuthContext';
@@ -122,6 +122,14 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     .then(list => { if (mountedRef.current && Array.isArray(list)) setCancelReasons(list); return list; })
     .catch(() => null), []);
   useEffect(() => { loadCancelReasons(); }, [loadCancelReasons]);
+  // O10: ready dish comments (AliPos «Комментарии»); `category_id` empty = for every dish.
+  const [dishComments, setDishComments] = useState([]);
+  const loadDishComments = useCallback(() => api.get('/dish-comments/')
+    .then(list => { if (mountedRef.current && Array.isArray(list)) setDishComments(list); return list; })
+    .catch(() => null), []);
+  useEffect(() => { loadDishComments(); }, [loadDishComments]);
+  const dishCommentsFor = useCallback(menuItem => dishComments.filter(comment =>
+    comment.category_id == null || comment.category_id === menuItem?.category_id), [dishComments]);
   const portionSaveLock = useRef(false);
   const [savingSize, setSavingSize] = useState(false);
 
@@ -180,11 +188,11 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
       if (intent.kind === 'add') {
         if (!base || base.status === 'cancelled' || base.is_paid) {
           return api.post('/orders/waiter-create', {
-            ...intent.context, items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity, is_takeaway: !!intent.isTakeaway, guest_number: intent.guestNumber || 1 }],
+            ...intent.context, items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity, is_takeaway: !!intent.isTakeaway, guest_number: intent.guestNumber || 1, special_note: intent.note || null }],
           }, options);
         }
         return api.post(`/orders/${base.id}/add-items`, {
-          items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity, is_takeaway: !!intent.isTakeaway, guest_number: intent.guestNumber || 1 }], send_to_kitchen_immediately: false,
+          items: [{ menu_item_id: intent.menu.id, quantity: intent.quantity, is_takeaway: !!intent.isTakeaway, guest_number: intent.guestNumber || 1, special_note: intent.note || null }], send_to_kitchen_immediately: false,
         }, options);
       }
       const item = base?.items?.find(line => line.id === intent.itemId || (String(intent.itemId).startsWith('pending:') && line.menu_item_id === intent.menuId && line.added_by_user_id === intent.actorId && !line.is_weighted && sameLineKind(line, intent)));
@@ -690,7 +698,8 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
 
   // One recoverable queue owns create/add/delta, including rapid first taps.
   // `takeaway` given: keep that mark (e.g. «+» on a line); otherwise the menu's «С собой» switch decides.
-  const handleAddItem = (menuItem, quantity = 1, takeaway = null, guest = null) => {
+  // O10: `note` is the dish comment; a dish with another comment becomes its own line (the kitchen sees it).
+  const handleAddItem = (menuItem, quantity = 1, takeaway = null, guest = null, note = null) => {
     if (orderLoading || orderReadError || mutationQueueRef.current.error || sendingToKitchen || feeSaveLock.current) return;
     if (precheckBlocked()) return;
     if (menuItem.is_stop_list || menuItem.is_available === false) {
@@ -699,7 +708,8 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     if (!selectedTable && orderType === 'table') { showToast('Iltimos, avval stolni tanlang', 'warning'); return; }
     const isTakeaway = takeaway ?? takeawayMode;
     const guestNumber = guest ?? activeGuest;
-    const existing = activeOrderRef.current?.items?.find(item => item.menu_item_id === menuItem.id && item.added_by_user_id === user.id && !item.is_weighted && sameLineKind(item, { isTakeaway, guestNumber }));
+    const specialNote = normalizeDishNote(note);
+    const existing = activeOrderRef.current?.items?.find(item => item.menu_item_id === menuItem.id && item.added_by_user_id === user.id && !item.is_weighted && sameLineKind(item, { isTakeaway, guestNumber, note: specialNote }));
     if ((existing?.quantity || 0) + quantity > 500) { showToast('Taom miqdori 500 dan oshishi mumkin emas', 'warning'); return; }
     const context = { restaurant_id: restaurantId, order_type: orderType === 'table' ? 'dine_in' : orderType };
     if (orderType === 'table') {
@@ -712,7 +722,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
       if (orderType === 'delivery') context.delivery_address = deliveryAddress.trim() || 'Manzil';
       if (orderType === 'delivery' && draftDeliveryFee) context.delivery_fee = draftDeliveryFee;
     }
-    queueIntent({ kind: 'add', menu: menuItem, quantity, context, isTakeaway, guestNumber });
+    queueIntent({ kind: 'add', menu: menuItem, quantity, context, isTakeaway, guestNumber, note: specialNote });
   };
 
   // Opens the reason picker; `run(reason)` repeats the cut with { reason_id, reason_comment }.
@@ -748,7 +758,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
         chosen => handleQtyChange(item, delta, unsentOnly, chosen));
       return;
     }
-    queueIntent({ kind: 'delta', cancelledSent, isTakeaway: !!current.is_takeaway, guestNumber: current.guest_number || 1, itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly, reason: cancelledSent ? reason : null });
+    queueIntent({ kind: 'delta', cancelledSent, isTakeaway: !!current.is_takeaway, guestNumber: current.guest_number || 1, note: current.special_note || null, itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly, reason: cancelledSent ? reason : null });
   };
 
   // Delete item from order — Darhol ekrandan olib tashlaydi
@@ -904,6 +914,112 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     } catch (err) { showToast(err.message || label('Xatolik'), 'urgent'); }
   };
 
+  // O11 «Количество гостей»: set the number of guests at once (1–50). The server refuses to drop a guest who has dishes.
+  const setGuestCount = async count => {
+    const next = Math.trunc(Number(count));
+    if (!(next >= 1 && next <= 50) || precheckBlocked() || mutationQueueRef.current.pending || sendingToKitchen) return false;
+    const order = activeOrderRef.current;
+    if (order?.id && !String(order.id).startsWith('pending')) {
+      const scope = selectionKey;
+      try {
+        const updated = await api.patch(`/orders/${order.id}/guests`, { guest_count: next });
+        if (selectionKeyRef.current !== scope) return false;
+        const merged = latestOrder(activeOrderRef.current, updated);
+        activeOrderRef.current = merged; setActiveOrder(merged);
+      } catch (err) { showToast(err.message || label('Xatolik'), 'urgent'); return false; }
+    }
+    setDraftGuestCount(next);
+    if (activeGuest > next) setActiveGuest(next);
+    if (typeof guestTab === 'number' && guestTab > next) setGuestTab('all');
+    return true;
+  };
+
+  // O11: change the comment of a dish the kitchen does not have yet (empty text removes it).
+  const editItemNote = async (item, text) => {
+    if (!activeOrder || String(item.id).startsWith('pending:') || mutationQueueRef.current.pending || sendingToKitchen) return false;
+    if (precheckBlocked()) return false;
+    if (kitchenSentQuantity(item) > 0) {
+      showToast(label('Taom oshxonaga yuborilgan. Izohni o‘zgartirish uchun yangi taom qo‘shing.'), 'warning'); return false;
+    }
+    const note = normalizeDishNote(text);
+    if ((item.special_note || null) === note) return true;
+    const orderId = activeOrder.id;
+    const scope = selectionKey;
+    try {
+      await orderQueueRef.current;
+      const updated = await api.patch(`/orders/${orderId}/items/${item.id}/note`, { special_note: note });
+      if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
+        const next = latestOrder(activeOrderRef.current, updated);
+        activeOrderRef.current = next; setActiveOrder(next);
+      }
+      return true;
+    } catch (err) {
+      showToast(err.message || label('Xatolik'), 'urgent');
+      return false;
+    }
+  };
+
+  // O11 «Отменить заказ» (admin / cashier): the whole bill, with a reason from the admin's list.
+  // `order` is the open bill or a table card ({ id: table.active_order_id, table_id }); reasons: cancelReasons.
+  const [cancellingOrderId, setCancellingOrderId] = useState(null);
+  const cancelOrder = async (order, reason) => {
+    if (!isPrivileged || !order?.id || String(order.id).startsWith('pending') || cancellingOrderId || !reason?.reason_id) return false;
+    if (mutationQueueRef.current.pending || sendingToKitchen || feeSaveLock.current) return false;
+    setCancellingOrderId(order.id);
+    try {
+      await orderQueueRef.current;
+      await api.patch(`/orders/${order.id}/status`, { status: 'cancelled', reason_id: reason.reason_id, note: reason.reason_comment || null });
+      if (chosenOrderIdRef.current === order.id) chosenOrderIdRef.current = null;
+      if (activeOrderRef.current?.id === order.id) { activeOrderRef.current = null; setActiveOrder(null); }
+      setTableOrders(previous => previous.filter(value => value.id !== order.id));
+      if (selectedTableRef.current && selectedTableRef.current.id === order.table_id) fetchTableActiveOrder(selectedTableRef.current);
+      loadInitialData();
+      showToast(label('Buyurtma bekor qilindi'), 'success');
+      return true;
+    } catch (err) {
+      showToast(err.message || label('Xatolik'), 'urgent');
+      if (err.status === 409) loadInitialData();
+      return false;
+    } finally { setCancellingOrderId(null); }
+  };
+  const cancelTableOrder = (table, reason) => {
+    if (!table?.active_order_id) {
+      showToast(label('Stolda bir nechta buyurtma bor. Stolni ochib, buyurtmani tanlang.'), 'warning'); return Promise.resolve(false);
+    }
+    return cancelOrder({ id: table.active_order_id, table_id: table.id }, reason);
+  };
+
+  // O11 «Сменить официанта» (admin / cashier): the table and every open bill on it go to another waiter (or nobody).
+  const [assignmentWaiters, setAssignmentWaiters] = useState([]);
+  const [changingWaiter, setChangingWaiter] = useState(false);
+  const loadAssignmentWaiters = async () => {
+    if (!isPrivileged) return [];
+    try {
+      const list = await api.get(`/tables/waiters?restaurant_id=${restaurantId}`);
+      const waiters = Array.isArray(list) ? list : [];
+      setAssignmentWaiters(waiters);
+      return waiters;
+    } catch (err) { showToast(err.message || label('Xatolik'), 'urgent'); return []; }
+  };
+  const changeTableWaiter = async (waiterId, table = selectedTableRef.current) => {
+    if (!isPrivileged || !table?.id || changingWaiter || mutationQueueRef.current.pending || sendingToKitchen) return false;
+    setChangingWaiter(true);
+    try {
+      await orderQueueRef.current;
+      const fresh = await api.post(`/tables/${table.id}/assignment`, { waiter_id: waiterId ?? null });
+      setTables(previous => previous.map(value => value.id === table.id ? { ...value, ...fresh } : value));
+      if (selectedTableRef.current?.id === table.id) {
+        setSelectedTable(previous => previous && previous.id === table.id ? { ...previous, ...fresh } : previous);
+        fetchTableActiveOrder(selectedTableRef.current);
+      }
+      showToast(label('Mas’ul ofitsiant yangilandi.'), 'success');
+      return true;
+    } catch (err) {
+      showToast(err.message || label('Xatolik'), 'urgent');
+      return false;
+    } finally { setChangingWaiter(false); }
+  };
+
   // O8 actions. Switching is refused while this screen still saves dishes.
   const busyForOrders = () => mutationQueueRef.current.pending || sendingToKitchen;
   const selectTableOrder = id => {
@@ -950,6 +1066,54 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
         fetchTableActiveOrder(selectedTable); loadInitialData();
       }
     } catch (err) { showToast(err.message || label('Xatolik'), 'urgent'); }
+  };
+
+  // O12 «Скидка и действия» (admin / cashier). The payment window still shows and may change the discount.
+  const [savingMoney, setSavingMoney] = useState(false);
+  const moneyAction = async (request, done) => {
+    const order = activeOrderRef.current;
+    if (!isPrivileged || !order?.id || String(order.id).startsWith('pending') || savingMoney || busyForOrders() || feeSaveLock.current) return false;
+    const scope = selectionKey;
+    setSavingMoney(true);
+    try {
+      await orderQueueRef.current;
+      const result = await request(order);
+      if (selectionKeyRef.current === scope) done(result);
+      return true;
+    } catch (err) {
+      showToast(err.message || label('Xatolik'), 'urgent');
+      if (err.status === 409) fetchTableActiveOrder(selectedTableRef.current);
+      return false;
+    } finally { setSavingMoney(false); }
+  };
+  const applyMoneyOrder = updated => {
+    const merged = latestOrder(activeOrderRef.current, updated);
+    activeOrderRef.current = merged; setActiveOrder(merged);
+  };
+  // «Скидка»: { percent } follows the dishes; { amount } is fixed; 0 removes it. Refused after the «пречек».
+  const setOrderDiscount = discount => {
+    if (precheckBlocked()) return Promise.resolve(false);
+    const body = discount?.percent != null ? { percent: Number(discount.percent) } : { amount: Number(discount?.amount) || 0 };
+    return moneyAction(order => api.put(`/orders/${order.id}/discount`, body), updated => {
+      applyMoneyOrder(updated);
+      showToast(label(updated.discount ? 'Chegirma saqlandi' : 'Chegirma olib tashlandi'), 'success');
+    });
+  };
+  // «Добавить предоплату»: the new total advance (cash) on this table; 0 gives it back. Paid off at checkout.
+  const setOrderPrepayment = amount => moneyAction(
+    order => api.put(`/orders/${order.id}/prepayment`, { amount: Math.max(0, Number(amount) || 0) }, { idempotent: true }),
+    updated => {
+      applyMoneyOrder(updated);
+      setTables(previous => previous.map(table => table.id === updated.table_id ? { ...table, deposit_amount: updated.advance_amount } : table));
+      showToast(label('Oldindan to‘lov saqlandi'), 'success');
+    });
+  // «Разделить столы»: the last merged table gets its guests back as its own bill.
+  const unmergeTables = () => {
+    if (precheckBlocked()) return Promise.resolve(false);
+    return moneyAction(order => api.post(`/orders/${order.id}/unmerge`, {}), result => {
+      showToast(label('Stollar ajratildi'), 'success');
+      afterOrderSplit(result);
+    });
   };
 
   const openPortion = item => {
@@ -1014,10 +1178,17 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     }
   };
 
-  // Admin zakas olgandan keyin darhol mijoz chekini chiqarish.
-  // Ofitsiantda bu tugma yo'q — chekni kassa (admin) chiqaradi.
+  // Mijoz cheki («Пречек»). Admin zakas olgandan keyin darhol chiqaradi; O10: ofitsiant ham chiqaradi,
+  // lekin faqat hamma taom oshxonaga yuborilgandan keyin — пречек hisobni qulflaydi.
+  const unsentDishCount = (activeOrder?.items || []).filter(item => roundPortion((Number(item.quantity) || 0) - kitchenSentQuantity(item)) > 0).length;
+  const canPrintPrecheck = Boolean(activeOrder?.id && (activeOrder.items || []).length && !activeOrder.is_paid
+    && (isPrivileged || unsentDishCount === 0));
   const handlePrintBill = async () => {
-    if (feeSaveLock.current) return;
+    if (feeSaveLock.current || printingBill) return;
+    if (!isPrivileged && (mutationQueueRef.current.pending || unsentDishCount > 0)) {
+      showToast(label('Avval taomlarni oshxonaga yuboring, keyin пречек chiqaring.'), 'warning');
+      return;
+    }
     if (!selectedTable && orderType === 'table') {
       showToast('Avval stolni tanlang', 'warning');
       return;
@@ -1029,7 +1200,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     setPrintingBill(true);
     try {
       await orderQueueRef.current;
-      const res = await api.post(`/orders/${activeOrder.id}/print-bill`, {});
+      const res = await api.post(`/orders/${activeOrder.id}/print-bill`, {}, { idempotent: true });
       applyPrecheck(activeOrder.id, activeOrder.table_id, !!res.precheck_locked, res.precheck_at || new Date().toISOString());
       if (res.raw_text) {
         setThermalReceiptText(res.raw_text);
@@ -1100,6 +1271,8 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   } : undefined;
   // Filter items in right panel with reliable fallback
   const allItems = categories.flatMap((c) => c.items || []);
+  // O11 «Избранное»: dishes the admin marked «Tavsiya etiladi» (is_featured), in menu order.
+  const favoriteItems = allItems.filter(item => item.is_featured);
   const activeCategory = categories.find(category => category.id === selectedCatId) || categories[0];
   const helping = helpsAtTable(user, activeOrder);
   const freshCount = unsentLineCount(helping ? activeOrder.items?.filter(item => item.added_by_user_id === user.id) : activeOrder?.items);
@@ -1216,8 +1389,12 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   return { 
     activeCategory, activeOrder, activeTab, allItems, browsingCounterOrders, browsingTables, calls, canCheckout,
     cancelReasons, cancelRequest, closeCancelReason, confirmCancelReason, loadCancelReasons,
+    canPrintPrecheck, dishComments, dishCommentsFor, loadDishComments, unsentDishCount,
     setTakeawayMode, takeawayMode, toggleItemTakeaway,
     activeGuest, addGuest, guestCount, guestTab, moveItemGuest, pickGuest,
+    assignmentWaiters, cancelOrder, cancelTableOrder, cancellingOrderId, changeTableWaiter, changingWaiter,
+    editItemNote, favoriteItems, loadAssignmentWaiters, setGuestCount,
+    savingMoney, setOrderDiscount, setOrderPrepayment, unmergeTables,
     moveOrderToTable, newOrderMode, selectTableOrder, splitGuestToNewOrder, startNewTableOrder,
     tableOrders: tableOrders.filter(order => order.table_id === selectedTable?.id),
     categories, changeOrderType, checkoutModalOpen, compactMenu, connected, createCounterOrder,

@@ -7,6 +7,8 @@ import { useLanguage } from '../context/LanguageContext';
 import { posLabel } from '../utils/posLabels';
 import { tableDisplayName } from '../utils/tableDirectory';
 import ThemePickerModal from './ThemePickerModal';
+import JavaPosMark from './JavaPosMark';
+import { STAFF_BRAND } from '../utils/brand';
 import { useNavigationOverlay } from '../hooks/useNavigationOverlay';
 import {
   Palette,
@@ -42,14 +44,18 @@ export const Navbar = ({
             }}
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group min-w-0 shrink"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-              <img src="/dunyo-logo-128.webp" alt={label('Dunyo Choyxonasi logotipi')} className="w-full h-full object-contain" />
-            </div>
+            {user ? (
+              <JavaPosMark className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl group-hover:scale-105 transition-transform" />
+            ) : (
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
+                <img src="/dunyo-logo-128.webp" alt={label('Dunyo Choyxonasi logotipi')} className="w-full h-full object-contain" />
+              </div>
+            )}
             <div className="min-w-0">
               {/* Telefonda nom bitta qatorda qoladi — ilgari ikkiga bo'linib,
                   yuqori panel siqilib ketardi. */}
               <span className="app-navbar-brand block truncate font-extrabold text-sm sm:text-lg tracking-tight bg-gradient-to-r from-white via-white/95 to-amber-400 bg-clip-text text-transparent">
-                {label('Dunyo Choyxonasi')}
+                {user ? STAFF_BRAND.name : label('Dunyo Choyxonasi')}
               </span>
               {tableInfo ? (
                 <div className="text-[11px] text-amber-400 font-bold flex items-center gap-1 whitespace-nowrap">

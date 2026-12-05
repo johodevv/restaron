@@ -326,7 +326,9 @@ class OrderPaymentService:
         discount_pct = (discount / subtotal * 100.0) if subtotal > 0 else 0.0
         user_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
         max_cashier_discount = getattr(app_settings, "MAX_CASHIER_DISCOUNT_PERCENT", 10.0)
-        if user_role == "cashier" and discount_pct > max_cashier_discount:
+        # O12: admin buyurtmaga oldindan bergan chegirma kassirning to'lov oynasida o'zgarmasa, uning chegarasi tekshirilmaydi.
+        saved_discount = money(order.discount)
+        if user_role == "cashier" and discount_pct > max_cashier_discount and discount != saved_discount:
             raise HTTPException(
                 status_code=403,
                 detail=f"Kassir uchun ruxsat etilgan maksimal chegirma {max_cashier_discount}% (kiritilgan: {round(discount_pct, 1)}%)",
@@ -347,6 +349,8 @@ class OrderPaymentService:
         order.subtotal = subtotal
         order.service_fee_percent = fee_pct
         order.service_fee_amount = fee_amount
+        if discount != saved_discount:
+            order.discount_percent = None  # to'lov oynasida summa qo'lda o'zgardi
         order.discount = discount
         order.total = total
         order.is_paid = True

@@ -3,6 +3,8 @@
 - «Разделить заказ по гостям»: chosen guests leave for a separate order on the same table (admin / cashier).
 - «Перенести гостя на другой стол»: chosen guests go to another table as a separate order (admin / cashier / waiter).
 - «Перенести на другой стол»: the whole order goes to another table (admin / cashier / waiter).
+- O12 «Разделить столы»: undo «Объединить столы» — the guests that came with a merged table go back to it as their
+  own order (admin / cashier).
 
 Dishes keep their kitchen history; money moves with the dishes and both orders are recalculated.
 """
@@ -13,6 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, func
 
 from app.core.audit import log_audit_event
+from app.models.audit_log import AuditLog
 from app.core.precheck import ensure_not_prechecked
 from app.core.transactions import lock_rows
 from app.models.order import Order, OrderItem, OrderStatus
@@ -68,7 +71,7 @@ class OrderSplitService:
             raise HTTPException(409, "Tanlangan mehmonlarda taom yo'q")
         return guests, moving
 
-    async def _split_off(self, order, moving, guests, table, user, action):
+    async def _split_off(self, order, moving, guests, table, user, action, extra=None):
         if len(moving) == len(order.items):
             raise HTTPException(409, "Buyurtmada kamida bitta mehmon qolishi kerak")
         if (order.discount or 0) or (order.advance_amount or 0):
@@ -100,7 +103,8 @@ class OrderSplitService:
         await log_audit_event(self.db, order.restaurant_id, action, user=user, entity_type='order', entity_id=order.id,
                               details=dict(order_id=order.id, new_order_id=new.id, guests=guests,
                                            from_table_id=order.table_id, to_table_id=table.id,
-                                           moved_item_ids=[item.id for item in moving], amount=new.total))
+                                           moved_item_ids=[item.id for item in moving], amount=new.total,
+                                           **(extra or {})))
         return new
 
     async def _free_if_empty(self, table):
@@ -163,3 +167,35 @@ class OrderSplitService:
         orders = [order.id] if moved_id == order.id else [order.id, moved_id]
         responses = await self._finish(orders, [source_table, target])
         return {'order': responses[0], 'new_order': responses[-1] if moved_id != order.id else None}
+
+    async def _merged_guests(self, order, source_order_id):
+        """The latest table merged into this order whose dishes are still here, and the guests they belong to now."""
+        query = select(Order).where(Order.merged_into_order_id == order.id, Order.status == OrderStatus.CANCELLED)
+        if source_order_id:
+            query = query.where(Order.id == source_order_id)
+        current = {item.id: item.guest_number or 1 for item in order.items}
+        for source in (await self.db.scalars(query.order_by(Order.id.desc()))).all():
+            record = await self.db.scalar(select(AuditLog).where(
+                AuditLog.action == 'table_accounts_merged', AuditLog.entity_type == 'order',
+                AuditLog.entity_id == str(source.id)).order_by(AuditLog.id.desc()).limit(1))
+            moved = (record.details or {}).get('moved_item_ids') or [] if record else []
+            guests = sorted({current[item_id] for item_id in moved if item_id in current})
+            if guests:
+                return source, guests
+        raise HTTPException(409, "Bu hisobga qo'shilgan stol yo'q yoki uning taomlari allaqachon ko'chirilgan")
+
+    async def unmerge_tables(self, order_id, source_order_id, user):
+        """«Разделить столы»: the merged table's guests (with whatever they ordered since) get their own bill back."""
+        order = await self._open_order(order_id)
+        source, guests = await self._merged_guests(order, source_order_id)
+        source_table = await self.db.get(Table, order.table_id)
+        if (source_table.deposit_amount or 0) > 0:
+            raise HTTPException(409, "Stolda avans bor. Ajratishdan oldin avansni kassada to'g'rilang")
+        target = await self._target_table(order, source.table_id)
+        _, moving = self._guest_items(order, guests)
+        new = await self._split_off(order, moving, guests, target, user, 'table_accounts_unmerged',
+                                    extra=dict(source_order_id=source.id))
+        new.waiter_id = source.waiter_id or new.waiter_id
+        target.status = TableStatus.OCCUPIED
+        responses = await self._finish([order.id, new.id], [target])
+        return {'order': responses[0], 'new_order': responses[1]}

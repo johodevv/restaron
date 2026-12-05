@@ -1,0 +1,175 @@
+/* S10: the AliPos admin till. Colours and light/dark come from alipos.css (.ap). */
+.till-body { flex: 1; min-height: 0; display: flex; }
+.till-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.till-space { flex: 1; }
+
+.till-rail { flex: none; width: 84px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 6px; overflow-y: auto; background: var(--ap-card); border-right: 1px solid var(--ap-ln); }
+.till-tab { position: relative; flex: none; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 2px; border-radius: 14px; font-size: 11px; font-weight: 700; text-align: center; line-height: 1.2; overflow-wrap: anywhere; color: var(--ap-mu); }
+.till-tab[aria-current="page"], .till-tab[aria-pressed="true"] { background: var(--ap-ac); color: var(--ap-acink); }
+.till-tab:disabled { opacity: .5; }
+.till-count { position: absolute; top: 4px; right: 10px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 99px; background: var(--ap-bad); color: #fff; font: 800 11px/18px ui-monospace, Consolas, monospace; font-style: normal; text-align: center; }
+.till-rail .ap-ib { align-self: center; }
+
+.till-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px 6px; }
+.till-search { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 13px; border: 1px solid var(--ap-ln); background: var(--ap-card); }
+.till-search input { min-width: 0; width: 220px; background: transparent; color: var(--ap-tx); font-size: 15px; outline: none; }
+.till-search button { min-width: 32px; min-height: 32px; display: flex; align-items: center; justify-content: center; }
+
+.till-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 8px; }
+.till-zones { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; }
+.till-zones .ap-pill { flex: none; }
+.till-scopes { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 15px; background: var(--ap-card); }
+.till-scopes button { min-height: 40px; padding: 0 12px; border-radius: 12px; font-size: 13px; font-weight: 700; color: var(--ap-mu); }
+.till-scopes button span { margin-left: 2px; opacity: .75; font-size: 11px; }
+.till-scopes button[aria-pressed="true"] { background: var(--ap-soft); color: var(--ap-softink); }
+
+.till-zline { display: flex; align-items: center; gap: 10px; margin: 12px 2px 8px; font: 800 11px ui-monospace, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ap-mu); }
+.till-zline i { flex: 1; height: 1px; background: var(--ap-ln); }
+.till-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 9px; }
+.till-card { min-width: 0; display: flex; flex-direction: column; border-radius: 18px; background: var(--ap-card); box-shadow: 0 1px 3px #0001; overflow: hidden; }
+.till-card--busy { background: var(--ap-ac); color: var(--ap-acink); }
+.till-card--pre { background: var(--ap-pre); color: #fff; }
+.till-card--reserved { border: 2px dashed var(--ap-pre); }
+.till-card--maintenance { border: 2px dashed var(--ap-ln); opacity: .6; }
+.till-card-open { flex: 1; min-height: 96px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 11px 12px; text-align: left; }
+.till-card-open:disabled { cursor: default; }
+.till-card-open b { font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+.till-card-open em { display: flex; align-items: center; gap: 4px; max-width: 100%; font-size: 12px; font-style: normal; overflow-wrap: anywhere; opacity: .9; }
+.till-card-open strong { margin-top: auto; font: 800 19px ui-monospace, Consolas, monospace; }
+.till-card-open strong small { font-size: 11px; font-weight: 600; }
+.till-card .ap-state { margin-top: auto; }
+.till-acts { display: flex; gap: 2px; padding: 3px 6px 6px; border-top: 1px solid #ffffff40; }
+.till-acts button { min-width: 38px; min-height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 11px; }
+.till-acts button:hover:not(:disabled) { background: #ffffff2b; }
+.till-acts button:disabled { opacity: .45; }
+
+.till-foot { flex: none; display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--ap-ln); background: var(--ap-card); font-size: 13px; }
+.till-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--ap-mu); }
+.till-legend i { width: 12px; height: 12px; border-radius: 4px; background: var(--ap-ac); }
+.till-legend--pre i { background: var(--ap-pre); }
+
+.till-shift { max-width: 520px; width: 100%; }
+.till-shift .ap-card b { display: block; font-size: 20px; }
+.till-shift .ap-settings b { display: inline; font-size: inherit; }
+.till-amount { font: 800 28px ui-monospace, Consolas, monospace; }
+.ap-dialog[data-testid="till-cancel-dialog"] { text-align: left; }
+
+/* S11: the order screen — the bill, the menu, «Избранное» and the bottom bar. */
+.till-order { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.till-switch { display: none; }
+.till-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 310px minmax(0, 1fr) 176px; grid-template-rows: minmax(0, 1fr); }
+.till-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.till-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.till-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--ap-card); border-right: 1px solid var(--ap-ln); overflow-y: auto; }
+.till-ohead { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--ap-ln); }
+.till-ohead h1 { font-size: 17px; font-weight: 800; line-height: 1.2; }
+.till-ohead .ap-ib { background: var(--ap-bg); }
+.till-ometa { min-width: 0; max-width: 45%; text-align: right; }
+.till-ometa .ap-sub svg { display: inline; margin-right: 3px; vertical-align: -1px; }
+.till-number { max-width: 100%; min-height: 28px; display: inline-flex; align-items: center; gap: 4px; font: 700 11px ui-monospace, Consolas, monospace; text-transform: uppercase; color: var(--ap-softink); overflow: hidden; white-space: nowrap; }
+.till-side .ap-banner { margin: 6px 8px 0; }
+.till-unlock { flex: none; min-height: 36px; padding: 0 8px; font-weight: 800; text-decoration: underline; }
+.till-knote { flex: none; display: flex; gap: 6px; padding: 6px 12px 0; font-size: 12px; font-weight: 700; color: var(--ap-softink); overflow-wrap: anywhere; }
+.till-knote svg { flex: none; margin-top: 2px; }
+
+.till-lines { flex: 1; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px; }
+.till-ghead { width: 100%; min-height: 32px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; padding: 0 8px; border-radius: 8px; background: var(--ap-soft); color: var(--ap-softink); font: 800 11px ui-monospace, Consolas, monospace; text-transform: uppercase; }
+.till-ghead[aria-pressed="true"] { background: var(--ap-ac); color: var(--ap-acink); }
+.till-line { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 7px; padding: 6px 7px; border-bottom: 1px solid var(--ap-ln); border-radius: 8px; text-align: left; font-size: 14px; }
+.till-line[aria-pressed="true"] { background: var(--ap-soft); box-shadow: inset 0 0 0 2px var(--ap-ac); }
+.till-line > svg { flex: none; color: var(--ap-pre); }
+.till-line > i { flex: none; width: 7px; height: 7px; margin: 0 4px; border-radius: 50%; background: var(--ap-ac); }
+.till-line em { display: block; font-size: 12px; font-style: normal; color: var(--ap-mu); }
+.till-line em.till-note { color: var(--ap-softink); }
+.till-line .ap-tag { display: inline-flex; margin-left: 5px; vertical-align: middle; }
+.till-q { flex: none; padding: 0 5px; border-radius: 6px; background: var(--ap-soft); font-size: 12px; font-weight: 700; }
+.till-line b { flex: none; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.till-sums { flex: none; padding: 2px 12px; border-top: 1px solid var(--ap-ln); }
+.till-kv { width: 100%; min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--ap-ln); text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
+.till-kv span { display: flex; align-items: center; gap: 6px; }
+button.till-kv { min-height: 34px; }
+.till-pct { padding: 0 6px; border-radius: 6px; background: var(--ap-soft); font-size: 11px; font-style: normal; font-weight: 700; }
+.till-kv--big { border-bottom: 0; font-size: 18px; font-weight: 800; }
+button.till-kv--big { min-height: 44px; }
+.till-tools { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 8px; }
+.till-tools button { height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--ap-bg); font-size: 12px; font-weight: 800; }
+.till-tools button[aria-pressed="true"] { background: var(--ap-ac); color: var(--ap-acink); }
+
+.till-menu { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.till-mhead { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 10px; }
+.till-mhead .ap-crumb { text-transform: uppercase; }
+.till-mhead .till-search input { width: 100%; }
+.till-menu .ap-scroll { padding: 0 10px 12px; }
+.till-mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 9px; }
+.till-cat { position: relative; min-width: 0; min-height: 108px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 2px; padding: 10px; border-radius: 14px; color: #fff; text-align: left; overflow: hidden; }
+.till-cat img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .4; }
+.till-cat b { position: relative; font-size: 15px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.till-cat em { position: relative; font-size: 12px; font-style: normal; opacity: .85; }
+.till-cat--1 { background: linear-gradient(135deg, #2e7d52, #14402a); }
+.till-cat--2 { background: linear-gradient(135deg, #a86b1f, #4f2f0c); }
+.till-cat--3 { background: linear-gradient(135deg, #7a3b8f, #35173f); }
+.till-cat--4 { background: linear-gradient(135deg, #a63d36, #471512); }
+.till-cat--5 { background: linear-gradient(135deg, #23708a, #0e2f3b); }
+.till-cat--6 { background: linear-gradient(135deg, #5c5a70, #26252f); }
+
+.till-fav { min-height: 0; display: flex; flex-direction: column; gap: 7px; padding: 8px; border-left: 1px solid var(--ap-ln); }
+.till-fav h2 { flex: none; padding: 12px 8px; border-radius: 11px; background: var(--ap-card); text-align: center; font-size: 13px; font-weight: 800; }
+.till-favlist { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.till-favlist button { flex: none; min-height: 52px; padding: 8px 10px; border-radius: 11px; background: var(--ap-card); text-align: left; }
+.till-favlist b { display: block; font-size: 13px; font-weight: 800; overflow-wrap: anywhere; }
+.till-favlist em { display: block; font-size: 12px; font-style: normal; color: var(--ap-mu); }
+.ap .till-narrow-only { display: none; }
+
+.till-obar { position: relative; flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--ap-card); border-top: 1px solid var(--ap-ln); }
+.till-btn { min-width: 48px; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; border-radius: 14px; background: var(--ap-soft); color: var(--ap-softink); font-weight: 800; }
+.till-btn--pay { background: var(--ap-ac); color: var(--ap-acink); min-width: 190px; }
+.till-btn--pay b { font: 800 16px ui-monospace, Consolas, monospace; }
+.till-fresh { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--ap-ac); color: var(--ap-acink); font-size: 11px; font-style: normal; line-height: 20px; }
+.till-notice { position: absolute; left: 10px; right: 10px; bottom: calc(100% + 4px); padding: 7px 11px; border-radius: 11px; background: var(--ap-card); box-shadow: 0 4px 18px #0003; font-size: 12px; font-weight: 700; pointer-events: none; z-index: 2; }
+
+.till-card--new { min-height: 130px; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--ap-ac); color: var(--ap-softink); }
+/* Every tapped dish saves: the notice floats, so the bill and the menu do not jump. A failure keeps its own bar. */
+.till .ap-saving { position: fixed; z-index: 30; left: 50%; bottom: 76px; transform: translateX(-50%); border-radius: 11px; box-shadow: 0 4px 18px #0003; pointer-events: none; }
+.till-form { display: flex; flex-direction: column; gap: 10px; }
+.ap-quick.till-quick { grid-template-columns: repeat(4, 1fr); }
+.till .ap-dialog { max-width: 440px; text-align: left; }
+.till .ap-dialog > p:not([class]) { text-align: center; }
+
+/* On the till the windows from the bottom of a phone stand in the middle. */
+@media (min-width: 641px) {
+  .till .ap-veil { justify-content: center; padding: 18px; }
+  .till .ap-sheet { border-radius: 22px; }
+}
+@media (max-width: 1100px) {
+  .till-cols { grid-template-columns: 290px minmax(0, 1fr); }
+  .till-fav { display: none; }
+  .ap .till-narrow-only { display: flex; }
+}
+@media (max-width: 760px) {
+  .till-switch { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px 8px; }
+  .till-switch button { min-height: 44px; border-radius: 12px; background: var(--ap-card); font-weight: 800; }
+  .till-switch button[aria-pressed="true"] { background: var(--ap-ac); color: var(--ap-acink); }
+  .till-cols { grid-template-columns: minmax(0, 1fr); }
+  .till-order[data-view="menu"] .till-side, .till-order[data-view="order"] .till-menu { display: none; }
+  .till-obar { gap: 5px; padding: 6px; }
+  .till-obar .till-space { display: none; }
+  .till-btn { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+  .till-btn:not(.till-btn--pay) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The sum stands under the word: on one line a six-figure bill does not fit a phone. */
+  .till-btn--pay { flex: 3 1 0; min-width: 0; flex-direction: column; gap: 0; font-size: 12px; line-height: 1.25; }
+  .till-btn--pay svg { display: none; }
+}
+
+@media (max-width: 640px) {
+  .till-body { flex-direction: column-reverse; }
+  .till-rail { width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-top: 1px solid var(--ap-ln); }
+  .till-rail { gap: 2px; padding: 6px 4px; }
+  .till-tab { flex: 1 1 0; min-width: 44px; font-size: 9.5px; overflow: hidden; }
+  .till-tab--mode { display: none; } /* also on «Смена» */
+  .till-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .till-rail .till-space { display: none; }
+  .till-rail .ap-ib { flex: none; }
+  .till-search, .till-search input { width: 100%; }
+}

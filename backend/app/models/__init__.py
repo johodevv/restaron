@@ -39,3 +39,4 @@ __all__ = [
 
 
 from app.models.cancel_reason import CancelReason
+from app.models.dish_comment import DishComment

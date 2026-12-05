@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { applyTheme, normalizeStaffColor, STAFF_COLOR_KEY } from '../utils/brand';
 
 export const ALL_THEMES = [
   { id: 1, slug: 'elegant-dark', name: 'Elegant Dark', icon: '✨', primary: '#D4AF37', bg: '#0b0b14' },
@@ -21,10 +22,15 @@ export const ThemeProvider = ({ children }) => {
     'fresh-green'
   ]);
 
+  // B2: staff screens follow the JavaPos colour chosen on this device; the guest theme is kept apart.
+  const [staffSide, setStaffSide] = useState(false);
+  const [staffColor, setStaffColor] = useState(() => normalizeStaffColor(localStorage.getItem(STAFF_COLOR_KEY)));
+
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', currentTheme);
+    applyTheme(document.documentElement, { staff: staffSide, color: staffColor, guestTheme: currentTheme });
     localStorage.setItem('restaron_theme', currentTheme);
-  }, [currentTheme]);
+    localStorage.setItem(STAFF_COLOR_KEY, staffColor);
+  }, [currentTheme, staffSide, staffColor]);
 
   const setTheme = (slug) => {
     setCurrentTheme(slug);
@@ -44,6 +50,10 @@ export const ThemeProvider = ({ children }) => {
         setActiveThemes,
         toggleBetweenActive,
         allThemes: ALL_THEMES,
+        staffSide,
+        setStaffSide,
+        staffColor,
+        setStaffColor,
       }}
     >
       {children}

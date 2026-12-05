@@ -30,7 +30,7 @@ test('a Cloudflare 1033 page names the server computer, and a later reply clears
 test('a tunnel 502 says the program stopped and keeps the unknown-result warning for writes', async t => {
   setup(t, async () => cloudflare(502));
   await assert.rejects(api.post('/orders/1/send-to-kitchen', {}), error =>
-    error.reason === 'server_app_down' && /RestAron dasturi javob bermayapti/.test(error.message) &&
+    error.reason === 'server_app_down' && /JavaPos dasturi javob bermayapti/.test(error.message) &&
     /Natija noma.lum/.test(error.message));
   assert.equal(connectionMonitor.getState().reason, 'server_app_down');
   connectionMonitor.noteContact();

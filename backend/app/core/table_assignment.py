@@ -23,7 +23,7 @@ from app.core.audit import log_audit_event
 
 CLAIM_SECONDS = 120
 _resource_id = TypeAdapter(int)
-_ITEM_CHANGE = re.compile(r'/orders/[^/]+/items/[^/]+/(?:quantity|delta|weight|size|takeaway)$')
+_ITEM_CHANGE = re.compile(r'/orders/[^/]+/items/[^/]+/(?:quantity|delta|weight|size|takeaway|note)$')
 _ITEM_DELETE = re.compile(r'/orders/[^/]+/items/[^/]+$')
 
 

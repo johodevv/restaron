@@ -125,7 +125,7 @@ export const DeveloperDashboard = () => {
             <span>{ui("Developer / Superadmin Paneli")}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            {ui("RestAron Ekosistemasi 🌐")}
+            {ui("JavaPos Ekosistemasi 🌐")}
           </h1>
           <p className="text-xs text-theme-muted mt-1">
             {ui("Barcha ulangan restoranlar aylanmasi, komissiyalar monitoringi va tizim nazorati.")}

@@ -17,7 +17,7 @@ const transportMessages = {
 // What a proxy error in front of RestAron means for staff (see utils/connectionStatus.js).
 const gatewayMessages = {
   server_offline: "Server kompyuteri bilan aloqa yo'q: kompyuter o'chiq yoki unda internet yo'q.",
-  server_app_down: 'Server kompyuteri yoniq, lekin RestAron dasturi javob bermayapti.',
+  server_app_down: 'Server kompyuteri yoniq, lekin JavaPos dasturi javob bermayapti.',
   server_slow: 'Server juda sekin javob beryapti.',
 };
 

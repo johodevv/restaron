@@ -187,7 +187,6 @@ export const LanguageProvider = ({ children }) => {
 
   useEffect(() => {
     document.documentElement.lang = { uz: 'uz-Latn', oz: 'uz-Cyrl', ru: 'ru', en: 'en' }[lang];
-    document.title = formatUiLabel('Dunyo Choyxonasi — Rasmiy Menyu', lang);
   }, [lang]);
   const ui = React.useCallback((text, ...values) => formatUiLabel(text, lang, ...values), [lang]);
 

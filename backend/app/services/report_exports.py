@@ -27,7 +27,9 @@ LABELS={'cumulative_share':'Jamlangan ulush (%)','abc':'ABC','xyz':'XYZ','variat
     'cash_amount':'Naqd','card_amount':'Karta','opened_at':'Ochilish vaqti','closed_at':'Yopilish vaqti',
     'counted_cash':'Sanalgan naqd','cash_difference':'Kassa farqi','is_closed':'Yopilgan','items':'Taomlar',
     'details':'Tafsilot','entity_type':'Obyekt turi','entity_id':'Obyekt raqami','identity':'Tarixiy identifikator',
-    'order_type':'Buyurtma turi','id':'Raqam'}
+    'order_type':'Buyurtma turi','id':'Raqam','shift_number':'Smena raqami','payment_method':'To‘lov usuli',
+    'status':'Holat','guests_count':'Mehmonlar','cancelled_amount':'Bekor summasi','cancelled_by':'Bekor qilgan',
+    'cancelled_count':'Bekor qilinganlar','debt_count':'Qarzli buyurtmalar','category':'Kategoriya'}
 
 
 def display(value):

@@ -3,9 +3,12 @@ import PrinterStatusBanner from '../../components/PrinterStatusBanner';
 import PrinterStatusPanel from '../../components/PrinterStatusPanel';
 import PrinterConnectionWarning from '../../components/PrinterConnectionWarning';
 import React, { useState, useEffect } from 'react';
+import CancelReasonsSettings from './CancelReasonsSettings';
+import DishCommentsSettings from './DishCommentsSettings';
 import api from '../../utils/api';
 import ReceiptStyleSettings, { receiptAppearance } from '../../components/ReceiptStyleSettings';
 import {
+  Ban,
   Settings,
   Percent,
   Printer,
@@ -82,7 +85,7 @@ const Toggle = ({ checked, onChange, label, description, icon: Icon, color = 'th
 );
 
 const SETTINGS_PAGES = [
-  ['restaurant', 'Restoran'], ['service', 'Xizmat va kassa'], ['receipt', 'Chek ko‘rinishi'],
+  ['restaurant', 'Restoran'], ['service', 'Xizmat va kassa'], ['cancel', 'Bekor qilish sabablari'], ['comments', 'Tayyor izohlar'], ['receipt', 'Chek ko‘rinishi'],
   ['printers', 'Printer va oshxona'], ['permissions', 'QR va imkoniyatlar'], ['telegram', 'Telegram'], ['sms', 'SMS'],
 ];
 const SettingsSection = ({ section, active, title, icon: Icon, children, accentColor = 'text-theme-primary' }) => (
@@ -623,6 +626,14 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         </div>
       </SettingsSection>
 
+      <SettingsSection section="cancel" active={settingsPage} title={ui("Bekor qilish sabablari")} icon={Ban}>
+        <CancelReasonsSettings restaurantId={restaurantId} active={settingsPage === 'cancel'} />
+      </SettingsSection>
+
+      <SettingsSection section="comments" active={settingsPage} title={ui("Tayyor izohlar")} icon={MessageSquare}>
+        <DishCommentsSettings restaurantId={restaurantId} active={settingsPage === 'comments'} />
+      </SettingsSection>
+
       {/* ─── Section 3: Xprinter (Thermal Printer) ────────────────────── */}
       <SettingsSection section="receipt" active={settingsPage} title={ui("🖨️ Xprinter Termoprinter Sozlamalari")} icon={Printer} accentColor="text-blue-400">
         <ReceiptStyleSettings value={receiptStyles} onChange={setReceiptStyles} paperWidth={printerPaperWidth} restaurantId={restaurantId} header={receiptHeader} footer={receiptFooter} />
@@ -717,7 +728,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                   </label>
                   <input
                     type="text"
-                    placeholder={ui("Masalan: RestAron Chorsu")}
+                    placeholder={ui("Masalan: Dunyo Chorsu")}
                     value={receiptHeader}
                     onChange={(e) => setReceiptHeader(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-blue-400"
@@ -765,7 +776,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                   </label>
                   <input
                     type="text"
-                    placeholder={ui("Masalan: Wi-Fi: RestAron_Guest | Parol: 88889999")}
+                    placeholder={ui("Masalan: Wi-Fi: Dunyo_Guest | Parol: 88889999")}
                     value={receiptWifiPass}
                     onChange={(e) => setReceiptWifiPass(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-theme-border text-xs text-white font-mono focus:outline-none focus:border-blue-400"

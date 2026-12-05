@@ -240,6 +240,7 @@ def _sync_schema_migrations(sync_conn):
             ("delivery_fee_mode", "VARCHAR(12)"),
             ("service_fee_fixed", "FLOAT NOT NULL DEFAULT 0"),
             ("merged_into_order_id", "INTEGER"),
+            ("discount_percent", "FLOAT"),
             ("version", "INTEGER NOT NULL DEFAULT 1"),
             ("advance_amount", "FLOAT NOT NULL DEFAULT 0"),
             ("order_type", "VARCHAR(50) DEFAULT 'table'"),

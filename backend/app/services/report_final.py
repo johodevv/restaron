@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload, load_only
 
 from app.core.money import decimal, money_sum
 from app.core.payment_reports import ensure_sqlite_snapshot
-from app.core.timeutil import to_uz, uz_day_bounds_utc, format_uz
+from app.core.timeutil import to_uz, format_uz
 from app.models.audit_log import AuditLog
 from app.models.order import Order, OrderStatus
 from app.models.receipt import ReceiptArchive, ShiftReport
@@ -29,6 +29,7 @@ TITLES = {
     'payments': ('To‘lovlar', 'Оплаты', 'Payments'),
     'days': ('Kunlar', 'По дням', 'By day'),
     'weekdays': ('Hafta kunlari', 'По дням недели', 'By weekday'),
+    'weekday-dishes': ('Taomlar hafta kunlari bo‘yicha', 'Продукты по дням недели', 'Dishes by weekday'),
     'tables': ('Stollar', 'Столы', 'Tables'),
     'zones': ('Zonalar', 'Залы', 'Halls'),
     'dishes': ('Taomlar', 'Блюда', 'Dishes'),
@@ -54,9 +55,8 @@ ORDER_TYPES = {'all': None, 'table': ('table', 'dine_in'), 'takeaway': ('takeawa
 ORDER_TYPE_NAMES = {'table': 'В зале', 'dine_in': 'В зале', 'takeaway': 'С собой', 'delivery': 'Доставка'}
 CANCEL_ACTIONS = ('delete_kitchen_item', 'cancel_kitchen_item_qty', 'order_cancelled', 'item_removed')
 WEEKDAYS = ('Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье')
-# ABC: share of revenue (cumulative), XYZ: coefficient of variation of daily quantity.
-ABC_LIMITS = (Decimal(80), Decimal(95))
-XYZ_LIMITS = (10.0, 25.0)
+# ABC: share of revenue (cumulative), XYZ: coefficient of variation of the daily (weekly) quantity.
+# The limits are report settings (O14, `report_analysis.report_options`): AliPos A 80 / B 15 / C 5, X 10 / Y 25.
 
 
 def local_days(start, end):
@@ -70,16 +70,24 @@ def local_days(start, end):
     return days
 
 
-def abc_xyz_rows(service, orders, receipts, start, end, warnings):
-    """ABC by sales share, XYZ by how steadily the dish sells day to day."""
-    totals = service.dishes(orders, receipts, warnings)
-    days = local_days(start, end)
+def abc_xyz_rows(service, orders, receipts, start, end, warnings, options=None):
+    """ABC by sales share, XYZ by how steadily the dish sells from day to day (or week to week).
+
+    O14 settings: categories, «Вариация» day|week, ABC limits A/B (C is the rest), XYZ limits X/Y."""
+    from app.services.report_analysis import category_filter, report_options
+    options = report_options(options)
+    keep = category_filter(options, warnings)
+    a, b, x, y = options['abc_a'], options['abc_b'], options['xyz_x'], options['xyz_y']
+    weekly = options['variation'] == 'week'
+    bucket = (lambda day: tuple(day.isocalendar())[:2]) if weekly else (lambda day: day)
+    totals = service.dishes(orders, receipts, warnings, keep)
+    days = list(dict.fromkeys(bucket(day) for day in local_days(start, end)))
     by_day = defaultdict(list)
     for order in orders:
-        by_day[to_uz(order.closed_at).date()].append(order)
+        by_day[bucket(to_uz(order.closed_at).date())].append(order)
     daily = defaultdict(dict)
     for day, values in by_day.items():
-        for row in service.dishes(values, receipts, set()):
+        for row in service.dishes(values, receipts, set(), keep):
             daily[(row['name'], row['unit'])][day] = decimal(row['quantity']) if row['quantity'] is not None else None
     known = [r for r in totals if r['sales_amount'] is not None]
     revenue = money_sum(r['sales_amount'] for r in known)
@@ -89,7 +97,7 @@ def abc_xyz_rows(service, orders, receipts, start, end, warnings):
         share = decimal(row['sales_amount']) / decimal(revenue) * 100 if revenue else Decimal(0)
         before = cumulative
         cumulative += share
-        abc = 'A' if before < ABC_LIMITS[0] else 'B' if before < ABC_LIMITS[1] else 'C'
+        abc = 'A' if before < Decimal(str(a)) else 'B' if before < Decimal(str(a + b)) else 'C'
         series = daily[(row['name'], row['unit'])]
         xyz = variation = None
         if row['quantity'] is not None and None not in series.values():
@@ -97,7 +105,7 @@ def abc_xyz_rows(service, orders, receipts, start, end, warnings):
             mean = sum(values) / len(values)
             if mean:
                 variation = math.sqrt(sum((v - mean) ** 2 for v in values) / len(values)) / mean * 100
-                xyz = 'X' if variation <= XYZ_LIMITS[0] else 'Y' if variation <= XYZ_LIMITS[1] else 'Z'
+                xyz = 'X' if variation <= x else 'Y' if variation <= y else 'Z'
         rows.append({**row, 'sales_share': amount(share), 'cumulative_share': amount(cumulative), 'abc': abc,
                      'variation': None if variation is None else amount(variation), 'xyz': xyz,
                      'group': abc + (xyz or '?')})
@@ -105,9 +113,16 @@ def abc_xyz_rows(service, orders, receipts, start, end, warnings):
         warnings.add('Savdo summasi yo‘q eski taomlar ABC tahliliga kiritilmadi.')
     if any(r['xyz'] is None for r in rows):
         warnings.add('Miqdori aniq bo‘lmagan taomlarda XYZ guruhi aniqlanmadi.')
-    if len(days) < 7:
+    if weekly and len(days) < 4:
+        warnings.add('Hafta bo‘yicha XYZ uchun kamida 4 haftalik davr tavsiya etiladi.')
+    elif not weekly and len(days) < 7:
         warnings.add('XYZ barqarorligi uchun kamida 7 kunlik davr tavsiya etiladi.')
-    warnings.add('ABC: savdo ulushi 80% gacha A, 95% gacha B, qolgani C. XYZ: kunlik miqdor o‘zgaruvchanligi 10% gacha X, 25% gacha Y, undan ko‘p Z.')
+    if weekly:
+        warnings.add('Hafta bo‘yicha: davr chetidagi to‘liq bo‘lmagan haftalar ham hisobga olinadi.')
+    c = round(100 - a - b, 2)
+    unit = 'haftalik' if weekly else 'kunlik'
+    warnings.add(f'ABC: tushumning birinchi {a:g}% i A, keyingi {b:g}% i B, qolgan {c:g}% i C. '
+                 f'XYZ: {unit} miqdor o‘zgaruvchanligi {x:g}% gacha X, {y:g}% gacha Y, undan ko‘p Z.')
     return rows
 
 
@@ -145,27 +160,25 @@ class FinalReportService:
             raise HTTPException(413, 'Hisobot juda katta. Davrni toraytiring.')
         return rows
 
-    async def period(self, rid, mode, from_at, to_at):
+    async def period(self, rid, mode, from_at, to_at, shift_number=None):
+        """(start, end, shift): «По фильтру» is a period; «По сменам» one shift — the open one unless a number is given."""
         if mode == 'filter':
             if not from_at or not to_at:
                 raise HTTPException(422, 'Filtr uchun davrning ikkala chegarasi kerak')
-            return report_period(from_at=from_at, to_at=to_at)
+            return (*report_period(from_at=from_at, to_at=to_at), None)
         if mode != 'shift':
             raise HTTPException(400, 'Noma’lum rejim')
-        # The open shift started when the last Z report closed the previous one (as in the shift report).
-        last = await self.db.scalar(select(ShiftReport).where(
-            ShiftReport.restaurant_id == rid, ShiftReport.report_type == 'z_report', ShiftReport.is_closed == True)
-            .order_by(ShiftReport.created_at.desc()).limit(1))
-        start = last.closed_at if last and last.closed_at else uz_day_bounds_utc()[0]
-        start = start.replace(tzinfo=None) if start.tzinfo is None else start.astimezone(timezone.utc).replace(tzinfo=None)
-        return start, datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=1)
+        from app.services.report_shifts import shift_period
+        return await shift_period(self.db, rid, shift_number)
 
-    async def build(self, restaurant_id, user, mode='shift', from_at=None, to_at=None, order_type='all'):
-        from app.services.report_catalog import ReportCatalogService
+    async def build(self, restaurant_id, user, mode='shift', from_at=None, to_at=None, order_type='all', shift_number=None):
+        from app.services.report_catalog import ReportCatalogService, payment_method_of
+        from app.services.report_shifts import public
         if order_type not in ORDER_TYPES:
             raise HTTPException(400, 'Noma’lum buyurtma turi')
         rid = scope(user, restaurant_id)
-        start, end = await self.period(rid, mode, from_at, to_at)
+        start, end, shift = await self.period(rid, mode, from_at, to_at, shift_number)
+        closed_shift = shift is not None and not shift['is_open']
         await ensure_sqlite_snapshot(self.db)
         types = ORDER_TYPES[order_type]
         warnings, notes = set(), set()
@@ -206,13 +219,18 @@ class FinalReportService:
             warnings.add('Ayrim eski bekor qilishlarda summa qayd etilmagan; bekor summasi to‘liq emas.')
 
         # «Внесение/Расходы» are entered when a shift closes, so the open shift has none yet.
-        shifts = [] if mode == 'shift' else await self.bounded(select(ShiftReport).where(
-            ShiftReport.restaurant_id == rid, ShiftReport.report_type == 'z_report', ShiftReport.is_closed == True,
-            ShiftReport.closed_at >= start, ShiftReport.closed_at < end).order_by(ShiftReport.id))
+        if mode == 'shift':
+            shifts = [shift['record']] if closed_shift else []
+        else:
+            shifts = await self.bounded(select(ShiftReport).where(
+                ShiftReport.restaurant_id == rid, ShiftReport.report_type == 'z_report', ShiftReport.is_closed == True,
+                ShiftReport.closed_at >= start, ShiftReport.closed_at < end).order_by(ShiftReport.id))
         if types:
             notes.add('Внесение va Расходы smena bo‘yicha kiritiladi; buyurtma turiga ajratilmaydi.')
-        if mode == 'shift':
+        if shift is not None and shift['is_open']:
             notes.add('Внесение va Расходы smena yopilganda kiritiladi; ochiq smenada ular hali yo‘q.')
+        else:
+            notes.add('«Открытые заказы» — hozir ochiq turgan hisoblar (o‘tgan davr uchun tarixi saqlanmaydi).')
 
         catalog = ReportCatalogService(self.db)
         dishes = catalog.dishes(orders, receipts, warnings)
@@ -222,18 +240,16 @@ class FinalReportService:
         for order in orders:
             types_rows[ORDER_TYPE_NAMES.get(order.order_type, order.order_type or '—')].append(order)
 
-        def method_of(order):
-            paid_by = [m for m in ('cash', 'card', 'click', 'debt') if getattr(order, m + '_amount')]
-            return paid_by[0] if len(paid_by) == 1 else 'mixed' if paid_by else (order.payment_method or None)
-
         return {
             'report_type': 'final', 'title': TITLES['final'][1], 'mode': mode, 'order_type': order_type,
+            'shift': public(shift) if shift else None,
             'period': {'start': stamp(start), 'end': stamp(end), 'timezone': 'Asia/Tashkent', 'bounds': '[start,end)'},
             'tiles': {
                 'open_orders_count': len(open_orders), 'open_orders_amount': total('total', open_orders),
                 'cash_amount': total('cash_amount'), 'card_amount': total('card_amount'),
                 'click_amount': total('click_amount'), 'debt_amount': total('debt_amount'),
                 'orders_count': len(orders), 'sales_amount': None if missing_sales else amount(sales),
+                'guests_count': sum(o.guest_count or 0 for o in orders),
                 'average_check': None if missing_sales else amount(decimal(sales) / len(orders)) if orders else '0.00',
                 'cash_in_amount': amount(money_sum(s.other_cash_in for s in shifts)),
                 'cash_out_amount': amount(money_sum(s.other_cash_out for s in shifts)),
@@ -244,7 +260,7 @@ class FinalReportService:
                 'cancelled_amount': amount(money_sum(v for v in cancelled if v is not None)),
             },
             'payments': [{'id': o.id, 'order_ids': [o.id], 'name': o.order_number, 'time': stamp(o.closed_at),
-                          'order_type': ORDER_TYPE_NAMES.get(o.order_type, o.order_type), 'method': method_of(o),
+                          'order_type': ORDER_TYPE_NAMES.get(o.order_type, o.order_type), 'method': payment_method_of(o),
                           'sales_amount': amount(o.total)} for o in orders],
             'top_dishes': top,
             'order_types': [{'name': name, 'orders_count': len(values), 'order_ids': [o.id for o in values],
@@ -306,6 +322,16 @@ def catalog_report_text(result, restaurant_name, start, end, width):
     """One line per row: name, then quantity or count, then the amount; totals at the end."""
     kind = result['report_type']
     lines = _header(TITLES.get(kind, (kind,) * 3)[1], restaurant_name, start, end, width)
+    settings, chosen = result.get('settings') or {}, []
+    if kind == 'abc-xyz' and settings:
+        chosen.append(f"A {settings['abc_a']:g} / B {settings['abc_b']:g} / C {settings['abc_c']:g}")
+        chosen.append(f"X {settings['xyz_x']:g} / Y {settings['xyz_y']:g} · {'неделя' if settings['variation'] == 'week' else 'день'}")
+    if kind == 'weekday-dishes':
+        chosen.append(f"{result.get('weekday_name') or 'Все дни'} · дней: {result.get('days_count')}")
+    if settings.get('categories'):
+        chosen.append('Категории: ' + ', '.join(settings['categories']))
+    if chosen:
+        lines += [line[:width] for line in chosen] + ['-' * width]
     rows = result['rows']
     if result.get('data_status') == 'not_used':
         lines.append('Не используется')
@@ -313,8 +339,10 @@ def catalog_report_text(result, restaurant_name, start, end, width):
         name = row.get('name') or row.get('dish_name') or '—'
         if kind == 'abc-xyz':
             name = f"[{row.get('group')}] {name}"
+        if row.get('status') == 'cancelled':
+            name = f'[Отменён] {name}'
         value = row.get('sales_amount')
-        for key in ('received_amount', 'amount', 'discount_amount', 'closing_amount'):
+        for key in ('received_amount', 'amount', 'cancelled_amount', 'discount_amount', 'closing_amount'):
             if value is None and row.get(key) is not None:
                 value = row[key]
         lines.append(_line(name, _money(value), width))
@@ -323,8 +351,14 @@ def catalog_report_text(result, restaurant_name, start, end, width):
             detail = f"{row['orders_count']} зак."
         if kind == 'weekdays':
             detail = f"{row['orders_count']} зак. · {row['days_count']} дн. · ср. {_money(row['average_per_day'])}"
+        if kind == 'weekday-dishes':
+            detail = f"{row['quantity']} шт. · ср. в день {_money(row['average_per_day'])}"
         if detail:
             lines.append(f'  {detail}'[:width])
+        if kind == 'weekday-dishes':
+            for label in result.get('intervals') or []:
+                if row.get(label) not in (None, '0.00'):
+                    lines.append(_line(f'  {label}', _money(row[label]), width))
     if not rows and result.get('data_status') != 'not_used':
         lines.append('Нет данных')
     totals = result.get('totals') or {}
@@ -332,9 +366,9 @@ def catalog_report_text(result, restaurant_name, start, end, width):
         lines.append('-' * width)
         for key, label in (('orders_count', 'Заказов'), ('sales_amount', 'Сумма'), ('average_check', 'Средний чек'),
                            ('item_sales_amount', 'Сумма блюд'), ('received_amount', 'Получено'),
-                           ('discount_amount', 'Скидки')):
+                           ('discount_amount', 'Скидки'), ('cancelled_count', 'Отменено'), ('debt_count', 'В долг')):
             if key in totals:
-                value = totals[key] if key == 'orders_count' else _money(totals[key])
+                value = totals[key] if key in ('orders_count', 'cancelled_count', 'debt_count') else _money(totals[key])
                 lines.append(_line(label, value, width))
     return '\n'.join(lines + _footer(result.get('warnings'), width))
 
@@ -344,6 +378,9 @@ def final_report_text(result, restaurant_name, start, end, width):
     type_name = {'all': 'Все заказы', 'table': 'В зале', 'takeaway': 'С собой', 'delivery': 'Доставка'}[result['order_type']]
     mode = 'По последней смене' if result['mode'] == 'shift' else 'По фильтру'
     lines = _header(TITLES['final'][1], restaurant_name, start, end, width)
+    shift = result.get('shift')
+    if shift:
+        mode = f"Смена №{shift['number']}" + (' (открыта)' if shift['is_open'] else '')
     lines += [mode[:width], type_name[:width], '-' * width]
     for key, label in (('sales_amount', 'Выручка'), ('orders_count', 'Количество заказов'),
                        ('average_check', 'Средний чек'), ('cash_amount', 'Наличные'), ('card_amount', 'Карта'),
@@ -354,6 +391,7 @@ def final_report_text(result, restaurant_name, start, end, width):
         value = tiles[key] if key == 'orders_count' else _money(tiles[key])
         lines.append(_line(label, value, width))
     lines.append(_line('Открытых заказов', tiles['open_orders_count'], width))
+    lines.append(_line('Гостей', tiles.get('guests_count', '—'), width))
     if result['top_dishes']:
         lines += ['-' * width, 'ТОП-5 БЛЮД']
         for row in result['top_dishes']:

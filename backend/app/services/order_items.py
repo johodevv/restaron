@@ -20,7 +20,7 @@ from app.models.menu import MenuItem
 from app.models.table import TableStatus
 from app.models.user import User
 from app.models.restaurant import RestaurantSettings
-from app.schemas.order import WaiterAddItemsRequest, UpdateItemQtyRequest, UpdateItemDeltaRequest, UpdateItemSizeRequest, UpdateItemTakeawayRequest, UpdateGuestCountRequest, MoveItemGuestRequest, UpdateItemWeightRequest, OrderNoteUpdate
+from app.schemas.order import WaiterAddItemsRequest, UpdateItemQtyRequest, UpdateItemDeltaRequest, UpdateItemSizeRequest, UpdateItemTakeawayRequest, UpdateItemNoteRequest, UpdateGuestCountRequest, MoveItemGuestRequest, UpdateItemWeightRequest, OrderNoteUpdate
 from app.core.printer_queue import wake_printer_worker
 from app.websockets.manager import manager
 from app.core.idempotency import IdempotencyHandler
@@ -614,6 +614,40 @@ class OrderItemService:
             raise HTTPException(409, "Taom oshxonaga yuborilgan. «С собой» uchun yangi taom qo'shing va eskisini bekor qiling")
         order_item.is_takeaway = payload.is_takeaway
         await recalc_order_totals(db, order)  # «С собой» xizmat haqi foiziga kirmasligi mumkin
+        order.updated_at = datetime.now(timezone.utc)  # versiya oshadi: eski ekran ustidan yozolmaydi
+
+        await db.flush()
+        await db.commit()
+        full_order = await load_order_full(db, order_id) or order
+        resp = build_order_response(full_order)
+        resp_dict = resp.model_dump() if hasattr(resp, "model_dump") else resp.dict()
+        await manager.broadcast_to_restaurant(
+            resp_dict.get("restaurant_id", 1),
+            {"type": "order_updated", "order": resp_dict, "order_id": resp_dict.get("id", order_id)}
+        )
+        return resp
+
+    async def update_item_note(self, order_id: int, item_id: int, payload: UpdateItemNoteRequest,
+                               current_user: User = None):
+        """O11: taom izohini o'zgartirish. Faqat oshxonaga hali yuborilmagan qatorda — yuborilgan taomning
+        izohi oshpaz chekida allaqachon bosilgan. Bir xil taom va izohli boshqa qator bo'lsa ham qatorlar
+        qo'shilmaydi: ofitsiant ekranda nima tahrirlaganini ko'radi."""
+        db = self.db
+        await lock_rows(db, Order, [order_id])
+        order = await load_order_full(db, order_id)
+        if not order:
+            raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
+        order_item = next((it for it in order.items if it.id == item_id), None)
+        if not order_item:
+            raise HTTPException(status_code=404, detail="Taom topilmadi")
+        if order.is_paid or order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
+            raise HTTPException(status_code=400, detail="Yopilgan buyurtmani o'zgartirib bo'lmaydi")
+        ensure_not_prechecked(order)
+        if (order_item.special_note or None) == payload.special_note:
+            return build_order_response(order)
+        if kitchen_sent_quantity(order_item) > 0:
+            raise HTTPException(409, "Taom oshxonaga yuborilgan. Izohni o'zgartirish uchun yangi taom qo'shing va eskisini bekor qiling")
+        order_item.special_note = payload.special_note
         order.updated_at = datetime.now(timezone.utc)  # versiya oshadi: eski ekran ustidan yozolmaydi
 
         await db.flush()

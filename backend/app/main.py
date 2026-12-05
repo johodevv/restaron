@@ -211,6 +211,8 @@ from app.routers.kitchen import router as kitchen_router
 app.include_router(kitchen_router, prefix="/api/v1")
 from app.routers.cancel_reasons import router as cancel_reasons_router
 app.include_router(cancel_reasons_router, prefix="/api/v1")
+from app.routers.dish_comments import router as dish_comments_router
+app.include_router(dish_comments_router, prefix="/api/v1")
 
 
 # ─── Health Check ─────────────────────────────────────────

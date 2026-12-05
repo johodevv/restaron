@@ -27,6 +27,8 @@ import KitchenCancellationsTab from './KitchenCancellationsTab';
 import { ReportPeriodProvider, ReportPeriodBar } from './reports/ReportPeriodContext';
 import ReportOverview from './reports/ReportOverview';
 import ReportWorkspace from './reports/ReportWorkspace';
+import { AliposReportNav, AliposReportPage } from './reports/alipos/AliposReports';
+import { useReportsState } from './reports/alipos/useReportsState';
 const POSView = React.lazy(() => import('./POSView'));
 import BookingModal from '../../components/BookingModal';
 import {
@@ -89,10 +91,14 @@ export const AdminDashboard = () => {
   const visibleTabRef = useRef(tab);
   visibleTabRef.current = tab;
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
+  // AliPoster report screens (S8) when the till design is on.
+  const reports = useReportsState(user?.role);
+  const aliposReports = reports.enabled && isReportTab(tab);
+  const aliposHome = aliposReports && (tab === 'overview' || tab === 'payments');
   useEffect(() => {
     panelRef.current?.closest('main')?.scrollTo({ top: 0 });
     panelRef.current?.querySelector('.admin-page-content')?.scrollTo({ top: 0, left: 0 });
-  }, [tab]);
+  }, [tab, reports.view]);
 
   const restaurantId = user?.restaurant_id || 1;
 
@@ -841,15 +847,16 @@ export const AdminDashboard = () => {
       )}
 
 
-      <div className={`admin-work-area ${isManagementTab(tab) ? 'with-sections' : isReportTab(tab) ? 'with-report-sections' : ''}`}>
-        <AdminSectionNavigation tab={tab} onNavigate={setTab} role={user?.role} />
+      <div className={`admin-work-area ${isManagementTab(tab) ? 'with-sections' : aliposReports ? 'apr-area' : isReportTab(tab) ? 'with-report-sections' : ''}`}>
+        {aliposReports ? <AliposReportNav role={user?.role} tab={tab} onTab={setTab} reports={reports} />
+          : <AdminSectionNavigation tab={tab} onNavigate={setTab} role={user?.role} />}
         <section className="admin-page-content" aria-label={ui("Tanlangan bo‘lim")}>
-        {isReportTab(tab) && !['receipts','debts'].includes(tab) && <ReportPeriodBar overview={tab === 'overview'} />}
+        {isReportTab(tab) && !['receipts','debts'].includes(tab) && !aliposHome && <ReportPeriodBar overview={tab === 'overview'} />}
       {tab === 'kitchen_cancellations' && user?.role !== 'cashier' && <KitchenCancellationsTab restaurantId={restaurantId} />}
       {/* TAB 1: OVERVIEW */}
       {tab === 'overview' && (
         <div className="space-y-6">
-          <ReportOverview restaurantId={restaurantId} canSave={user?.role === 'admin'} />
+          {!reports.enabled && <ReportOverview restaurantId={restaurantId} canSave={user?.role === 'admin'} />}
           {/* Active Guest Verification Alerts (Ofitsiant/Admin tasdiqlashi kerak) */}
           {tables.filter(t => !t.is_unlocked && t.current_pin).length > 0 && (
             <div className="p-3 sm:p-5 rounded-2xl sm:rounded-3xl bg-amber-500/15 border-2 border-amber-500/50 shadow-xl shadow-amber-500/10 space-y-3 animate-fade-in w-full overflow-x-hidden">
@@ -1421,8 +1428,13 @@ export const AdminDashboard = () => {
       )}
 
       {/* TAB: PAYMENTS REPORT (Отчет по оплатам) */}
-      {tab === 'payments' && (
+      {tab === 'payments' && !reports.enabled && (
         <PaymentsReportTab restaurantId={restaurantId} canViewArchive={user?.role === 'admin'} />
+      )}
+
+      {/* AliPoster reports take the place of «Xulosa» and «To‘lovlar»; the guest alerts above stay. */}
+      {aliposHome && (
+        <AliposReportPage restaurantId={restaurantId} role={user?.role} reports={reports} />
       )}
 
       {/* TAB: WAITER KPI */}

@@ -109,7 +109,7 @@ export default function ReportWorkspace({ restaurantId, canSave, initialKind, fi
     setBusy(true);setError('');
     try {
       const endpoint=snapshot ? `/stats/report-snapshots/${snapshot}/export?format=${format}` : `/stats/reports/${kind}/export?${query}&format=${format}`;
-      await downloadReport(endpoint,`RestAron-${data.report_type}-${snapshot||'joriy'}.${format}`);
+      await downloadReport(endpoint,`JavaPos-${data.report_type}-${snapshot||'joriy'}.${format}`);
     } catch(err) {setError(err.message);} finally {setBusy(false);}
   };
   const visibleRows=snapshot?(data?.rows||[]).slice(offset,offset+100):(data?.rows||[]);

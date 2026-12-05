@@ -5,7 +5,9 @@ import { useTheme } from './context/ThemeContext';
 import { WebSocketProvider } from './context/WebSocketContext';
 import { CartProvider } from './context/CartContext';
 import api from './utils/api';
+import { applyBrand, isStaffSide, GUEST_TITLE } from './utils/brand';
 import { prefetchCustomerMenu } from './utils/menuPrefetch';
+import { readWaiterDesign } from './pages/waiter/waiterDesign';
 
 // Components
 import Navbar from './components/Navbar';
@@ -40,6 +42,8 @@ export const App = () => {
   const [currentView, setCurrentView] = useState(() =>
     window.location.pathname.replace(/\/+$/, '') === '/login' ? 'login' : 'menu'); // 'menu' | 'login'
   const [waiterOrderOpen, setWaiterOrderOpen] = useState(false);
+  // The AliPos waiter screens have their own header and «Смена», so the app bar is not shown over them.
+  const [aliposDevice] = useState(() => readWaiterDesign() === 'alipos');
 
   // Table information from QR token in URL
   const [tableInfo, setTableInfo] = useState(null);
@@ -106,7 +110,7 @@ export const App = () => {
   };
 
   const restaurantId = user?.restaurant_id || tableInfo?.restaurant_id || 1;
-  const { setActiveThemes } = useTheme();
+  const { setActiveThemes, setStaffSide } = useTheme();
   useEffect(() => {
     let cancelled = false;
     api.get(`/restaurants/${restaurantId}`).then(data => {
@@ -114,6 +118,11 @@ export const App = () => {
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [restaurantId, user?.id]);
+
+  // B1: JavaPos for staff, Dunyo Choyxonasi for guests (tab title, icons, phone app)
+  const staffSide = isStaffSide({ user, view: currentView, authLoading, hasSession: Boolean(localStorage.getItem('restaron_token')) });
+  useEffect(() => { applyBrand(document, staffSide, ui(GUEST_TITLE)); }, [staffSide, ui]);
+  useEffect(() => { setStaffSide(staffSide); }, [staffSide]);
 
   // Xodim login bo'lgan — loadingTable ni kutmaydi (darhol dashboard ko'rsatiladi)
   // Mijoz — auth va tableInfo ikkalasini kutadi
@@ -125,7 +134,7 @@ export const App = () => {
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-semibold tracking-wider uppercase text-theme-text">
-            {ui("Dunyo Choyxonasi Yuklanmoqda...")}
+            {ui(staffSide ? 'JavaPos yuklanmoqda...' : 'Dunyo Choyxonasi Yuklanmoqda...')}
           </p>
         </div>
       </div>
@@ -153,7 +162,7 @@ export const App = () => {
           {user && (
             <div className="staff-app-shell h-full min-h-0 flex flex-col overflow-hidden">
               <ConnectionBanner />
-              <div className={`shrink-0 ${isWaiter && waiterOrderOpen ? 'hidden' : ''}`}>
+              <div className={`shrink-0 ${isWaiter && (waiterOrderOpen || aliposDevice) ? 'hidden' : ''}`}>
                 <Navbar currentView={currentView} onNavigate={setCurrentView} />
               </div>
               <main className="flex-1 min-h-0 overflow-auto">
