@@ -23,9 +23,70 @@ _test_db_filename = f"restaron_test_{uuid.uuid4().hex[:10]}.db"
 _test_db_path = os.path.join(_temp_dir, _test_db_filename).replace("\\", "/")
 
 # Muhit o'zgaruvchilarini 'app' yoki 'config' import qilinishidan OLDIN o'rnatamiz
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_test_db_path}"
-os.environ["SYNC_DATABASE_URL"] = f"sqlite:///{_test_db_path}"
-os.environ["SQLITE_DB_PATH"] = _test_db_path
+# RESTARON_TEST_POSTGRES=postgresql://user:password@127.0.0.1:port/postgres runs the same suite on a
+# throwaway database of a local PostgreSQL server; it is created here and dropped at the end.
+_pg_admin_url = None
+if os.environ.get('RESTARON_TEST_POSTGRES'):
+    from sqlalchemy.engine import make_url as _make_url
+    _pg_admin_url = _make_url(os.environ['RESTARON_TEST_POSTGRES']).set(drivername='postgresql+psycopg2')
+    if _pg_admin_url.host not in ('127.0.0.1', 'localhost', '::1'):
+        raise RuntimeError('RESTARON_TEST_POSTGRES must point at a PostgreSQL server on this computer')
+    _test_db_name = _test_db_filename[:-3]
+    _pg_test_url = _pg_admin_url.set(database=_test_db_name)
+    os.environ["DATABASE_URL"] = _pg_test_url.set(drivername='postgresql+asyncpg').render_as_string(hide_password=False)
+    os.environ["SYNC_DATABASE_URL"] = _pg_test_url.render_as_string(hide_password=False)
+    os.environ["SQLITE_DB_PATH"] = ''
+else:
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_test_db_path}"
+    os.environ["SYNC_DATABASE_URL"] = f"sqlite:///{_test_db_path}"
+    os.environ["SQLITE_DB_PATH"] = _test_db_path
+TESTING_POSTGRES = _pg_admin_url is not None
+
+
+def _pg_admin(statement):
+    from sqlalchemy import create_engine, text
+    admin = create_engine(_pg_admin_url, isolation_level='AUTOCOMMIT')
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(statement))
+    finally:
+        admin.dispose()
+
+
+def _use_null_pool(engine):
+    """asyncpg connections belong to one event loop, and the sync TestClient runs the app in another one.
+    Production has one loop; here every checkout opens its own connection instead of sharing a pool."""
+    from time import perf_counter
+    from sqlalchemy.pool import NullPool
+    from app.core.telemetry import add_timing
+
+    class TimedNullPool(NullPool):
+        def connect(self):
+            start = perf_counter()
+            try:
+                return super().connect()
+            finally:
+                add_timing('connection_ms', perf_counter() - start)
+
+    pool = engine.sync_engine.pool
+    if not isinstance(pool, NullPool):
+        engine.sync_engine.pool = TimedNullPool(
+            pool._creator, recycle=pool._recycle, echo=pool.echo, logging_name=pool._orig_logging_name,
+            reset_on_return=pool._reset_on_return, _dispatch=pool.dispatch, dialect=pool._dialect,
+            pre_ping=pool._pre_ping)
+
+
+def pytest_collection_modifyitems(config, items):
+    """Tests of SQLite's own file, backup and recovery tools do not apply to PostgreSQL."""
+    if TESTING_POSTGRES:
+        skip = pytest.mark.skip(reason='SQLite-only: checks the SQLite file, its backup or recovery tools')
+        for item in items:
+            if item.get_closest_marker('sqlite_only'):
+                item.add_marker(skip)
+
+
+def pytest_configure(config):
+    config.addinivalue_line('markers', 'sqlite_only: checks the SQLite file, its backup or recovery tools')
 os.environ['UPLOAD_DIR'] = os.path.join(_temp_dir, f'restaron_uploads_{uuid.uuid4().hex[:10]}')
 os.environ.update(
     SECRET_KEY='isolated-pytest-secret-never-used-by-a-live-server-2026',
@@ -49,6 +110,8 @@ except ImportError:
 def manage_test_db():
     """Test sessiyasi boshida jadvallarni yaratish va tugagach bazani tozalash"""
     sync_engine = None
+    if TESTING_POSTGRES:
+        _pg_admin(f'CREATE DATABASE "{_test_db_name}"')
     try:
         import app.models  # noqa: F401
         from sqlalchemy import create_engine
@@ -62,6 +125,11 @@ def manage_test_db():
             sync_engine.dispose()
 
     yield
+    if TESTING_POSTGRES:
+        from app.core.database import engine
+        import asyncio
+        asyncio.run(engine.dispose())
+        _pg_admin(f'DROP DATABASE IF EXISTS "{_test_db_name}" WITH (FORCE)')
     for ext in ("", "-wal", "-shm"):
         fpath = _test_db_path + ext
         if os.path.exists(fpath):
@@ -94,7 +162,11 @@ async def isolate_test_schema(anyio_backend, manage_test_db, monkeypatch, tmp_pa
     (private_backend / '.env').write_text('AUTO_SEED=false\n# SYNTHETIC TEST CONFIG\n', encoding='utf-8')
     monkeypatch.setattr(maintenance, 'BACKEND_DIR', str(private_backend))
     monkeypatch.setattr(pdf, 'PDF_ARCHIVE_BASE', str(tmp_path / 'receipt_pdfs'))
-    assert os.path.normcase(os.path.abspath(engine.url.database)) == os.path.normcase(os.path.abspath(_test_db_path))
+    if TESTING_POSTGRES:
+        assert engine.url.database == _test_db_name and engine.url.host == _pg_admin_url.host
+        _use_null_pool(engine)
+    else:
+        assert os.path.normcase(os.path.abspath(engine.url.database)) == os.path.normcase(os.path.abspath(_test_db_path))
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)

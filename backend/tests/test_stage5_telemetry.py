@@ -6,7 +6,7 @@ from test_audit_regressions import env
 from app.main import app
 from app.core import telemetry
 from app.core.telemetry import RequestTimingMiddleware
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, is_sqlite
 from app.core.security import create_access_token
 from app.models import User
 
@@ -35,8 +35,10 @@ async def test_parallel_requests_get_distinct_ids_and_isolated_timings(env):
     assert len(rows) == 5, [r['route'] for r in telemetry.samples]
     assert all(r['sql_count'] > 5 and r['sql_ms'] > 0 and r['session_ms'] > 0 for r in rows)
     assert all(r['commit_ms'] > 0 for r in rows)
-    assert max(r['gate_ms'] for r in rows) > 0
-    assert all(r['elapsed_ms'] >= r['gate_ms'] for r in rows)
+    # Parallel writers wait in SQLite's writer queue, or for the restaurant lock on PostgreSQL.
+    wait = 'gate_ms' if is_sqlite else 'tenant_lock_ms'
+    assert max(r[wait] for r in rows) > 0
+    assert all(r['elapsed_ms'] >= r[wait] for r in rows)
     assert telemetry.current.get() is None
 
 

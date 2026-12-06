@@ -111,7 +111,10 @@ class RateLimiter:
             client_ip = get_client_ip(request)
             key = f"{request.url.path}:{client_ip}"
 
-        limited, retry_after = rate_limiter_storage.is_rate_limited(
+        # P5: with several server processes the count is kept in Redis; without Redis, here.
+        from app.core import cluster
+        shared = await cluster.rate_limited(key, self.times, self.seconds)
+        limited, retry_after = shared if shared is not None else rate_limiter_storage.is_rate_limited(
             key=key,
             max_requests=self.times,
             window_seconds=self.seconds,

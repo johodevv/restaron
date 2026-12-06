@@ -227,7 +227,10 @@ async def test_revenue_chart_grouping_with_plus_5_hours():
         from app.core.database import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
-            date_col = func.date(Order.created_at, "+5 hours").label("uz_date")
+            from app.core.database import is_sqlite
+            # The same Tashkent-day expression as the revenue chart uses on each database.
+            date_col = (func.date(Order.created_at, "+5 hours") if is_sqlite
+                        else func.date(func.timezone('Asia/Tashkent', Order.created_at))).label("uz_date")
             query = (
                 select(date_col, func.count(Order.id), func.sum(Order.total))
                 .where(Order.id.in_([4101, 4102]))
@@ -235,7 +238,7 @@ async def test_revenue_chart_grouping_with_plus_5_hours():
                 .order_by(date_col)
             )
             rows = (await session.execute(query)).all()
-            grouped_dict = {row[0]: (row[1], row[2]) for row in rows}
+            grouped_dict = {str(row[0]): (row[1], row[2]) for row in rows}
 
             assert "2026-10-22" in grouped_dict
             assert grouped_dict["2026-10-22"] == (1, 100000.0)

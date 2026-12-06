@@ -113,6 +113,10 @@ async def get_db(request: Request = None) -> AsyncSession:
     try:
         async with AsyncSessionLocal() as session:
             session.info['write_request'] = writes
+            # The matched route template, e.g. ('POST', '/orders/{order_id}/checkout'). FastAPI
+            # leaves the include_router prefix out of it; strip it too in case that changes.
+            route = request.scope.get('route') if request is not None else None
+            session.info['route'] = (request.method, getattr(route, 'path', '').removeprefix('/api/v1')) if request is not None else None
             def release_gate():
                 nonlocal gate_owned
                 if gate_owned:
@@ -124,6 +128,10 @@ async def get_db(request: Request = None) -> AsyncSession:
                 if is_sqlite and writes:
                     await session.execute(text('BEGIN IMMEDIATE'))
                     session.info['sqlite_writer_transaction'] = session.sync_session.get_transaction()
+                elif not is_sqlite and not writes:
+                    # Like a SQLite WAL read: one snapshot for the whole request, so a report's
+                    # totals and its rows cannot straddle a payment committed in between.
+                    await session.connection(execution_options={'isolation_level': 'REPEATABLE READ'})
                 yield session
                 await session.commit()
             except Exception:

@@ -159,7 +159,8 @@ class RealtimeService:
                     elif msg_type == "pong":
                         manager.update_heartbeat(websocket)
                     elif msg_type == "status_check":
-                        online_info = manager.get_online_counts(restaurant_id)
+                        from app.core import cluster
+                        online_info = await cluster.online_counts(restaurant_id)
                         await manager.send_personal_message(
                             {
                                 "type": "online_stats",
@@ -179,5 +180,6 @@ class RealtimeService:
 
     async def get_online_staff(self, restaurant_id: int):
         """Restorandagi joriy onlayn ulanishlar sonini qaytaradi"""
-        stats = manager.get_online_counts(restaurant_id)
+        from app.core import cluster
+        stats = await cluster.online_counts(restaurant_id)
         return {"restaurant_id": restaurant_id, "online": stats}

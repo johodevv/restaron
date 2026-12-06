@@ -31,6 +31,7 @@ import {
   PackageCheck,
   Filter
 } from 'lucide-react';
+import { appAlert } from '../../utils/appDialog';
 
 const STATUS_CONFIG = {
   pending: {
@@ -234,7 +235,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       else await api.patch(`/orders/${orderId}/status`, { status: newStatus });
       fetchOrders();
     } catch (err) {
-      alert((ui(err.message) || ui('Statusni yangilashda xatolik')));
+      appAlert((ui(err.message) || ui('Statusni yangilashda xatolik')));
     }
   };
 
@@ -245,7 +246,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       confetti({ particleCount: 50, spread: 60 });
       fetchOrders();
     } catch (err) {
-      alert((ui(err.message) || ui('Yetkazishda xatolik')));
+      appAlert((ui(err.message) || ui('Yetkazishda xatolik')));
     }
   };
 
@@ -259,10 +260,10 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
         setThermalTitle(ui("Chek — {0}", orderNum));
         setThermalOpen(true);
       } else {
-        alert(ui("Chek printerga yuborildi!"));
+        appAlert(ui("Chek printerga yuborildi!"));
       }
     } catch (err) {
-      alert((ui(err.message) || ui('Chek chiqarishda xatolik')));
+      appAlert((ui(err.message) || ui('Chek chiqarishda xatolik')));
     }
   };
 
@@ -279,17 +280,17 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       .map(([id, qty]) => ({ menu_item_id: Number(id), quantity: qty }));
 
     if (items.length === 0) {
-      alert(ui('Iltimos, kamida bitta taom tanlang'));
+      appAlert(ui('Iltimos, kamida bitta taom tanlang'));
       return;
     }
 
     if (!newCustomerName.trim()) {
-      alert(ui('Iltimos, mijoz ismini kiriting'));
+      appAlert(ui('Iltimos, mijoz ismini kiriting'));
       return;
     }
 
     if (isDelivery && !newDeliveryAddress.trim()) {
-      alert(ui('Iltimos, yetkazib berish manzilini kiriting'));
+      appAlert(ui('Iltimos, yetkazib berish manzilini kiriting'));
       return;
     }
 
@@ -316,7 +317,7 @@ export const OrdersView = ({ restaurantId = 1, initialType = 'takeaway' }) => {
       setNewOrderItems({});
       fetchOrders();
     } catch (err) {
-      alert((ui(err.message) || ui('Buyurtma yaratishda xatolik')));
+      appAlert((ui(err.message) || ui('Buyurtma yaratishda xatolik')));
     } finally {
       setCreatingOrder(false);
     }

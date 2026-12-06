@@ -41,6 +41,7 @@ import {
   Lock,
   Users
 } from 'lucide-react';
+import { appAlert } from '../../utils/appDialog';
 
 const toCyrillicJS = (str) => {
   if (!str) return '';
@@ -181,7 +182,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         setDetectedPrinters(res.printers);
       }
     } catch (e) {
-      alert((ui("Printerlarni aniqlashda xatolik: ") + (ui(e.message) || '')));
+      appAlert((ui("Printerlarni aniqlashda xatolik: ") + (ui(e.message) || '')));
     } finally {
       setDetectingPrinters(false);
     }
@@ -194,14 +195,14 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
     try {
       const res = await api.post('/receipts/printers/codepage-test', {});
       if (res?.success) {
-        alert(
+        appAlert(
           (((ui("Sinov cheki chiqarildi.\n\n") + ui("Qog'ozga qarang: har qatorda [raqam] va kirill alifbosi bor.\n")) + ui("QAYSI QATOR TO'G'RI o'qilsa, o'sha raqamni pastdagi\n")) + ui("\"Kirill kod sahifasi\" maydoniga yozing va Saqlang."))
         );
       } else {
-        alert((ui('Chop etib bo\'lmadi: ') + (ui(res?.message) || '')));
+        appAlert((ui('Chop etib bo\'lmadi: ') + (ui(res?.message) || '')));
       }
     } catch (e) {
-      alert((ui('Xatolik: ') + (ui(e.message) || '')));
+      appAlert((ui('Xatolik: ') + (ui(e.message) || '')));
     } finally {
       setTestingCodepage(false);
     }
@@ -214,12 +215,12 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       const res = await api.get('/receipts/printers/scan-network');
       setLanPrinters(res?.printers || []);
       if (!res?.printers?.length) {
-        alert(
+        appAlert(
           ((((ui("Tarmoqdan printer topilmadi.\n\n") + ui("Tekshiring:\n")) + ui("- Printer yoqilganmi va LAN kabeli routerga ulanganmi?\n")) + ui("- Printer va server BIR XIL Wi-Fi/tarmoqda turibdimi?\n")) + ui("- Printerda tarmoq (Ethernet) moduli bormi?"))
         );
       }
     } catch (e) {
-      alert((ui('Tarmoqni skanerlashda xatolik: ') + (ui(e.message) || '')));
+      appAlert((ui('Tarmoqni skanerlashda xatolik: ') + (ui(e.message) || '')));
     } finally {
       setScanningLan(false);
     }
@@ -227,7 +228,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
 
   const handleTestPrint = async (printerKey, printerName, title) => {
     if (!printerName) {
-      alert(ui("Iltimos printer nomini kiriting yoki ro'yxatdan tanlang"));
+      appAlert(ui("Iltimos printer nomini kiriting yoki ro'yxatdan tanlang"));
       return;
     }
     setTestPrintLoading((prev) => ({ ...prev, [printerKey]: true }));
@@ -250,9 +251,9 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
         receipt_style: receiptStyles[printerKey === 'p1' ? 'customer' : 'kitchen'].style,
         appearance: receiptAppearance(printerKey === 'p1' ? 'customer' : 'kitchen', receiptStyles[printerKey === 'p1' ? 'customer' : 'kitchen'].options),
       });
-      alert(ui("✅ {0} printeriga test cheki muvaffaqiyatli yuborildi!", printerName));
+      appAlert(ui("✅ {0} printeriga test cheki muvaffaqiyatli yuborildi!", printerName));
     } catch (err) {
-      alert((ui("❌ Chop etishda xatolik ({0}): ", printerName) + (ui(err.message) || ui('Printer ulanmagan yoki Windows drayveri topilmadi'))));
+      appAlert((ui("❌ Chop etishda xatolik ({0}): ", printerName) + (ui(err.message) || ui('Printer ulanmagan yoki Windows drayveri topilmadi'))));
     } finally {
       setTestPrintLoading((prev) => ({ ...prev, [printerKey]: false }));
     }
@@ -394,7 +395,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
       setSavedOk(true);
       setTimeout(() => setSavedOk(false), 3500);
     } catch (err) {
-      alert((ui(err.message) || ui('Sozlamalarni saqlashda xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Sozlamalarni saqlashda xatolik yuz berdi')));
     } finally {
       setSaving(false);
     }
@@ -1082,7 +1083,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     title={ui("Bosib IP manzilni nusxalang")}
                     onClick={() => {
                       navigator.clipboard?.writeText(p.ip);
-                      alert(ui("'{0}' nusxalandi! Endi printer maydoniga qo'ying.", p.ip));
+                      appAlert(ui("'{0}' nusxalandi! Endi printer maydoniga qo'ying.", p.ip));
                     }}
                   >
                     🌐 {p.ip}
@@ -1103,7 +1104,7 @@ export const RestaurantSettingsTab = ({ restaurantId }) => {
                     title={ui("Bosib printer nomini nusxalang")}
                     onClick={() => {
                       navigator.clipboard?.writeText(p);
-                      alert(ui("'{0}' nusxalandi!", p));
+                      appAlert(ui("'{0}' nusxalandi!", p));
                     }}
                   >
                     <span>🖨️ {p}</span>

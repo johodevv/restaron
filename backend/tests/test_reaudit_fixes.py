@@ -226,6 +226,7 @@ def test_money_decimal_rounding():
     assert money_sum([.1,.2])==.3
 
 
+@pytest.mark.sqlite_only
 async def test_data_health_reports_legacy_anomaly_without_rewriting_it(env):
     from pathlib import Path
     from app.core.database import engine
@@ -242,6 +243,7 @@ async def test_data_health_reports_legacy_anomaly_without_rewriting_it(env):
     assert before==path.read_bytes()
 
 
+@pytest.mark.sqlite_only
 async def test_confirmed_test_repair_keeps_rows_backup_and_audit(env,tmp_path):
     from tools.repair_confirmed_test_orders import repair
     from tools.check_data_health import check_data_health

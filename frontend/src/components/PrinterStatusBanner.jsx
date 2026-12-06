@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { appAlert, appConfirm, appPrompt } from '../utils/appDialog';
 import { useWebSocket } from '../context/WebSocketContext';
 import { api } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -75,17 +76,17 @@ export const PrinterStatusBanner = () => {
   const resolve = async (id, action) => {
     const params = new URLSearchParams({ action });
     if (action === 'fulfilled') {
-      const reason = window.prompt(ui("#{0} vazifa qanday bajarildi? Sababni yozing. Bu chek qayta chop etilmaydi.", id));
+      const reason = await appPrompt(ui("#{0} vazifa qanday bajarildi? Sababni yozing. Bu chek qayta chop etilmaydi.", id));
       if (!reason?.trim()) return;
-      if (reason.trim().length > 300) { window.alert(ui('Sabab 300 belgidan oshmasin.')); return; }
+      if (reason.trim().length > 300) { await appAlert(ui('Sabab 300 belgidan oshmasin.')); return; }
       params.set('reason', reason.trim());
     } else {
       const question = action === 'printed' ? ui("#{0} chek qog‘ozda chiqqanini tekshirdingizmi?", id) : ui("#{0} chek TAKROR belgisi bilan qayta yuborilsinmi?", id);
-      if (!window.confirm(ui(question))) return;
+      if (!(await appConfirm(ui(question)))) return;
     }
     setResolving(id);
     try { await api.post(`/receipts/print-jobs/${id}/resolve?${params}`, {}); await fetchSummary(); }
-    catch (err) { window.alert(ui(err.message)); }
+    catch (err) { appAlert(ui(err.message)); }
     finally { setResolving(null); }
   };
   const pending = stuckPrinters.reduce((sum, printer) => sum + Number(printer.pending_count || 0), 0);

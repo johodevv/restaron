@@ -200,7 +200,6 @@ class OrderCreationService:
                         db.add(order_item)
                         existing_order.items.append(order_item)
 
-                    menu_item.total_ordered = (menu_item.total_ordered or 0) + item_data.quantity
                     added_details.append({
                         "name": menu_item.name,
                         "quantity": item_data.quantity,
@@ -322,7 +321,6 @@ class OrderCreationService:
             )
             db.add(order_item)
             fee_items.append(order_item)
-            menu_item.total_ordered = (menu_item.total_ordered or 0) + item_data.quantity
 
             items_details.append({
                 "name": menu_item.name,
@@ -454,6 +452,8 @@ class OrderCreationService:
                 # ownership check loaded this exact table in the same transaction.
                 table = await db.get(Table, table_id)
             else:
+                from app.core.transactions import lock_table_keys
+                await lock_table_keys(db, [table_id])
                 await db.execute(update(Table).where(Table.id == table_id).values(status=Table.status))
                 result = await db.execute(select(Table).where(Table.id == table_id))
                 table = result.scalar_one_or_none()
@@ -672,7 +672,6 @@ class OrderCreationService:
             )
             db.add(order_item)
             fee_items.append(order_item)
-            menu_item.total_ordered = (menu_item.total_ordered or 0) + item_data.quantity
             items_details.append({
                 "name": menu_item.name,
                 "quantity": item_data.quantity,

@@ -296,6 +296,27 @@ def verify_menu_snapshot(database, before):
             raise UpdateError(f'Sinov yangilanishida {table} tarkibi ozgardi. Ishchi server saqlandi.')
 
 
+def env_file_values(path):
+    """backend/.env with the standard library (the coordinator has no python-dotenv)."""
+    values = {}
+    try:
+        for line in Path(path).read_text(encoding='utf-8-sig').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                key, value = line.split('=', 1)
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def with_database(url, name):
+    """The same PostgreSQL URL pointing at another database (the smoke copy)."""
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, '/' + name, parts.query, parts.fragment))
+
+
 def load_helper(path):
     spec = importlib.util.spec_from_file_location('restaron_update_runtime', path)
     module = importlib.util.module_from_spec(spec)
@@ -303,19 +324,24 @@ def load_helper(path):
     return module
 
 
-def runtime_action(root, helper, action):
+def runtime_action(root, helper, action, argument=None):
     module = load_helper(helper)
     if action == 'info':
         module.check_port(root)
-        db = module.database_path(root)
-        with module.read_database(db):
-            pass
+        engine = module.database_kind(root) if hasattr(module, 'database_kind') else 'sqlite'
+        if engine == 'postgresql':
+            module.check_postgres(root)
+            db = None
+        else:
+            db = module.database_path(root)
+            with module.read_database(db):
+                pass
         domain = module.tunnel_settings(root)
         from dotenv import dotenv_values
         values = dotenv_values(root / 'backend/.env')
         extra = []
-        paths = [str(db)] + [os.environ.get(key) or values.get(key) for key in
-                            ('UPLOAD_DIR', 'PDF_ARCHIVE_DIR', 'BACKUP_DIR', 'BACKUP_EXTRA_DIR')]
+        paths = ([str(db)] if db else []) + [os.environ.get(key) or values.get(key) for key in
+                                            ('UPLOAD_DIR', 'PDF_ARCHIVE_DIR', 'BACKUP_DIR', 'BACKUP_EXTRA_DIR')]
         for raw in paths:
             if raw:
                 path = Path(raw)
@@ -325,9 +351,21 @@ def runtime_action(root, helper, action):
                     extra.append(path.resolve().relative_to(root).as_posix())
                 except ValueError:
                     pass
-        print(json.dumps({'database': str(db), 'domain': domain, 'extra': extra}))
+        print(json.dumps({'database': str(db) if db else None, 'engine': engine, 'domain': domain, 'extra': extra}))
     elif action == 'stop':
         module.stop_project(root)
+    # P6, PostgreSQL only. Output never contains a URL or password.
+    elif action == 'pg-backup':
+        print(json.dumps({'backup': str(module.backup_postgres(root, Path(argument)))}))
+    elif action == 'pg-probe':
+        name, work = json.loads(argument)
+        print(json.dumps({'database': module.create_probe(root, name, work)}))
+    elif action == 'pg-probe-drop':
+        module.drop_probe(root, argument)
+        print(json.dumps({'dropped': argument}))
+    elif action == 'pg-menu':
+        name, columns = json.loads(argument)
+        print(json.dumps(module.pg_menu_snapshot(root, name, columns)))
 
 
 class WindowsTask:
@@ -441,10 +479,19 @@ class Updater:
             with self.log.open('a', encoding='utf-8') as output:
                 output.write(message + '\n')
 
-    def child(self, action, python=None):
-        return run([python or self.python, '-X', 'utf8', self.frozen_runner, '--root', self.root,
-                    '--helper', self.frozen_helper, '--runtime-action', action], self.root,
-                   log=self.log, timeout=90)
+    def child(self, action, python=None, argument=None, timeout=90):
+        command = [python or self.python, '-X', 'utf8', self.frozen_runner, '--root', self.root,
+                   '--helper', self.frozen_helper, '--runtime-action', action]
+        if argument is not None:
+            command += ['--runtime-argument', argument]
+        return run(command, self.root, log=self.log, timeout=timeout)
+
+    def child_json(self, action, argument=None, timeout=900):
+        return json.loads(self.child(action, argument=argument, timeout=timeout).splitlines()[-1])
+
+    @property
+    def postgres(self):
+        return getattr(self, 'engine', 'sqlite') == 'postgresql'
 
     def check(self):
         if not shutil.which('git'):
@@ -503,25 +550,48 @@ class Updater:
              'from pathlib import Path; from frontend_build import ensure_frontend_build; ensure_frontend_build(Path.cwd())'],
             stage, log=self.log, timeout=600)
         # Smoke test on a CLONE: no real printer worker or live database access.
-        self.smoke(stage, staged_python)
-        # Check the current app can also start against the migrated clone before
-        # allowing a release that might need code rollback later.
-        self.smoke(self.root, self.python, reset_db=False)
+        try:
+            self.smoke(stage, staged_python)
+            # Check the current app can also start against the migrated clone before
+            # allowing a release that might need code rollback later.
+            self.smoke(self.root, self.python, reset_db=False)
+        finally:
+            if getattr(self, 'probe', None):
+                try:
+                    self.child_json('pg-probe-drop', self.probe, timeout=120)
+                except Exception as error:
+                    self.say('ESLATMA: sinov bazasi o\'chirilmadi: ' + str(error))
+                self.probe = None
         return stage, names, staged_python
 
     def smoke(self, stage, python, reset_db=True):
-        probe_db = self.work / 'smoke.db'
-        if reset_db:
-            backup_sqlite(self.database, probe_db)
-        menu_before = menu_snapshot(probe_db)
+        env = os.environ.copy()
+        if self.postgres:
+            # A restored copy of the live database; the live one and its Redis are never used.
+            if reset_db:
+                self.probe = 'restaron_smoke_' + secrets.token_hex(4)
+                self.child_json('pg-probe', json.dumps([self.probe, str(self.work)]))
+            menu_before = self.child_json('pg-menu', json.dumps([self.probe, None]))
+            live = env_file_values(self.root / 'backend/.env')
+            url = os.environ.get('DATABASE_URL') or live.get('DATABASE_URL', '')
+            sync = os.environ.get('SYNC_DATABASE_URL') or live.get('SYNC_DATABASE_URL') or url.replace('+asyncpg', '')
+            env.update({'DATABASE_URL': with_database(url, self.probe), 'SYNC_DATABASE_URL': with_database(sync, self.probe),
+                        'REDIS_URL': '', 'SERVER_WORKERS': '1'})
+            env.pop('SQLITE_DB_PATH', None)
+            check_menu = lambda: self.check_pg_menu(menu_before)
+        else:
+            probe_db = self.work / 'smoke.db'
+            if reset_db:
+                backup_sqlite(self.database, probe_db)
+            menu_before = menu_snapshot(probe_db)
+            env.update({'DATABASE_URL': 'sqlite+aiosqlite:///' + probe_db.as_posix(),
+                        'SYNC_DATABASE_URL': 'sqlite:///' + probe_db.as_posix(),
+                        'SQLITE_DB_PATH': str(probe_db)})
+            check_menu = lambda: verify_menu_snapshot(probe_db, menu_before)
         with socket.socket() as reserve:
             reserve.bind(('127.0.0.1', 0))
             port = reserve.getsockname()[1]
-        env = os.environ.copy()
-        env.update({'DATABASE_URL': 'sqlite+aiosqlite:///' + probe_db.as_posix(),
-                    'SYNC_DATABASE_URL': 'sqlite:///' + probe_db.as_posix(),
-                    'SQLITE_DB_PATH': str(probe_db),
-                    'BACKUP_DIR': str(self.work / 'smoke-backups'), 'BACKUP_EXTRA_DIR': '',
+        env.update({'BACKUP_DIR': str(self.work / 'smoke-backups'), 'BACKUP_EXTRA_DIR': '',
                     'SECRET_KEY': secrets.token_hex(32), 'AUTO_SEED': 'false',
                     'UPLOAD_DIR': str(self.work / 'smoke-uploads'), 'PDF_ARCHIVE_DIR': str(self.work / 'smoke-pdf'),
                     'QR_BASE_URL': self.domain, 'FRONTEND_URL': self.domain, 'DEBUG': 'false',
@@ -542,7 +612,7 @@ class Updater:
                 deadline = time.monotonic() + 90
                 while proc.poll() is None and time.monotonic() < deadline:
                     if health(f'http://127.0.0.1:{port}'):
-                        verify_menu_snapshot(probe_db, menu_before)
+                        check_menu()
                         return
                     time.sleep(1)
                 raise UpdateError('Yangi backend sinov bazasida ishga tushmadi. smoke.log ni tekshiring; ishchi server saqlandi.')
@@ -554,6 +624,12 @@ class Updater:
                 proc.wait(timeout=15)
                 # Windows can finish descendant handle cleanup just after taskkill
                 # returns. Opening a fresh SQLite connection avoids deleting WAL files.
+
+    def check_pg_menu(self, before):
+        after = self.child_json('pg-menu', json.dumps([self.probe, before]))
+        for table, original in before.items():
+            if after.get(table) != original:
+                raise UpdateError(f'Sinov yangilanishida {table} tarkibi ozgardi. Ishchi server saqlandi.')
 
     def apply(self, stage, revision, names, staged_python, task, extra):
         record = snapshot_code(self.root, self.backup, names, extra)
@@ -572,7 +648,10 @@ class Updater:
             # Mark before call: a partially failed stop still needs recovery.
             stopped = True
             self.child('stop')
-            backup_sqlite(self.database, self.backup / 'database-before.db')
+            if self.postgres:
+                self.child_json('pg-backup', str(self.backup / 'database-before.dump'))
+            else:
+                backup_sqlite(self.database, self.backup / 'database-before.db')
             (self.backup / 'status.json').write_text(json.dumps({'phase': 'stopped', 'target': revision}), encoding='utf-8')
             self.say('[5/6] GitHub kodi va tayyor kutubxonalar joylanmoqda...')
             changed = True
@@ -633,7 +712,11 @@ class Updater:
             shutil.copy2(self.root / 'tools/windows_autostart.py', self.frozen_helper)
             shutil.copy2(self.root / 'frontend_build.py', self.backup / 'frontend_build.py')
             info = json.loads(self.child('info').splitlines()[-1])
-            self.database, self.domain = Path(info['database']), info['domain']
+            self.engine, self.domain = info.get('engine', 'sqlite'), info['domain']
+            self.database = Path(info['database']) if info.get('database') else None
+            self.probe = None
+            if self.postgres:
+                self.say('Baza: PostgreSQL. Yangi kod bazaning vaqtinchalik nusxasida sinaladi.')
             extra = info['extra']
             git(self.root, 'fetch', '--no-tags', remote, f'+{merge}:{remote_ref}', log=self.log, timeout=300)
             revision = git(self.root, 'rev-parse', '--verify', f'{remote_ref}^{{commit}}')
@@ -668,13 +751,14 @@ def main():
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--python', type=Path)
     parser.add_argument('--check', action='store_true')
-    parser.add_argument('--runtime-action', choices=('info', 'stop'))
+    parser.add_argument('--runtime-action', choices=('info', 'stop', 'pg-backup', 'pg-probe', 'pg-probe-drop', 'pg-menu'))
+    parser.add_argument('--runtime-argument')
     parser.add_argument('--helper', type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
     try:
         if args.runtime_action:
-            runtime_action(root, args.helper, args.runtime_action)
+            runtime_action(root, args.helper, args.runtime_action, args.runtime_argument)
             return 0
         return Updater(root, args.python or root / 'backend/.venv/Scripts/python.exe').execute(args.check)
     except (Exception, KeyboardInterrupt) as error:

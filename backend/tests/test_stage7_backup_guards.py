@@ -52,6 +52,7 @@ def test_backup_status_survives_restart_and_reports_age_and_missing_independent_
     assert state['independent_copy_status'] == 'not_verified'
 
 
+@pytest.mark.sqlite_only
 def test_external_copy_failure_preserves_local_success_and_persists_visible_error(tmp_path, monkeypatch):
     import json
     from app.core import maintenance

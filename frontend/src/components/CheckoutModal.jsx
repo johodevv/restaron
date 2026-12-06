@@ -6,6 +6,7 @@ import CashKeypad from './CashKeypad';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { cashIsInsufficient } from '../utils/cashKeypad';
 import { useWebSocket } from '../context/WebSocketContext';
+import { appAlert } from '../utils/appDialog';
 
 /**
  * Kassa oynasi — to'lovni qabul qilish va chek chiqarish (Aliposter 1.0.0.0 andozasida)
@@ -144,7 +145,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
       const res = await api.post(`/orders/${order.id}/checkout`, payload, { idempotent: true });
       if (res.print_error) {
         if (addNotification) addNotification({ type: 'urgent', persistent: true, title: 'To‘lov qabul qilindi — chekni tekshiring', message: res.print_error });
-        else window.alert(ui(res.print_error));
+        else appAlert(ui(res.print_error));
       }
       onClose();
       if (onPaid) onPaid(res);

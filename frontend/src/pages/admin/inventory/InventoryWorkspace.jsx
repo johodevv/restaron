@@ -1,6 +1,7 @@
 import { useUiLabel } from '../../../context/LanguageContext';
 import React, { useEffect, useRef, useState } from 'react';
 import api from '../../../utils/api';
+import { appPrompt } from '../../../utils/appDialog';
 
 const kinds = {opening:'Boshlang‘ich qoldiq',receipt:'Xarid kirimi',waste:'Chiqindi',count:'Qoldiqni sanash'};
 const emptyLine = () => ({item_id:'',quantity:'',unit:'kg',unit_cost:''});
@@ -97,7 +98,7 @@ export default function InventoryWorkspace({restaurantId}) {
         <p className="text-sm text-theme-muted">{ui("Yangi savdo yangi versiyani oladi. Oldingi sarf va tannarx o‘zgarmaydi.")}</p>
       </form>
       <details><summary>{ui("Saqlangan retseptlar (")}{recipes.length})</summary>{recipes.map(recipe=><div key={recipe.id} className="p-3 border-b"><strong>{recipe.name} {ui("· versiya #")}{recipe.id}</strong><p>{recipe.yield_quantity} {recipe.output_unit} {ui("uchun:")}</p>{recipe.lines.map(line=><p key={line.item_id}>{line.name}: {line.quantity} {line.unit}</p>)}</div>)}</details>
-      <section className="space-y-2"><h3 className="font-bold">{ui("Ombor hujjatlari")}</h3>{documents.map(doc=><details key={doc.id} className="p-3 border rounded"><summary>#{doc.id} · {kinds[doc.kind]||({consumption:'Hisob yopilishidagi sarf',reversal:'Qaytarish'}[doc.kind])} · {doc.user_name}</summary><p>{doc.note}</p>{doc.lines.map((line,index)=><p key={index}>{line.name}: {line.quantity} {line.unit} · {line.value} {ui("so‘m")}</p>)}{doc.kind!=='reversal' && <button onClick={()=>{const reason=window.prompt(ui('Omborga qaytarish sababi (savdo puli o‘zgarmaydi):'));if(reason)act(()=>postDocument({restaurant_id:restaurantId,kind:'reversal',reverses_id:doc.id,note:reason,lines:[]}));}} className="mt-2 p-2 border rounded">{ui("Hujjatni qaytarish")}</button>}</details>)}</section>
+      <section className="space-y-2"><h3 className="font-bold">{ui("Ombor hujjatlari")}</h3>{documents.map(doc=><details key={doc.id} className="p-3 border rounded"><summary>#{doc.id} · {kinds[doc.kind]||({consumption:'Hisob yopilishidagi sarf',reversal:'Qaytarish'}[doc.kind])} · {doc.user_name}</summary><p>{doc.note}</p>{doc.lines.map((line,index)=><p key={index}>{line.name}: {line.quantity} {line.unit} · {line.value} {ui("so‘m")}</p>)}{doc.kind!=='reversal' && <button onClick={async ()=>{const reason=await appPrompt(ui('Omborga qaytarish sababi (savdo puli o‘zgarmaydi):'));if(reason)act(()=>postDocument({restaurant_id:restaurantId,kind:'reversal',reverses_id:doc.id,note:reason,lines:[]}));}} className="mt-2 p-2 border rounded">{ui("Hujjatni qaytarish")}</button>}</details>)}</section>
       <div className="flex gap-3"><button disabled={documentPage===0} onClick={()=>setDocumentPage(value=>value-1)}>{ui("Oldingi hujjatlar")}</button><span>{documentPage+1}{ui("-sahifa")}</span><button disabled={documents.length<50} onClick={()=>setDocumentPage(value=>value+1)}>{ui("Keyingi hujjatlar")}</button></div>
     </fieldset>
   </div>;

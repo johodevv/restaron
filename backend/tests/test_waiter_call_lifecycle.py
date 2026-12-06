@@ -110,18 +110,25 @@ async def test_foreign_calls_and_missing_ids_do_not_acknowledge_local_calls(env)
 
 async def test_high_order_id_cannot_resolve_a_notification_with_same_positive_id(env):
     rid,req,create = env
+    from sqlalchemy import text, update
+    from app.core.database import is_sqlite
+    if not is_sqlite:
+        # PostgreSQL enforces foreign keys at once: let the next order simply get the high id.
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("SELECT setval(pg_get_serial_sequence('orders', 'id'), 100004)"))
+            await db.commit()
     order = await create()
     async with AsyncSessionLocal() as db:
         o = await db.get(Order,order['id'])
-        o.id = 100005
+        if o.id != 100005:
+            o.id = 100005
+            # Order items FK must move together before changing the order PK.
+            from app.models.order import OrderItem
+            # Defer FK validation until transaction commit for this synthetic fixture.
+            await db.execute(text('PRAGMA defer_foreign_keys=ON'))
+            await db.execute(update(OrderItem).where(OrderItem.order_id==order['id']).values(order_id=100005))
         o.call_waiter = True
         o.call_status = CallStatus.PENDING
-        # Order items FK must move together before changing the order PK.
-        from app.models.order import OrderItem
-        # Defer FK validation until transaction commit for this synthetic fixture.
-        from sqlalchemy import text, update
-        await db.execute(text('PRAGMA defer_foreign_keys=ON'))
-        await db.execute(update(OrderItem).where(OrderItem.order_id==order['id']).values(order_id=100005))
         db.add(Notification(id=100005,restaurant_id=rid,type=NotificationType.CALL_WAITER,
             target=NotificationTarget.WAITER,title='Other table',message='Help',
             data={'table_id':rid+1,'table_number':2}))

@@ -41,6 +41,7 @@ async def test_cancelled_writer_does_not_lose_or_duplicate_ownership(after_hando
     gate.release()
 
 
+@pytest.mark.sqlite_only
 async def test_failed_session_releases_priority_gate_and_preserves_database():
     from sqlalchemy import text
     from app.core.database import write_session,AsyncSessionLocal

@@ -19,6 +19,7 @@ import confetti from 'canvas-confetti';
 import { usePosData } from './usePosData';
 import { useAccountFee } from './useAccountFee';
 import { useKitchenSend } from './useKitchenSend';
+import { appConfirm, appPrompt } from '../../../utils/appDialog';
 import { useTableTransfer } from './useTableTransfer';
 
 /**
@@ -683,7 +684,8 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   const cancelPrecheck = async () => {
     const order = activeOrderRef.current;
     if (!order || !isPrivileged || cancellingPrecheck) return;
-    if (!window.confirm(label('Пречекни bekor qilasizmi? Hisobni yana o‘zgartirish mumkin bo‘ladi.'))) return;
+    if (!(await appConfirm(label('Пречекни bekor qilasizmi? Hisobni yana o‘zgartirish mumkin bo‘ladi.'), { danger: true }))) return;
+    if (activeOrderRef.current?.id !== order.id) return;
     setCancellingPrecheck(true);
     try {
       await api.post(`/orders/${order.id}/precheck/cancel`, {});
@@ -1338,9 +1340,9 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
                       : ''
                 );
   };
-  const editQuantity = it => {
+  const editQuantity = async it => {
       if (!it.is_weighted) { openPortion(it); return; }
-      const input = window.prompt(label('Miqdor') + ' (0.25, 0.5, 0.75, 1…)', portionText(it.quantity));
+      const input = await appPrompt(label('Miqdor') + ' (0.25, 0.5, 0.75, 1…)', portionText(it.quantity), { title: label('Miqdor'), inputMode: 'decimal' });
       if (input === null) return;
       const target = parsePortion(input);
       const delta = roundPortion((target ?? 0) - it.quantity);

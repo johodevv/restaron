@@ -51,6 +51,80 @@ UVICORN_LOG = BASE_DIR / "uvicorn.log"
 STATUS_FILE = BASE_DIR / "server_status.json"
 
 PORT = 8000
+MAX_WORKERS = 4
+DATABASE_WAIT_SECONDS = 180
+
+
+def read_backend_env(path=None):
+    """backend/.env as the app reads it (process environment wins). Values never leave this module."""
+    path = Path(path) if path is not None else BACKEND_DIR / ".env"
+    values = {}
+    try:
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    for key in ("DATABASE_URL", "REDIS_URL", "SERVER_WORKERS"):
+        if os.environ.get(key):
+            values[key] = os.environ[key]
+    return values
+
+
+def server_layout(values=None):
+    """(workers, PostgreSQL (host, port) or None). Several workers only with PostgreSQL and Redis (P5);
+    SQLite always runs one process."""
+    from urllib.parse import urlsplit
+    values = read_backend_env() if values is None else values
+    url = values.get("DATABASE_URL", "")
+    if not url.startswith("postgresql"):
+        return 1, None
+    try:
+        parts = urlsplit(url)
+        address = (parts.hostname or "127.0.0.1", parts.port or 5432)
+    except ValueError:
+        address = None
+    workers = 1
+    if values.get("REDIS_URL"):
+        try:
+            workers = max(1, min(MAX_WORKERS, int(values.get("SERVER_WORKERS") or 1)))
+        except ValueError:
+            workers = 1
+    return workers, address
+
+
+def uvicorn_command(workers=1):
+    command = [str(VENV_PYTHON), "-m", "uvicorn", "app.main:app",
+               "--host", "0.0.0.0", "--port", str(PORT), "--no-access-log"]
+    if workers > 1:
+        command += ["--workers", str(workers)]
+    return command
+
+
+def wait_for_database(address, timeout=DATABASE_WAIT_SECONDS, interval=2):
+    """After a power cut Windows may start this task before the PostgreSQL service listens."""
+    if address is None:
+        return True
+    deadline = time.monotonic() + timeout
+    reported = False
+    while True:
+        try:
+            with socket.create_connection(address, timeout=2):
+                if reported:
+                    log("  PostgreSQL tayyor.")
+                return True
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            log(f"  DIQQAT: PostgreSQL {address[1]}-portda {timeout} soniyada javob bermadi. "
+                "RESTARON_BAZA_ORNATISH.bat --check bilan tekshiring.")
+            return False
+        if not reported:
+            log(f"  PostgreSQL ({address[1]}-port) ishga tushishi kutilmoqda...")
+            reported = True
+        time.sleep(interval)
 
 
 @contextmanager
@@ -341,13 +415,9 @@ def start_server():
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = str(BACKEND_DIR)
 
-    uvicorn_cmd = [
-        str(VENV_PYTHON), "-m", "uvicorn",
-        "app.main:app",
-        "--host", "0.0.0.0",
-        "--port", str(PORT),
-        "--no-access-log",
-    ]
+    workers, database = server_layout()
+    wait_for_database(database)
+    uvicorn_cmd = uvicorn_command(workers)
 
     cf_flags = 0
     if sys.platform == "win32":
@@ -735,11 +805,6 @@ def _serve_forever_locked():
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = str(BACKEND_DIR)
 
-    cmd = [
-        str(VENV_PYTHON), "-m", "uvicorn", "app.main:app",
-        "--host", "0.0.0.0", "--port", str(PORT), "--no-access-log",
-    ]
-
     # Internet orqali kirish uchun Cloudflare Tunnel ni ham fonda ushlaymiz.
     # Shunday qilib avtomatik ishga tushadigan xizmat ham lokal Wi-Fi'da,
     # ham internetda (4G) ishlaydi.
@@ -755,6 +820,12 @@ def _serve_forever_locked():
     restarts = 0
 
     while True:
+        # Read every time: switching to PostgreSQL (P7) takes effect at the next restart.
+        workers, database = server_layout()
+        cmd = uvicorn_command(workers)
+        if not wait_for_database(database):
+            time.sleep(10)
+            continue
         started_at = time.time()
 
         # Port band bo'lsa -- uvicorn "address already in use" bilan darhol
@@ -788,7 +859,8 @@ def _serve_forever_locked():
             time.sleep(15)
             continue
 
-        log(f"  uvicorn PID {proc.pid} — port {PORT}")
+        log(f"  uvicorn PID {proc.pid} — port {PORT}, jarayonlar: {workers}"
+            + (" (PostgreSQL + Redis)" if workers > 1 else (" (PostgreSQL)" if database else " (SQLite)")))
         save_pids(proc.pid, 0)
         save_status("running", "", get_local_ip())
         log_thread = threading.Thread(target=drain_backend_log, args=(proc.stdout, UVICORN_LOG), daemon=True)

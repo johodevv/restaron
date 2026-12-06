@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy import event, text
 from test_audit_regressions import env
-from app.core.database import engine
+from app.core.database import engine, is_sqlite
 
 pytestmark = pytest.mark.anyio
 
@@ -17,9 +17,11 @@ async def test_creating_a_table_order_avoids_repeated_claim_reads(env):
     finally:
         event.remove(engine.sync_engine, 'before_cursor_execute', record)
     assert response.status_code == 201, response.text
-    assert len(statements) <= 24, len(statements)
+    # PostgreSQL adds the restaurant and table locks, row locks with their rechecks and a savepoint for the order insert.
+    assert len(statements) <= (24 if is_sqlite else 30), len(statements)
 
 
+@pytest.mark.sqlite_only
 async def test_writer_marker_is_valid_only_for_the_original_begin_immediate_transaction():
     from app.core.database import write_session, AsyncSessionLocal, serialized_sqlite_writer
     async with write_session() as db:

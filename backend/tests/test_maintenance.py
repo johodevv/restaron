@@ -29,6 +29,7 @@ async def test_housekeeping_preserves_sales_and_unresolved_jobs(env):
         assert await db.get(TokenRevocation,'valid') is not None
 
 
+@pytest.mark.sqlite_only
 async def test_hourly_database_and_daily_full_recovery_bundle_are_verifiable(env,tmp_path,monkeypatch):
     rid,_,create=env
     await create()

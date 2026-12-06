@@ -1,5 +1,6 @@
 """O14: «Продукты по дням недели» (dishes × time intervals) and the ABC/XYZ settings."""
 from datetime import datetime, timedelta, timezone
+import itertools
 
 import pytest
 from sqlalchemy import select
@@ -9,6 +10,8 @@ from app.core.database import AsyncSessionLocal
 from app.models import Order, OrderItem, PrintJob, ReceiptArchive
 
 pytestmark = pytest.mark.anyio
+# Order numbers fit the 20-character column, which PostgreSQL enforces and SQLite does not.
+_numbers = itertools.count(1)
 # Tashkent is UTC+5. Monday 16 Nov 2026 00:00 local = 15 Nov 19:00 UTC.
 MONDAY = datetime(2026, 11, 15, 19, 0, tzinfo=timezone.utc)
 WEEK = '&from_at=2026-11-15T19:00:00Z&to_at=2026-11-22T19:00:00Z'
@@ -25,7 +28,7 @@ async def sale(rid, lines, closed=None):
     closed = closed or max(line[4] for line in lines) + timedelta(minutes=30)
     total = sum(q * p for _, _, q, p, _ in lines)
     async with AsyncSessionLocal() as db:
-        order = Order(restaurant_id=rid, order_number=f'O14-{rid}-{closed:%d%H%M}-{total}', waiter_id=rid + 1,
+        order = Order(restaurant_id=rid, order_number=f'O14-{next(_numbers)}', waiter_id=rid + 1,
                       status='paid', is_paid=True, total=total, subtotal=total, order_type='table', cash_amount=total,
                       card_amount=0, click_amount=0, debt_amount=0, discount=0, service_fee_amount=0,
                       closed_at=closed, created_at=min(line[4] for line in lines))

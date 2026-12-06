@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
+import AppDialogHost from './components/AppDialog';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -36,6 +37,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <ThemeProvider>
           <LanguageProvider>
             <App />
+            <AppDialogHost />
           </LanguageProvider>
         </ThemeProvider>
       </AuthProvider>

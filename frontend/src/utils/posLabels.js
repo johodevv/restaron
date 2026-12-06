@@ -168,6 +168,7 @@ const labels = [
   ["Yoki o'zingiz yozing:", 'Или введите свой вариант:', 'Or enter your own:'],
   ['Tozalash', 'Очистить', 'Clear'], ['Oshxonaga izoh (Комент. к кухне)', 'Комментарий для кухни', 'Kitchen note'],
   ['Bekor qilish', 'Отмена', 'Cancel'], ['Saqlash', 'Сохранить', 'Save'],
+  ['Tasdiqlang', 'Подтвердите', 'Please confirm'], ['Kiriting', 'Введите', 'Enter a value'], ['Xabar', 'Сообщение', 'Message'],
   ["ni ko'chirish", ' — перенос', ' — transfer'],
   ["Buyurtmani qaysi stolga ko'chirmoqchisiz? Kerakli stolni tanlang:", 'На какой стол перенести заказ?', 'Choose the destination table:'],
   ['🔥 Tasdiqlash', '🔥 На кухню', '🔥 Send to kitchen'], ['Chop...', 'Отправка...', 'Sending...'],

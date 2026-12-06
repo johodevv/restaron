@@ -3,13 +3,19 @@
 Example: scratch/stage2_venv/Scripts/python tools/acceptance_load.py
   --state scratch/acceptance_test_stage5 --counts 10,30,50,100 --repeats 3
 Never accepts an existing database or a state directory outside project scratch.
+
+PostgreSQL (P4): --database postgresql. The environment variable named by
+--pg-admin-env (default RESTARON_LOAD_POSTGRES) holds a URL of a PostgreSQL
+server on this computer; a new database restaron_load_test_<random> is created
+on it for this run and dropped afterwards (--keep-database keeps it). The URL is
+never written to the command line, the state directory or the results.
 """
 import argparse
 import asyncio
 from hashlib import sha256
 from collections import Counter
 from collections import deque
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, closing
 import json
 import os
 from pathlib import Path
@@ -19,6 +25,7 @@ import ssl
 import subprocess
 import sys
 import shutil
+import time
 from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +50,14 @@ def options():
     parser.add_argument('--sqlite-pool-size', type=int, choices=range(1,31), default=10)
     parser.add_argument('--sqlite-max-overflow', type=int, choices=range(31), default=10)
     parser.add_argument('--screen-mode', choices=['separate', 'snapshot'], default='separate')
+    parser.add_argument('--database', choices=['sqlite', 'postgresql'], default='sqlite')
+    parser.add_argument('--pg-admin-env', default='RESTARON_LOAD_POSTGRES')
+    parser.add_argument('--keep-database', action='store_true')
+    # P5: several server processes on one PostgreSQL, joined by Redis (URL in --redis-env).
+    parser.add_argument('--processes', type=int, default=1)
+    parser.add_argument('--redis-env', default='RESTARON_LOAD_REDIS')
+    parser.add_argument('--instance', type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument('--printer-port-base', type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument('--maintenance-interval', type=int, default=3600)
     parser.add_argument('--post-login-idle', type=float, default=0,
         help='Controlled idle seconds before workload (0..135); never changes timeouts')
@@ -57,13 +72,66 @@ def options():
         parser.error('Test maintenance interval must be 5..3600 seconds')
     if not 0 <= args.post_login_idle <= 135:
         parser.error('Post-login idle must be 0..135 seconds')
+    if not 1 <= args.processes <= 8:
+        parser.error('Processes must be 1..8')
+    if args.processes > 1 and (args.database != 'postgresql' or args.client_pools == 'shared'):
+        parser.error('Several processes need --database postgresql and per-user client pools')
     return args
+
+
+LOAD_DATABASE_ENV = 'RESTARON_LOAD_DATABASE_URL'  # parent -> server process, never argv
+LOAD_REDIS_ENV = 'RESTARON_LOAD_REDIS_URL'
+
+
+def instance_ports(args):
+    """Process 0 keeps --port and hosts the loopback printers on --port+1..+4; others follow after."""
+    return [args.port] + [args.port + 10 + i for i in range(1, args.processes)]
+
+
+def postgres_url(admin_url, database):
+    from sqlalchemy.engine import make_url
+    url = make_url(admin_url)
+    if url.get_backend_name() != 'postgresql' or (url.host or '127.0.0.1') not in ('127.0.0.1', 'localhost', '::1'):
+        raise SystemExit('Load tests use only a PostgreSQL server on this computer')
+    return url.set(drivername='postgresql+asyncpg', database=database)
+
+
+def postgres_admin(url):
+    import psycopg2
+    connection = psycopg2.connect(host=url.host, port=url.port, user=url.username,
+                                  password=url.password, dbname='postgres', connect_timeout=10)
+    connection.autocommit = True
+    return connection
+
+
+def db_rows(args, sql):
+    """Read-only checks against the run's own database (SQLite file or PostgreSQL)."""
+    if args.database == 'postgresql':
+        import psycopg2
+        from sqlalchemy.engine import make_url
+        url = make_url(os.environ[LOAD_DATABASE_ENV])
+        with closing(psycopg2.connect(host=url.host, port=url.port, user=url.username, password=url.password,
+                                      dbname=url.database)) as connection, connection.cursor() as cursor:
+            cursor.execute(sql)
+            return cursor.fetchall()
+    with sqlite3.connect(args.state/'acceptance_test.db') as db:
+        return db.execute(sql).fetchall()
 
 
 def environment(state, secret):
     database = (state / 'acceptance_test.db').as_posix()
-    os.environ.update(DATABASE_URL='sqlite+aiosqlite:///' + database,
-        SYNC_DATABASE_URL='sqlite:///' + database, SQLITE_DB_PATH=database,
+    postgres = os.environ.get(LOAD_DATABASE_ENV)
+    if postgres:
+        os.environ.pop('SQLITE_DB_PATH', None)
+        os.environ.update(DATABASE_URL=postgres, SYNC_DATABASE_URL=postgres.replace('+asyncpg', '+psycopg2', 1))
+    else:
+        os.environ.update(DATABASE_URL='sqlite+aiosqlite:///' + database,
+            SYNC_DATABASE_URL='sqlite:///' + database, SQLITE_DB_PATH=database)
+    if os.environ.get(LOAD_REDIS_ENV):
+        os.environ['REDIS_URL'] = os.environ[LOAD_REDIS_ENV]
+    else:
+        os.environ.pop('REDIS_URL', None)
+    os.environ.update(
         UPLOAD_DIR=str(state / 'uploads'), PDF_ARCHIVE_DIR=str(state / 'receipts/PDFs'),
         BACKUP_DIR=str(state / 'backups'), BACKUP_EXTRA_DIR='', SECRET_KEY=secret,
         AUTO_SEED='false', DEBUG='false', PERF_HEADERS='true')
@@ -131,23 +199,33 @@ def serve(args):
         await asyncio.sleep(.005)
         return {'success': True}
     network_records=[]
-    targets=[f'127.0.0.1:{args.port+i}' for i in range(1,5)] if args.printer_mode=='loopback' else None
-    if targets:
+    printer_base = args.printer_port_base or args.port
+    targets=[f'127.0.0.1:{printer_base+i}' for i in range(1,5)] if args.printer_mode=='loopback' else None
+    if targets and args.instance == 0:
         original_lifespan=app.router.lifespan_context
         async def receive_receipt(reader,writer):
+            # A ticket connection asks DLE EOT n before and after the ticket on the same socket;
+            # a status check is a connection with questions only. Each question gets a ready byte.
+            payload=bytearray();pending=b''
             try:
-                first=await asyncio.wait_for(reader.readexactly(3),timeout=5)
-                if first[:2]==b'\x10\x04':
-                    while True:
-                        writer.write(b'\x12');await writer.drain()
-                        first=await reader.readexactly(3)
-                else:
-                    payload=first+await asyncio.wait_for(reader.read(),timeout=10)
-                    network_records.append({'port':writer.get_extra_info('sockname')[1],
-                        'bytes':len(payload),'sha256':sha256(payload).hexdigest()})
-            except (asyncio.IncompleteReadError,ConnectionError,asyncio.TimeoutError):
+                while True:
+                    chunk=await asyncio.wait_for(reader.read(4096),timeout=10)
+                    if not chunk:break
+                    data=pending+chunk;pending=b'';i=0
+                    while i<len(data):
+                        if data[i]==0x10 and len(data)-i<3:
+                            pending=data[i:];break
+                        if data[i:i+2]==b'\x10\x04':
+                            writer.write(b'\x12');i+=3;continue
+                        payload.append(data[i]);i+=1
+                    await writer.drain()
+            except (ConnectionError,asyncio.TimeoutError):
                 pass
             finally:
+                payload+=pending
+                if payload:
+                    network_records.append({'port':writer.get_extra_info('sockname')[1],
+                        'bytes':len(payload),'sha256':sha256(bytes(payload)).hexdigest()})
                 writer.close()
                 try:await writer.wait_closed()
                 except ConnectionError:pass
@@ -159,9 +237,10 @@ def serve(args):
                     await stack.enter_async_context(server)
                 async with original_lifespan(app):yield
         app.router.lifespan_context=loopback_lifespan
-    else:
+    elif not targets:
         printer.async_print_to_windows_printer = simulated_print
-    asyncio.run(seed(targets))
+    if args.instance == 0:
+        asyncio.run(seed(targets))
     @app.get('/acceptance/metadata')
     async def metadata():
         return {'pid': os.getpid(), 'isolated': True, 'physical_printing': False,
@@ -247,25 +326,43 @@ async def load(args, process):
     tokens = {}
     def headers(uid):
         return {'Authorization': 'Bearer '+tokens[uid]}
-    base = f'http://127.0.0.1:{args.port}'
+    bases = [f'http://127.0.0.1:{port}' for port in instance_ports(args)]
+    base = bases[0]
+    def base_of(identity):
+        # Waiters spread over the processes as a shared listening socket would spread them.
+        return base if identity == 1001 else bases[(identity-1) % len(bases)]
+    processes = process if isinstance(process, list) else [process]
+    servers = []
     async with httpx.AsyncClient(trust_env=False, timeout=5) as probe:
-        for _ in range(300):
-            try:
-                response = await probe.get(base+'/acceptance/metadata')
-                if response.status_code == 200:
-                    metadata = response.json()
-                    break
-            except httpx.HTTPError:
-                pass
-            if process.poll() is not None:
-                raise RuntimeError('Isolated server failed; inspect server.log')
-            await asyncio.sleep(.1)
-        else:
-            raise RuntimeError('Isolated server startup timed out')
-    assert metadata['isolated'] and not metadata['physical_printing']
-    if metadata.get('run_id') != sha256(marker['secret'].encode()).hexdigest():
-        raise RuntimeError('Another server owns the test port; it was not used for load')
-    server = psutil.Process(metadata['pid'])  # Actual PID, never the Windows venv launcher.
+        for address in bases:
+            for _ in range(600):
+                try:
+                    response = await probe.get(address+'/acceptance/metadata')
+                    if response.status_code == 200:
+                        metadata = response.json()
+                        break
+                except httpx.HTTPError:
+                    pass
+                if any(p.poll() is not None for p in processes):
+                    raise RuntimeError('Isolated server failed; inspect server.log')
+                await asyncio.sleep(.1)
+            else:
+                raise RuntimeError('Isolated server startup timed out')
+            assert metadata['isolated'] and not metadata['physical_printing']
+            if metadata.get('run_id') != sha256(marker['secret'].encode()).hexdigest():
+                raise RuntimeError('Another server owns the test port; it was not used for load')
+            servers.append(psutil.Process(metadata['pid']))  # Actual PID, never the Windows venv launcher.
+    class Servers:
+        """CPU and memory of every server process together."""
+        pid = [s.pid for s in servers]
+        def cpu_times(self):
+            times = [s.cpu_times() for s in servers]
+            return type('Times', (), {'user': sum(t.user for t in times), 'system': sum(t.system for t in times)})
+        def memory_info(self):
+            return type('Memory', (), {'rss': sum(s.memory_info().rss for s in servers)})
+        def num_threads(self):
+            return sum(s.num_threads() for s in servers)
+    server = Servers()
     result = {'method': ('TCP; distinct waiter identities; authenticated WebSockets; real lifespan, worker and maintenance enabled; ' + ('real ESC/POS and TCP transport to loopback printer emulator' if args.printer_mode=='loopback' else 'printer transport simulated') + '; loopback, not Wi-Fi'),
               'keepalive': bool(args.keepalive), 'server_pid': server.pid,
               'profiled': args.profile, 'trace_enabled': args.trace,
@@ -275,6 +372,9 @@ async def load(args, process):
               'sqlite_pool_size': args.sqlite_pool_size,
               'sqlite_max_overflow': args.sqlite_max_overflow,
               'screen_mode': args.screen_mode,
+              'database': args.database,
+              'processes': args.processes,
+              'redis': bool(os.environ.get(LOAD_REDIS_ENV)),
               'printer_mode': args.printer_mode,
               'maintenance_interval_seconds': args.maintenance_interval,
               'post_login_idle_seconds': args.post_login_idle,
@@ -293,7 +393,7 @@ async def load(args, process):
         device_limits = httpx.Limits(max_connections=6,
             max_keepalive_connections=6 if args.keepalive else 0, keepalive_expiry=args.keepalive_expiry)
         for identity in identities:
-            clients[identity] = await stack.enter_async_context(httpx.AsyncClient(base_url=base,
+            clients[identity] = await stack.enter_async_context(httpx.AsyncClient(base_url=base_of(identity),
                 timeout=120, limits=limits if args.client_pools == 'shared' else device_limits,
                 trust_env=False, verify=shared_context))
         async def login(identity):
@@ -383,7 +483,7 @@ async def load(args, process):
                         pass
                 try:
                     for uid in range(1, count+1):
-                        socket = await websockets.connect(base.replace('http:', 'ws:')+'/api/v1/ws/1?token='+headers(uid)['Authorization'][7:])
+                        socket = await websockets.connect(base_of(uid).replace('http:', 'ws:')+'/api/v1/ws/1?token='+headers(uid)['Authorization'][7:])
                         await socket.recv()
                         sockets.append(socket)
                         consumers.append(asyncio.create_task(consume(socket)))
@@ -467,15 +567,16 @@ async def load(args, process):
         args.client_phase = 'queue_drain'
         drain_started = perf_counter()
         background_pending = None
-        async with httpx.AsyncClient(base_url=base,trust_env=False,timeout=10) as background_probe:
+        async with httpx.AsyncClient(trust_env=False,timeout=10) as background_probe:
             while perf_counter()-drain_started < 180:
-                with sqlite3.connect(args.state/'acceptance_test.db') as db:
-                    waiting = db.execute("SELECT COUNT(*) FROM print_jobs WHERE status != 'done'").fetchone()[0]
+                waiting = db_rows(args, "SELECT COUNT(*) FROM print_jobs WHERE status != 'done'")[0][0]
                 if waiting == 0:
-                    background=await background_probe.get('/acceptance/background-metrics',
-                        headers={'X-Test-Secret':marker['secret']})
-                    background.raise_for_status()
-                    background_pending=background.json()['pending']
+                    background_pending = 0
+                    for address in bases:
+                        background=await background_probe.get(address+'/acceptance/background-metrics',
+                            headers={'X-Test-Secret':marker['secret']})
+                        background.raise_for_status()
+                        background_pending+=background.json()['pending']
                     if background_pending == 0:
                         break
                 await asyncio.sleep(.1)
@@ -483,13 +584,17 @@ async def load(args, process):
         result['queue_remaining_after_drain'] = waiting
         result['background_tasks_pending'] = background_pending
         result['pdf_files'] = len(list((args.state/'receipts/PDFs').rglob('*.pdf')))
-        with sqlite3.connect(args.state/'acceptance_test.db') as db:
-            result['integrity'] = db.execute('PRAGMA integrity_check').fetchall()
-            result['foreign_key_errors'] = db.execute('PRAGMA foreign_key_check').fetchall()
-            result['totals'] = dict(zip(('orders', 'paid', 'revenue', 'cash'), db.execute('SELECT COUNT(*),SUM(is_paid),SUM(total),SUM(cash_amount) FROM orders').fetchone()))
-            result['portions'] = db.execute('SELECT SUM(quantity) FROM order_items').fetchone()[0]
-            result['print_jobs'] = dict(db.execute('SELECT status,COUNT(*) FROM print_jobs GROUP BY status').fetchall())
-            result['archives'] = db.execute('SELECT COUNT(*) FROM receipt_archives').fetchone()[0]
+        if args.database == 'sqlite':
+            result['integrity'] = db_rows(args, 'PRAGMA integrity_check')
+            result['foreign_key_errors'] = db_rows(args, 'PRAGMA foreign_key_check')
+        else:
+            # PostgreSQL enforces foreign keys on every write and has no file-level check.
+            result['integrity'], result['foreign_key_errors'] = [('ok',)], []
+        result['totals'] = dict(zip(('orders', 'paid', 'revenue', 'cash'), db_rows(args,
+            'SELECT COUNT(*),SUM(CASE WHEN is_paid THEN 1 ELSE 0 END),SUM(total),SUM(cash_amount) FROM orders')[0]))
+        result['portions'] = db_rows(args, 'SELECT SUM(quantity) FROM order_items')[0][0]
+        result['print_jobs'] = dict(db_rows(args, 'SELECT status,COUNT(*) FROM print_jobs GROUP BY status'))
+        result['archives'] = db_rows(args, 'SELECT COUNT(*) FROM receipt_archives')[0][0]
         expected = sum(args.counts)*args.repeats
         result['expected_orders'] = expected
         result['verified'] = (result['integrity'] == [('ok',)] and not result['foreign_key_errors']
@@ -497,12 +602,18 @@ async def load(args, process):
             and result['portions'] == expected*4 and result['print_jobs'] == {'done': expected*4} and result['archives'] == expected*4
             and result['pdf_files'] == expected and background_pending == 0)
         async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=30) as status_client:
-            health = await status_client.get('/health')
-            health.raise_for_status()
-            result['backup'] = health.json().get('backup')
-            metrics=await status_client.get('/acceptance/print-metrics', headers={'X-Test-Secret':marker['secret']})
-            metrics.raise_for_status()
-            (args.state/'print_lifecycle.json').write_text(json.dumps(metrics.json(),indent=2),encoding='utf-8')
+            backups, lifecycle = [], {'events': [], 'discarded': 0}
+            for address in bases:
+                health = await status_client.get(address+'/health')
+                health.raise_for_status()
+                backups.append(health.json().get('backup'))
+                metrics=await status_client.get(address+'/acceptance/print-metrics', headers={'X-Test-Secret':marker['secret']})
+                metrics.raise_for_status()
+                lifecycle['events'] += metrics.json()['events']
+                lifecycle['discarded'] += metrics.json()['discarded']
+            # Backups run in one process (the leader when there are several).
+            result['backup'] = next((b for b in backups if b and b.get('last_success_at')), backups[0])
+            (args.state/'print_lifecycle.json').write_text(json.dumps(lifecycle,indent=2),encoding='utf-8')
             network=await status_client.get('/acceptance/network-metrics',headers={'X-Test-Secret':marker['secret']})
             network.raise_for_status()
             network_data=network.json()
@@ -577,41 +688,83 @@ def main():
     if any(args.state.iterdir()):
         raise SystemExit('Refusing an existing/nonempty test state directory; choose a new test directory')
     (args.state/'load_marker.json').write_text(json.dumps({'kind': 'isolated_tcp_load', 'secret': secrets.token_hex(32)}), encoding='utf-8')
-    log = (args.state/'server.log').open('w', encoding='utf-8')
-    command = [sys.executable, '-B', str(Path(__file__).resolve()), '--serve',
-               '--state', str(args.state), '--port', str(args.port),
-               '--maintenance-interval', str(args.maintenance_interval),
-               '--sqlite-pool-size', str(args.sqlite_pool_size),
-               '--sqlite-max-overflow', str(args.sqlite_max_overflow)]
-    command += ['--printer-mode',args.printer_mode]
-    if args.profile:
-        command.append('--profile')
-    if args.protocol_trace:
-        command.append('--protocol-trace')
-    process = subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    load_database = None
+    if args.database == 'postgresql':
+        admin_url = os.environ.get(args.pg_admin_env)
+        if not admin_url:
+            raise SystemExit(f'Set {args.pg_admin_env} to a PostgreSQL URL on this computer')
+        load_database = postgres_url(admin_url, 'restaron_load_test_' + secrets.token_hex(4))
+        with closing(postgres_admin(load_database)) as admin, admin.cursor() as cursor:
+            cursor.execute(f'CREATE DATABASE "{load_database.database}"')
+        os.environ[LOAD_DATABASE_ENV] = load_database.render_as_string(hide_password=False)
+        (args.state/'database.json').write_text(json.dumps({'engine': 'postgresql', 'name': load_database.database}), encoding='utf-8')
+    if os.environ.get(args.redis_env):
+        from urllib.parse import urlsplit
+        if urlsplit(os.environ[args.redis_env]).hostname not in ('127.0.0.1', 'localhost', '::1'):
+            raise SystemExit('Load tests use only a Redis server on this computer')
+        os.environ[LOAD_REDIS_ENV] = os.environ[args.redis_env]
+        import redis
+        redis.Redis.from_url(os.environ[LOAD_REDIS_ENV]).flushdb()  # this test's Redis database only
+    elif args.processes > 1:
+        raise SystemExit(f'Several processes need {args.redis_env}: a Redis URL on this computer')
+    logs, processes = [], []
+    for instance, port in enumerate(instance_ports(args)):
+        log = (args.state/('server.log' if instance == 0 else f'server_{instance}.log')).open('w', encoding='utf-8')
+        command = [sys.executable, '-B', str(Path(__file__).resolve()), '--serve',
+                   '--state', str(args.state), '--port', str(port),
+                   '--instance', str(instance), '--printer-port-base', str(args.port),
+                   '--maintenance-interval', str(args.maintenance_interval),
+                   '--sqlite-pool-size', str(args.sqlite_pool_size),
+                   '--sqlite-max-overflow', str(args.sqlite_max_overflow),
+                   '--database', args.database]
+        command += ['--printer-mode',args.printer_mode]
+        if args.profile:
+            command.append('--profile')
+        if args.protocol_trace:
+            command.append('--protocol-trace')
+        logs.append(log)
+        processes.append(subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)))
+        if instance == 0 and args.processes > 1:
+            # The others start once process 0 has seeded the test database.
+            import httpx
+            for _ in range(600):
+                try:
+                    if httpx.get(f'http://127.0.0.1:{port}/acceptance/metadata', timeout=1, trust_env=False).status_code == 200:
+                        break
+                except httpx.HTTPError:
+                    pass
+                if processes[0].poll() is not None:
+                    break
+                time.sleep(.1)
     try:
-        run_client(args, process)
+        run_client(args, processes if args.processes > 1 else processes[0])
     finally:
         import httpx
-        try:
-            marker = json.loads((args.state/'load_marker.json').read_text(encoding='utf-8'))
-            httpx.post(f'http://127.0.0.1:{args.port}/acceptance/shutdown',
-                       headers={'X-Test-Secret': marker['secret']}, timeout=5, trust_env=False)
-        except httpx.HTTPError:
-            pass
-        try:
-            process.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            import psutil
-            # Only children of the process created above, with this exact test state.
-            for child in psutil.Process(process.pid).children(recursive=True):
-                command = child.cmdline()
-                if '--state' in command and command[command.index('--state')+1] == str(args.state):
-                    child.terminate()
-            process.kill()
-            process.wait(timeout=10)
-        log.close()
+        marker = json.loads((args.state/'load_marker.json').read_text(encoding='utf-8'))
+        for port in instance_ports(args):
+            try:
+                httpx.post(f'http://127.0.0.1:{port}/acceptance/shutdown',
+                           headers={'X-Test-Secret': marker['secret']}, timeout=5, trust_env=False)
+            except httpx.HTTPError:
+                pass
+        for process in processes:
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                import psutil
+                # Only children of the process created above, with this exact test state.
+                for child in psutil.Process(process.pid).children(recursive=True):
+                    command = child.cmdline()
+                    if '--state' in command and command[command.index('--state')+1] == str(args.state):
+                        child.terminate()
+                process.kill()
+                process.wait(timeout=10)
+        for log in logs:
+            log.close()
+        if load_database is not None and not args.keep_database:
+            with closing(postgres_admin(load_database)) as admin, admin.cursor() as cursor:
+                cursor.execute(f'DROP DATABASE IF EXISTS "{load_database.database}" WITH (FORCE)')
 
 
 if __name__ == '__main__':

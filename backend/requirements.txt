@@ -11,6 +11,7 @@ sqlalchemy==2.0.30
 aiosqlite==0.20.0          # SQLite async drayveri (Local dev)
 asyncpg>=0.29.0            # PostgreSQL async drayveri (Production High-Concurrency)
 psycopg2-binary>=2.9.9     # PostgreSQL sync drayveri (Migratsiya va utilities)
+redis==5.2.1               # P5/P6: bir nechta server jarayoni (faqat REDIS_URL berilganda ishlatiladi)
 
 # ─── Auth & Security ─────────────────────────────────────────────────────────
 PyJWT[crypto]==2.15.1      # HS256 tokens remain compatible; no unused JWE/ecdsa dependency

@@ -22,6 +22,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
+import { appAlert, appConfirm } from '../../utils/appDialog';
 
 const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
   const ui = useUiLabel();
@@ -92,7 +93,7 @@ const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      alert((ui(error.message) || ui('Eksportni yuklab bo‘lmadi')));
+      appAlert((ui(error.message) || ui('Eksportni yuklab bo‘lmadi')));
     } finally { setExporting(false); }
   };
 
@@ -118,7 +119,7 @@ const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
         fetchReport();
       }
     } catch (err) {
-      alert((ui(err.message) || ui('Hisobot shakllantirishda xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Hisobot shakllantirishda xatolik yuz berdi')));
     } finally {
       setActionLoading(null);
     }
@@ -141,10 +142,10 @@ const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
         setThermalModalTitle(ui("Chek #{0} (Arxivdan)", orderNum));
         setThermalModalOpen(true);
       } else {
-        alert(ui("#{0} buyurtma uchun arxivda chek topilmadi", orderNum));
+        appAlert(ui("#{0} buyurtma uchun arxivda chek topilmadi", orderNum));
       }
     } catch (err) {
-      alert((ui(err.message) || ui("Chek matnini yuklab bolmadi")));
+      appAlert((ui(err.message) || ui("Chek matnini yuklab bolmadi")));
     } finally {
       setActionLoading(null);
     }
@@ -184,8 +185,8 @@ const LegacyPaymentsReportTab = ({ restaurantId, canViewArchive = false }) => {
           </button>
 
           <button
-            onClick={() => {
-              if (window.confirm(ui("Kunlik smenani yopish va Z-Hisobot chiqarishni tasdiqlaysizmi?"))) {
+            onClick={async () => {
+              if (await appConfirm(ui("Kunlik smenani yopish va Z-Hisobot chiqarishni tasdiqlaysizmi?"))) {
                 handleShiftReport('Z');
               }
             }}

@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import shutil
 import sys
 
 from dotenv import dotenv_values
@@ -10,7 +11,7 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend" / "tools"))
 from recovery_bundle import create_bundle, verify_bundle
-from windows_autostart import database_path
+from windows_autostart import database_kind, database_path, backup_postgres
 
 
 def backup(root, destination):
@@ -24,9 +25,11 @@ def backup(root, destination):
         raw = os.environ.get(key) or values.get(key) or default
         return (backend / os.path.expanduser(os.path.expandvars(str(raw)))).resolve()
 
-    database = database_path(root).resolve(strict=True)
-    if configured("SQLITE_DB_PATH", database) != database:
-        raise ValueError("SQLITE_DB_PATH va DATABASE_URL boshqa bazalarga yo‘naltirilgan.")
+    postgres = database_kind(root) == "postgresql"
+    if not postgres:
+        database = database_path(root).resolve(strict=True)
+        if configured("SQLITE_DB_PATH", database) != database:
+            raise ValueError("SQLITE_DB_PATH va DATABASE_URL boshqa bazalarga yo‘naltirilgan.")
     uploads = configured("UPLOAD_DIR", "uploads")
     pdf = configured("PDF_ARCHIVE_DIR", "receipts_archive/PDFs")
     archives = backend / "receipts_archive"
@@ -45,7 +48,15 @@ def backup(root, destination):
         if path.is_file():
             sources[label] = path
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    bundle = create_bundle(database, destination / ("yangilashdan_oldin_" + stamp), sources)
+    if postgres:
+        # P6: a restore-proven pg_dump enters the bundle; the loose copy is removed afterwards.
+        dump = backup_postgres(root, destination / ("pg_" + stamp) / ("restaron_" + stamp + ".dump"))
+        try:
+            bundle = create_bundle(None, destination / ("yangilashdan_oldin_" + stamp), sources, pg_dump=dump)
+        finally:
+            shutil.rmtree(dump.parent, ignore_errors=True)
+    else:
+        bundle = create_bundle(database, destination / ("yangilashdan_oldin_" + stamp), sources)
     manifest = verify_bundle(bundle)
     tables = manifest["baseline"]["tables"]
     if not {"categories", "menu_items"}.issubset(tables):

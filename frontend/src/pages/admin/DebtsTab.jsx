@@ -23,6 +23,7 @@ import {
   Trash2,
   MessageSquare
 } from 'lucide-react';
+import { appAlert, appConfirm } from '../../utils/appDialog';
 
 function PaymentHistory({ id }) {
   const ui = useUiLabel();
@@ -119,7 +120,7 @@ export const DebtsTab = ({ restaurantId }) => {
     e.preventDefault();
     if (savingDebt) return;
     if (!newName.trim() || !newAmount) {
-      alert(ui("Mijoz ismi va summa kiritilishi shart"));
+      appAlert(ui("Mijoz ismi va summa kiritilishi shart"));
       return;
     }
     setSavingDebt(true);
@@ -140,7 +141,7 @@ export const DebtsTab = ({ restaurantId }) => {
       setNewNote('');
       fetchDebts();
     } catch (err) {
-      alert((ui(err.message) || ui("Qarz kiritishda xatolik")));
+      appAlert((ui(err.message) || ui("Qarz kiritishda xatolik")));
     } finally {
       setSavingDebt(false);
     }
@@ -157,7 +158,7 @@ export const DebtsTab = ({ restaurantId }) => {
   const handlePayDebt = async (e) => {
     e.preventDefault();
     if (!payAmount || parseFloat(payAmount) <= 0) {
-      alert(ui("To'lov summasini kiriting"));
+      appAlert(ui("To'lov summasini kiriting"));
       return;
     }
     setPayingDebt(true);
@@ -170,7 +171,7 @@ export const DebtsTab = ({ restaurantId }) => {
       setSelectedDebt(null);
       fetchDebts();
     } catch (err) {
-      alert((ui(err.message) || ui("To'lovni qabul qilishda xatolik")));
+      appAlert((ui(err.message) || ui("To'lovni qabul qilishda xatolik")));
     } finally {
       setPayingDebt(false);
     }
@@ -179,11 +180,11 @@ export const DebtsTab = ({ restaurantId }) => {
   // Send SMS Reminder
   const handleSendSms = async (debt) => {
     if (!debt.customer_phone || debt.customer_phone.length < 9) {
-      alert(ui("Mijoz telefon raqami noto'g'ri kiritilgan"));
+      appAlert(ui("Mijoz telefon raqami noto'g'ri kiritilgan"));
       return;
     }
 
-    if (!window.confirm(ui("{0} raqamiga ({1}) qarz haqida SMS eslatma yuborilsinmi?", debt.customer_name, debt.customer_phone))) {
+    if (!await appConfirm(ui("{0} raqamiga ({1}) qarz haqida SMS eslatma yuborilsinmi?", debt.customer_name, debt.customer_phone))) {
       return;
     }
 
@@ -199,7 +200,7 @@ export const DebtsTab = ({ restaurantId }) => {
       fetchDebts();
       setTimeout(() => setSmsFeedback(null), 5000);
     } catch (err) {
-      alert((ui(err.message) || ui("SMS yuborishda xatolik yuz berdi")));
+      appAlert((ui(err.message) || ui("SMS yuborishda xatolik yuz berdi")));
     } finally {
       setSendingSmsId(null);
     }
@@ -207,14 +208,14 @@ export const DebtsTab = ({ restaurantId }) => {
 
   // Delete Debt
   const handleDeleteDebt = async (debtId, customerName) => {
-    if (!window.confirm(ui("\"{0}\"ning ushbu qarz qaydini o'chirishni xohlaysizmi?", customerName))) {
+    if (!await appConfirm(ui("\"{0}\"ning ushbu qarz qaydini o'chirishni xohlaysizmi?", customerName))) {
       return;
     }
     try {
       await api.delete(`/debts/${debtId}`);
       fetchDebts();
     } catch (err) {
-      alert((ui(err.message) || ui("O'chirishda xatolik")));
+      appAlert((ui(err.message) || ui("O'chirishda xatolik")));
     }
   };
 

@@ -8,9 +8,18 @@ from app.core.config import settings
 
 
 def test_every_runtime_write_path_and_secret_is_isolated():
-    from conftest import _sandbox, _test_db_path
-    assert settings.SQLITE_DB_PATH == _test_db_path
-    for name in ('SQLITE_DB_PATH', 'UPLOAD_DIR', 'PDF_ARCHIVE_DIR', 'BACKUP_DIR'):
+    from conftest import _sandbox, _test_db_path, TESTING_POSTGRES
+    from sqlalchemy.engine import make_url
+    paths = ['UPLOAD_DIR', 'PDF_ARCHIVE_DIR', 'BACKUP_DIR']
+    if TESTING_POSTGRES:
+        # A throwaway database on this computer's own PostgreSQL, never the configured one.
+        url = make_url(settings.DATABASE_URL)
+        assert url.host in ('127.0.0.1', 'localhost', '::1') and url.database.startswith('restaron_test_')
+        assert not settings.SQLITE_DB_PATH
+    else:
+        assert settings.SQLITE_DB_PATH == _test_db_path
+        paths.append('SQLITE_DB_PATH')
+    for name in paths:
         assert Path(getattr(settings, name)).resolve().is_relative_to(_sandbox.resolve())
     assert not settings.BACKUP_EXTRA_DIR and not settings.AUTO_SEED
     assert settings.SECRET_KEY == os.environ['SECRET_KEY']

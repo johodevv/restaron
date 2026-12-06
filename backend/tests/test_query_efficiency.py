@@ -22,6 +22,7 @@ async def test_hundred_lines_do_not_issue_per_line_ownership_queries(env):
     assert len(checks)<10, len(checks)
 
 
+@pytest.mark.sqlite_only
 async def test_receipt_list_uses_index_without_temporary_sort(env):
     async with engine.connect() as conn:
         plan=(await conn.execute(text('EXPLAIN QUERY PLAN SELECT * FROM receipt_archives WHERE restaurant_id=1 ORDER BY created_at DESC,id DESC LIMIT 50'))).all()

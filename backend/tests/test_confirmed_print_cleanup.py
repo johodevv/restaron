@@ -7,7 +7,7 @@ from app.core.database import engine,AsyncSessionLocal
 from app.models import PrintJob
 from tools.cancel_confirmed_test_prints import cancel_confirmed
 
-pytestmark=pytest.mark.anyio
+pytestmark=[pytest.mark.anyio, pytest.mark.sqlite_only]  # a repair tool for the SQLite file
 
 
 async def snapshot_jobs(env,tmp_path,state='pending'):

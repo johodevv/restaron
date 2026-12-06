@@ -127,7 +127,6 @@ class OrderItemService:
                 db.add(order_item)
                 order.items.append(order_item)
 
-            menu_item.total_ordered = (menu_item.total_ordered or 0) + item_data.quantity
             added_details.append({
                 "name": menu_item.name,
                 "quantity": item_data.quantity,

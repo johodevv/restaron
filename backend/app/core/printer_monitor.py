@@ -94,6 +94,8 @@ async def poll_once() -> None:
         status = await asyncio.to_thread(check_now, target)
         if status is None:
             continue
+        from app.core import cluster
+        await cluster.publish('printer_status', {'key': printer_key(target), 'status': status})
         if previous is None or previous.get('state') != status.get('state'):
             for restaurant_id in set(restaurants):
                 await manager.broadcast_to_roles(restaurant_id, ['admin', 'cashier', 'developer'],

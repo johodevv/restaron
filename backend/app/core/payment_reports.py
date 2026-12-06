@@ -3,7 +3,7 @@ import csv
 import os
 from pathlib import Path
 import tempfile
-from sqlalchemy import select, func, and_, or_, case, cast, String, text
+from sqlalchemy import select, func, and_, or_, case, cast, collate, String, text
 from fastapi import HTTPException
 from starlette.background import BackgroundTask
 from starlette.responses import FileResponse
@@ -42,7 +42,8 @@ def queries(db, restaurant_id, waiter_id, start_utc, end_utc, search='', waiter_
         (Order.closed_at if strict_closed else func.coalesce(Order.closed_at, Order.created_at)) < end_utc]
     if waiter_id:
         filters.append(historical_identity == waiter_id)
-    lower = func.unicode_casefold if db.bind.dialect.name == 'sqlite' else func.lower
+    # PostgreSQL's lower() follows the database locale; pg_c_utf8 (PostgreSQL 17+) lowers Cyrillic everywhere.
+    lower = func.unicode_casefold if db.bind.dialect.name == 'sqlite' else (lambda value: func.lower(collate(value, 'pg_c_utf8')))
     def contains(expression, value):
         term = value.strip().casefold().replace('!', '!!').replace('%', '!%').replace('_', '!_')
         return lower(expression).like('%' + term + '%', escape='!')

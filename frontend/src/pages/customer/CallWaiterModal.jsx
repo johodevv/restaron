@@ -4,6 +4,7 @@ import { BellRing, X, CheckCircle, Clock } from 'lucide-react';
 import { useUiLabel, useLanguage } from '../../context/LanguageContext';
 import { tableDisplayName } from '../../utils/tableDirectory';
 import { posLabel } from '../../utils/posLabels';
+import { appAlert } from '../../utils/appDialog';
 
 const QUICK_REASONS = [
   '🧾 Hisob-kitob qilish (Chek)',
@@ -43,7 +44,7 @@ export const CallWaiterModal = ({ isOpen, onClose, tableId, tableNumber, tableIn
         setSelectedReason('');
       }, 2200);
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Xatolik yuz berdi')));
     } finally {
       setLoading(false);
     }

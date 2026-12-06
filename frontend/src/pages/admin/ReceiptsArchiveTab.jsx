@@ -19,6 +19,7 @@ import {
   FileText
 } from 'lucide-react';
 import ThermalReceiptModal from '../../components/ThermalReceiptModal';
+import { appAlert } from '../../utils/appDialog';
 
 export const ReceiptsArchiveTab = ({ restaurantId }) => {
   const ui = useUiLabel();
@@ -116,7 +117,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
       setThermalTitle(ui("Chek #{0} (Arxivdan)", r.receipt_number));
       setThermalModalOpen(true);
     } catch (err) {
-      alert((ui(err.message) || ui('Chek matnini yuklashda xatolik')));
+      appAlert((ui(err.message) || ui('Chek matnini yuklashda xatolik')));
     } finally {
       setReprintingId(null);
     }

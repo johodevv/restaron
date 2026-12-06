@@ -86,3 +86,19 @@ def test_stored_table_label_prints_without_a_stray_letter(stored, printed):
     assert f'Стол: {printed}' in plain
     assert printed in cells
     assert 'Н#' not in plain and not any('Н#' in cell for cell in cells)
+
+def test_whole_quantities_print_without_a_decimal_point():
+    # PostgreSQL returns 2 as 2.0; a kitchen ticket or bill must still say "2", and a half portion "0.5".
+    from app.core.printer_service import format_kitchen_ticket, quantity_text
+    assert [quantity_text(value) for value in (2, 2.0, 0.5, 1.25, None)] == ['2', '2', '0.5', '1.25', '1']
+    items = [{'name': 'Osh', 'quantity': 2.0, 'unit_price': 1000, 'total_price': 2000},
+             {'name': 'Somsa', 'quantity': 0.5, 'unit_price': 1000, 'total_price': 500}]
+    kitchen = format_kitchen_ticket('Zal', None, 1, 'Ali', items)
+    assert '2 та' in kitchen and '0.5 та' in kitchen and '2.0' not in kitchen
+    styled = format_kitchen_ticket('Zal', None, 1, 'Ali', items, layout=ReceiptAppearance().model_dump())
+    cells = [cell for block in styled.print_document['blocks'] for cell in block.get('cells', [])]
+    assert '2' in cells and not any('2.0' in cell for cell in cells)
+    bill = format_pre_check(order_number='T', table_name='Zal #1', waiter_name='Ali', restaurant_name='Dunyo',
+                            address='Xiva', phone='1', items=items, subtotal=2500, service_fee_percent=0,
+                            service_fee_amount=0, discount=0, total=2500)
+    assert '2.0' not in bill

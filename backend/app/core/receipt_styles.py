@@ -227,7 +227,7 @@ def raster_payload(document, cut_paper=True):
 
 
 def styled_receipt(text, kind, appearance, paper_width, fields):
-    from app.core.printer_service import latin_to_cyrillic, merge_receipt_items, fmt_percent, TAKEAWAY_CUSTOMER, TAKEAWAY_KITCHEN, by_guest, kitchen_guest_title
+    from app.core.printer_service import latin_to_cyrillic, merge_receipt_items, fmt_percent, TAKEAWAY_CUSTOMER, TAKEAWAY_KITCHEN, by_guest, kitchen_guest_title, quantity_text
     a = ReceiptAppearance.model_validate(appearance).model_dump()
     validate_fonts(a)
     blocks = []
@@ -274,7 +274,7 @@ def styled_receipt(text, kind, appearance, paper_width, fields):
         if item.get('takeaway') and kind == 'customer':
             name += TAKEAWAY_CUSTOMER
         qty = item.get('quantity') or 1
-        count = str(qty)
+        count = quantity_text(qty)
         price = money(item.get('unit_price') or item.get('price'))
         amount = money(item.get('total_price') if item.get('total_price') is not None else qty * float(item.get('unit_price') or 0))
         if item.get('is_weighted'):

@@ -1,5 +1,6 @@
 """O9: AliPos reports — «Итоговый», «ABC/XYZ анализ», «По дням недели», «Печатать» and AliPos names."""
 from datetime import datetime, timedelta, timezone
+import itertools
 
 import pytest
 from sqlalchemy import select
@@ -11,6 +12,8 @@ from app.models.audit_log import AuditLog
 from app.models.receipt import ShiftReport
 
 pytestmark = pytest.mark.anyio
+# Order numbers fit the 20-character column, which PostgreSQL enforces and SQLite does not.
+_numbers = itertools.count(1)
 # Tashkent is UTC+5: Monday 16 Nov 2026 00:00 local .. Monday 23 Nov 00:00 local.
 WEEK = '&from_at=2026-11-15T19:00:00Z&to_at=2026-11-22T19:00:00Z'
 MONDAY = datetime(2026, 11, 16, 7, 0, tzinfo=timezone.utc)
@@ -20,7 +23,7 @@ async def sale(rid, when, lines, order_type='table', debt=0, service=0, delivery
     """A paid historical order with its final-bill receipt; lines are (name, quantity, price)."""
     total = sum(q * p for _, q, p in lines) + service - discount
     async with AsyncSessionLocal() as db:
-        order = Order(restaurant_id=rid, order_number=f'O9-{rid}-{when:%d%H%M%S}-{len(lines)}-{total}', waiter_id=rid + 1,
+        order = Order(restaurant_id=rid, order_number=f'O9-{next(_numbers)}', waiter_id=rid + 1,
                       status='paid', is_paid=True, total=total, subtotal=total, order_type=order_type,
                       cash_amount=total - debt, card_amount=0, click_amount=0, debt_amount=debt, discount=discount,
                       service_fee_amount=service, delivery_fee_mode='fixed' if delivery else None, closed_at=when)

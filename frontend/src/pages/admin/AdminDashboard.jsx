@@ -75,6 +75,7 @@ import {
   MapPin,
   Calendar
 } from 'lucide-react';
+import { appAlert, appConfirm, appPrompt } from '../../utils/appDialog';
 
 export const AdminDashboard = () => {
   const { ui, getLocalizedName } = useLanguage();
@@ -359,7 +360,7 @@ export const AdminDashboard = () => {
       await api.post(`/tables/${tableId}/unlock`, {});
       await loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Stolni tasdiqlashda xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Stolni tasdiqlashda xatolik yuz berdi')));
     }
   };
 
@@ -394,7 +395,7 @@ export const AdminDashboard = () => {
       await api.post(`/orders/calls/${callId}/resolve`);
       await loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -404,13 +405,13 @@ export const AdminDashboard = () => {
       const orders = await api.get(`/orders/table/${t.id}/active`);
       const open = (orders || []).find((o) => !o.is_paid);
       if (!open) {
-        alert(ui("Stol #{0} da to'lanmagan buyurtma yo'q.", t.number));
+        appAlert(ui("Stol #{0} da to'lanmagan buyurtma yo'q.", t.number));
         return;
       }
       setCheckoutTableLabel(ui("Stol #{0}", t.number));
       setCheckoutOrder(open);
     } catch (err) {
-      alert((ui(err.message) || ui('Buyurtmani olishda xatolik')));
+      appAlert((ui(err.message) || ui('Buyurtmani olishda xatolik')));
     }
   };
 
@@ -432,10 +433,10 @@ export const AdminDashboard = () => {
         setThermalOpen(true);
       }
       if (!res?.success) {
-        alert((ui(res?.message) || ui(`Printerga yuborib bo'lmadi. Chek ekranda ko'rsatildi.`)));
+        appAlert((ui(res?.message) || ui(`Printerga yuborib bo'lmadi. Chek ekranda ko'rsatildi.`)));
       }
     } catch (err) {
-      alert((ui(`Chek chiqarishda xatolik: `) + (ui(err.message) || '')));
+      appAlert((ui(`Chek chiqarishda xatolik: `) + (ui(err.message) || '')));
     }
   };
 
@@ -516,7 +517,7 @@ export const AdminDashboard = () => {
       setShowCategoryModal(false);
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Kategoriyani saqlashda xatolik')));
+      appAlert((ui(err.message) || ui('Kategoriyani saqlashda xatolik')));
     }
   };
 
@@ -528,7 +529,7 @@ export const AdminDashboard = () => {
       });
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -539,17 +540,17 @@ export const AdminDashboard = () => {
       });
       loadAll();
     } catch (error) {
-      alert((ui(error.message) || ui('Mijoz menyusi tanlovini saqlab bo‘lmadi')));
+      appAlert((ui(error.message) || ui('Mijoz menyusi tanlovini saqlab bo‘lmadi')));
     }
   };
 
   const handleDeleteCategory = async (catId, catName) => {
-    if (!window.confirm(ui("\"{0}\" kategoriyasini o'chirishni xohlaysizmi? Ichidagi barcha taomlar ham o'chiriladi!", catName))) return;
+    if (!await appConfirm(ui("\"{0}\" kategoriyasini o'chirishni xohlaysizmi? Ichidagi barcha taomlar ham o'chiriladi!", catName))) return;
     try {
       await api.delete(`/menu/categories/${catId}`);
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Kategoriyani o\'chirishda xatolik')));
+      appAlert((ui(err.message) || ui('Kategoriyani o\'chirishda xatolik')));
     }
   };
 
@@ -601,7 +602,7 @@ export const AdminDashboard = () => {
   const handleSaveDish = async (e) => {
     e.preventDefault();
     if (!dishName.trim() || !dishPrice || !dishCategory) {
-      alert(ui("Iltimos, taom nomi, narxi va kategoriyasini kiriting"));
+      appAlert(ui("Iltimos, taom nomi, narxi va kategoriyasini kiriting"));
       return;
     }
 
@@ -677,7 +678,7 @@ export const AdminDashboard = () => {
             /* javob JSON emas — status kodining o'zi yetarli */
           }
           // Taom saqlandi, faqat rasm yuklanmadi — shuni aniq aytamiz.
-          alert(
+          appAlert(
             (ui("Taom saqlandi, lekin RASM yuklanmadi.\n\n{0}\n\n", sabab) + ui(`Boshqa rasm tanlab, qaytadan saqlab ko'ring.`))
           );
           setDishImageFile(null);
@@ -689,19 +690,19 @@ export const AdminDashboard = () => {
       setShowDishModal(false);
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Taomni saqlashda xatolik')));
+      appAlert((ui(err.message) || ui('Taomni saqlashda xatolik')));
     } finally {
       setSavingDish(false);
     }
   };
 
   const handleDeleteDish = async (dishId, dishName) => {
-    if (!window.confirm(ui("\"{0}\" taomini o'chirishni xohlaysizmi?", dishName))) return;
+    if (!await appConfirm(ui("\"{0}\" taomini o'chirishni xohlaysizmi?", dishName))) return;
     try {
       await api.delete(`/menu/items/${dishId}`);
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Taomni o\'chirishda xatolik')));
+      appAlert((ui(err.message) || ui('Taomni o\'chirishda xatolik')));
     }
   };
 
@@ -710,7 +711,7 @@ export const AdminDashboard = () => {
       await api.patch(`/menu/items/${dish.id}/toggle-stop-list`);
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -719,7 +720,7 @@ export const AdminDashboard = () => {
     const active = !person.is_active;
     const data = { is_active: active };
     if (active && person.released_username) {
-      const name = window.prompt(ui('Bu xodimning avvalgi logini boshqa odamga berilgan. Ishga qaytarish uchun yangi login kiriting.'));
+      const name = await appPrompt(ui('Bu xodimning avvalgi logini boshqa odamga berilgan. Ishga qaytarish uchun yangi login kiriting.'));
       if (!name?.trim()) return;
       data.reactivation_username = name.trim();
     }
@@ -764,7 +765,7 @@ export const AdminDashboard = () => {
       setStaffNotice({ type: 'success', message: 'Yangi xodim qo‘shildi.' });
       loadAll();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -775,7 +776,7 @@ export const AdminDashboard = () => {
       : [...activeThemes.slice(0, 1), slug];
     if (!next.length) return;
     try { await api.patch(`/restaurants/${restaurantId}/settings`, { active_themes: next }); setActiveThemes(next); }
-    catch (err) { alert(ui(err.message)); }
+    catch (err) { appAlert(ui(err.message)); }
   };
 
   return (
@@ -819,7 +820,7 @@ export const AdminDashboard = () => {
               onClick={() => {
                 const urlToCopy = lanInfo.public_url || lanInfo.local_url || qrBaseUrl;
                 navigator.clipboard.writeText(urlToCopy);
-                alert(ui('URL nusxalandi! Ofitsianlarga yuboring.'));
+                appAlert(ui('URL nusxalandi! Ofitsianlarga yuboring.'));
               }}
               className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all active:scale-95 ${
                 lanInfo.mode === 'internet'
@@ -1138,7 +1139,7 @@ export const AdminDashboard = () => {
                                           await api.patch(`/menu/items/${item.id}`, { kitchen_station: newStation });
                                           loadAll();
                                         } catch (err) {
-                                          alert((ui(err.message) || ui('Xatolik')));
+                                          appAlert((ui(err.message) || ui('Xatolik')));
                                         }
                                       }}
                                       className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border cursor-pointer outline-none transition-all ${

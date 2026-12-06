@@ -122,7 +122,10 @@ async def assign_table(db, table_id, user, *, waiter_id=None, admin=False, relea
         await lock_rows(db, Order, [row[0].id for row in accounts])
     else:
         # PostgreSQL and sessions without the original SQLite lock must recheck
-        # membership after acquiring row locks.
+        # membership after acquiring row locks. The table key comes first, so a
+        # parallel action on this table cannot change the accounts in between.
+        from app.core.transactions import lock_table_keys
+        await lock_table_keys(db, [table_id])
         initial = (await open_accounts(db, [table_id]))[table_id]
         await lock_rows(db, Order, [row[0].id for row in initial])
         await lock_rows(db, Table, [table_id])

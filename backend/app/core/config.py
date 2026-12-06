@@ -16,10 +16,13 @@ class Settings(BaseSettings):
     SQLITE_DB_PATH: Optional[str] = None  # Legacy tools: must match DATABASE_URL.
     BACKUP_DIR: str = 'zaxira'
     BACKUP_EXTRA_DIR: Optional[str] = None
+    PG_BIN_DIR: Optional[str] = None  # PostgreSQL: folder with pg_dump/pg_restore (else PATH, then Program Files)
     AUTO_SEED: bool = False
 
     # Database Pool (PostgreSQL Production)
-    DB_POOL_SIZE: int = 10
+    REDIS_URL: Optional[str] = None  # P5: with PostgreSQL, several server processes share events via Redis
+    SERVER_WORKERS: int = 1  # P6: server_manager.py starts this many processes (PostgreSQL + Redis only)
+    DB_POOL_SIZE: int = 30  # PostgreSQL: kept-open connections; 10 made 50 waiters reconnect (P4)
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT: int = 30
     DB_POOL_RECYCLE: int = 1800

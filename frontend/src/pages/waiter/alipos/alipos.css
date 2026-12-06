@@ -261,3 +261,8 @@
 .ap-field .ap-eye { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .ap-error { padding: 10px 12px; border-radius: 13px; background: #c62f3a; color: #fff; font-size: 13px; font-weight: 700; }
 .ap-link { min-height: 44px; font-size: 13px; font-weight: 700; color: var(--ap-mu); }
+
+/* D5: the in-app confirm / prompt / alert (components/AppDialog.jsx) stays above every other window. */
+.app-dialog-host .ap-veil { z-index: 200; } /* above every old admin modal (max z-[90]) */
+.app-dialog-text { font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.app-dialog-one { display: grid; }

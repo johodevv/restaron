@@ -4,6 +4,7 @@ Never imports app.main, seeds the database, prints secrets, or kills by image na
 """
 import argparse
 from contextlib import closing, contextmanager
+import hashlib
 import importlib.util
 import json
 import os
@@ -39,16 +40,139 @@ def tunnel_settings(root):
     return "https://dunyochoyxona.uz"
 
 
-def database_path(root):
+def backend_settings(root):
     from dotenv import dotenv_values
+    values = {k: v for k, v in dotenv_values(root / "backend" / ".env").items() if v is not None}
+    for key in ("DATABASE_URL", "REDIS_URL", "PG_BIN_DIR"):
+        if os.environ.get(key):
+            values[key] = os.environ[key]
+    return values
+
+
+def _database_url(root):
     from sqlalchemy.engine import make_url
-    values = dotenv_values(root / "backend" / ".env")
-    url = make_url(os.environ.get("DATABASE_URL") or values.get("DATABASE_URL")
-                   or "sqlite+aiosqlite:///./restaron.db")
+    return make_url(backend_settings(root).get("DATABASE_URL") or "sqlite+aiosqlite:///./restaron.db")
+
+
+def database_kind(root):
+    """'postgresql' or 'sqlite' (P6). Never returns the URL itself."""
+    return "postgresql" if _database_url(root).drivername.startswith("postgresql") else "sqlite"
+
+
+def database_path(root):
+    url = _database_url(root)
     if not url.drivername.startswith("sqlite") or not url.database or url.database == ":memory:":
-        raise RuntimeError("Bu o'rnatuvchi diskdagi SQLite bazasi uchun tayyorlangan. Baza turi mos emas.")
+        raise RuntimeError("Bu amal diskdagi SQLite bazasi uchun. Baza turi mos emas.")
     path = Path(url.database)
     return path.resolve() if path.is_absolute() else (root / "backend" / path).resolve()
+
+
+def postgres_url(root, database=None):
+    """PostgreSQL URL for psycopg2/pg_dump. It holds the password: never print or log it."""
+    url = _database_url(root)
+    if not url.drivername.startswith("postgresql") or not url.database:
+        raise RuntimeError("PostgreSQL bazasi sozlanmagan.")
+    pg_bin = backend_settings(root).get("PG_BIN_DIR")
+    if pg_bin:
+        os.environ["PG_BIN_DIR"] = pg_bin  # pg_backup.find_tool reads it
+    url = url.set(drivername="postgresql")
+    if database:
+        url = url.set(database=database)
+    return url.render_as_string(hide_password=False)
+
+
+def pg_backup_module(root):
+    """backend/tools/pg_backup.py of the given checkout (the updater runs a frozen copy of this file)."""
+    folder = str(root / "backend" / "tools")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import pg_backup
+    return pg_backup
+
+
+@contextmanager
+def pg_connection(root, database=None):
+    import psycopg2
+    pg = pg_backup_module(root)
+    settings = pg.connection_settings(postgres_url(root, database))
+    try:
+        conn = pg.connect(settings)
+    except psycopg2.Error:
+        # psycopg2 messages hold no password, but keep the text short and fixed.
+        raise RuntimeError("PostgreSQL bazasiga ulanib bo'lmadi. RESTARON_BAZA_ORNATISH.bat --check bilan tekshiring.")
+    try:
+        conn.set_session(readonly=True, autocommit=True)
+        yield conn
+    finally:
+        conn.close()
+
+
+def check_postgres(root):
+    with pg_connection(root) as conn, conn.cursor() as cursor:
+        for table in ("orders", "tables", "print_jobs"):
+            cursor.execute("SELECT to_regclass(%s)", ("public." + table,))
+            if cursor.fetchone()[0] is None:
+                raise RuntimeError("Ishchi bazaning tuzilishi mos emas; o'rnatish to'xtatildi.")
+
+
+def backup_postgres(root, target):
+    """pg_dump of the live database, proven by a restore into a throwaway database."""
+    pg = pg_backup_module(root)
+    url = postgres_url(root)
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        pg.create_dump(url, target)
+        pg.verify_dump(url, target)
+    except pg.BackupError as exc:
+        raise RuntimeError("PostgreSQL zaxirasi tasdiqlanmadi: " + str(exc))
+    return target
+
+
+def pg_menu_snapshot(root, database, columns=None):
+    """Same fingerprint as the SQLite menu_snapshot, for a PostgreSQL database."""
+    fingerprints = {}
+    with pg_connection(root, database) as conn, conn.cursor() as cursor:
+        for table in ("categories", "menu_items"):
+            cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_schema='public' "
+                           "AND table_name=%s ORDER BY ordinal_position", (table,))
+            fields = [row[0] for row in cursor.fetchall()]
+            if columns is not None and table in columns:
+                expected = columns[table][0]
+                if not set(expected).issubset(fields):
+                    raise RuntimeError(f"Menyu ustunlari yo'qoldi: {table}.")
+                fields = expected
+            if not fields:
+                continue
+            selected = ", ".join('"' + field.replace('"', '""') + '"' for field in fields)
+            digest = hashlib.sha256()
+            count = 0
+            cursor.execute(f'SELECT {selected} FROM "{table}" ORDER BY id')
+            for row in cursor.fetchall():
+                digest.update(json.dumps(list(row), ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8") + b"\n")
+                count += 1
+            fingerprints[table] = [fields, count, digest.hexdigest()]
+    return fingerprints
+
+
+def create_probe(root, name, work):
+    """Copy of the live database for the update smoke test (P6)."""
+    pg = pg_backup_module(root)
+    dump = Path(work) / (name + ".dump")
+    try:
+        pg.create_dump(postgres_url(root), dump)
+        pg.restore_into(postgres_url(root), dump, name)
+    except pg.BackupError as exc:
+        drop_probe(root, name)
+        raise RuntimeError("Sinov bazasi tayyorlanmadi: " + str(exc))
+    return name
+
+
+def drop_probe(root, name):
+    if "_smoke_" not in name:
+        raise RuntimeError("Faqat sinov bazasi o'chiriladi.")
+    pg = pg_backup_module(root)
+    pg._drop_database(pg.connection_settings(postgres_url(root)), name)
 
 
 @contextmanager
@@ -69,22 +193,29 @@ def preflight(root=ROOT, prepare=False):
     for name in required:
         if not (root / name).is_file():
             raise RuntimeError(f"Kerakli fayl topilmadi: {name}")
-    for module in ("fastapi", "uvicorn", "sqlalchemy", "aiosqlite", "dotenv", "psutil", "win32print", "win32job"):
+    kind = database_kind(root)
+    modules = ["fastapi", "uvicorn", "sqlalchemy", "aiosqlite", "dotenv", "psutil", "win32print", "win32job"]
+    if kind == "postgresql":
+        modules += ["asyncpg", "psycopg2"] + (["redis"] if backend_settings(root).get("REDIS_URL") else [])
+    for module in modules:
         if importlib.util.find_spec(module) is None:
             raise RuntimeError(f"Python kutubxonasi yetishmayapti: {module}. 1_BIRINCHI_ORNATISH.bat ni bajaring.")
     domain = tunnel_settings(root)
-    db = database_path(root)
-    with read_database(db) as conn:
-        for table in ("orders", "tables", "print_jobs"):
-            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                raise RuntimeError("Ishchi bazaning tuzilishi mos emas; o'rnatish to'xtatildi.")
+    if kind == "postgresql":
+        check_postgres(root)
+    else:
+        db = database_path(root)
+        with read_database(db) as conn:
+            for table in ("orders", "tables", "print_jobs"):
+                if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    raise RuntimeError("Ishchi bazaning tuzilishi mos emas; o'rnatish to'xtatildi.")
     from frontend_build import build_is_current, ensure_frontend_build
     if prepare:
         ensure_frontend_build(root)
     if not build_is_current(root / "frontend"):
         raise RuntimeError("Frontend build eskirgan. O'rnatish rejimi buildni xavfsiz yangilaydi.")
     print(json.dumps({"preflight": "ok", "domain": domain, "frontend_current": True,
-                      "database_exists": True}, ensure_ascii=True))
+                      "database_exists": True, "database": kind}, ensure_ascii=True))
 
 
 def process_role(command, cwd, root=ROOT):
@@ -143,11 +274,19 @@ def check_port(root=ROOT):
     return supervisors, backends, children
 
 
+def printing_count(db):
+    if isinstance(db, tuple):  # ("postgresql", root)
+        with pg_connection(db[1]) as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM print_jobs WHERE status='printing'")
+            return cursor.fetchone()[0]
+    with read_database(db) as conn:
+        return conn.execute("SELECT count(*) FROM print_jobs WHERE status='printing'").fetchone()[0]
+
+
 def wait_print_idle(db, timeout=45):
     deadline = time.monotonic() + timeout
     while True:
-        with read_database(db) as conn:
-            count = conn.execute("SELECT count(*) FROM print_jobs WHERE status='printing'").fetchone()[0]
+        count = printing_count(db)
         if count == 0:
             return
         if time.monotonic() >= deadline:
@@ -159,15 +298,20 @@ def stop_project(root=ROOT):
     """The installer disables its scheduled task first, preventing a restart race."""
     import psutil
     check_port(root)  # Refuse to interfere with another application.
-    db = database_path(root)
-    wait_print_idle(db)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    backup = root / "backups" / "autostart" / (stamp + ".db")
-    backup.parent.mkdir(parents=True, exist_ok=True)
-    with read_database(db) as source, closing(sqlite3.connect(backup)) as target:
-        source.backup(target)
-        if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-            raise RuntimeError("Zaxira tekshiruvi o'tmadi; server to'xtatilmadi.")
+    if database_kind(root) == "postgresql":
+        db = ("postgresql", root)
+        wait_print_idle(db)
+        backup = backup_postgres(root, root / "backups" / "autostart" / ("restaron_" + stamp + ".dump"))
+    else:
+        db = database_path(root)
+        wait_print_idle(db)
+        backup = root / "backups" / "autostart" / (stamp + ".db")
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        with read_database(db) as source, closing(sqlite3.connect(backup)) as target:
+            source.backup(target)
+            if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise RuntimeError("Zaxira tekshiruvi o'tmadi; server to'xtatilmadi.")
     wait_print_idle(db)
     supervisors, backends, children = check_port(root)
     # Stop supervisors first so they cannot spawn a replacement during migration.

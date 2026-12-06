@@ -303,7 +303,7 @@ async def test_service_fee_permissions_and_audit():
                 select(AuditLog)
                 .where(
                     AuditLog.action == "service_fee_changed",
-                    AuditLog.entity_id == 301,
+                    AuditLog.entity_id == "301",
                 )
                 .order_by(AuditLog.created_at.desc())
             )

@@ -85,6 +85,7 @@ def create_sqlite_backup(src_db: str, dst_db: str) -> None:
 def clean_retention_backups(
     backup_dir: str,
     now: Optional[datetime] = None,
+    *, pattern=None, verify=None, remove=None,
 ) -> Tuple[List[str], List[str]]:
     """
     Saqlash (retention) qoidasi:
@@ -92,7 +93,13 @@ def clean_retention_backups(
     - 48 soatdan 14 kungacha: har bir kun uchun faqat 1 ta (eng oxirgi) nusxa saqlanadi.
     - 14 kundan eski: barchasi o'chiriladi.
     Qaytaradi: (saqlangan_fayllar, ochirilgan_fayllar)
+
+    pattern/verify/remove: PostgreSQL dumps use their own name pattern, checksum
+    check and sidecar removal (tools/pg_backup.py); SQLite files by default.
     """
+    pattern = pattern or FILENAME_REGEX
+    verify = verify or check_sqlite_integrity
+    remove = remove or os.remove
     if now is None:
         now = datetime.now()
 
@@ -104,7 +111,7 @@ def clean_retention_backups(
 
     parsed_files: List[Tuple[datetime, str, str]] = []
     for fname in os.listdir(backup_dir):
-        m = FILENAME_REGEX.match(fname)
+        m = pattern.match(fname)
         if m:
             year, month, day, hour, minute = map(int, m.groups())
             try:
@@ -149,8 +156,8 @@ def clean_retention_backups(
     removed = []
     for fpath in deleted:
         try:
-            if os.path.exists(fpath) and check_sqlite_integrity(fpath):
-                os.remove(fpath)
+            if os.path.exists(fpath) and verify(fpath):
+                remove(fpath)
                 removed.append(fpath)
                 logger.info(f"Eski zaxira o'chirildi (retention): {os.path.basename(fpath)}")
             else:
@@ -259,8 +266,10 @@ def main() -> int:
             sys.path.insert(0, backend_dir)
         from app.core.config import settings
         url = make_url(settings.DATABASE_URL)
+        if url.get_backend_name() == 'postgresql':
+            return postgres_main()
         if url.get_backend_name() != 'sqlite':
-            logger.error('PostgreSQL uchun pg_dump asosidagi zaxira talab qilinadi')
+            logger.error('Faqat SQLite va PostgreSQL zaxirasi qo\'llab-quvvatlanadi')
             return 1
         db_path = url.database
 
@@ -330,6 +339,18 @@ def main() -> int:
                 receipts_dir=os.path.dirname(pdf_directory.rstrip('/\\')) if pdf_directory else None):
             return 2
 
+    return 0
+
+
+def postgres_main() -> int:
+    """Windows vazifasi (RESTARON_ZAXIRA_JADVAL.bat) PostgreSQL bazada ham shu faylni chaqiradi."""
+    from app.core.maintenance import backup_cycle
+    try:
+        backup_cycle()
+    except Exception as exc:
+        logger.error(f"PostgreSQL zaxirasi olinmadi: {exc}")
+        return 1
+    print("PostgreSQL zaxirasi olindi va vaqtinchalik bazaga tiklab tekshirildi.")
     return 0
 
 

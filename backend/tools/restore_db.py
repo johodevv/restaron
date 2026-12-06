@@ -158,8 +158,10 @@ def main() -> int:
             sys.path.insert(0, backend_dir)
         from app.core.config import settings
         url = make_url(settings.DATABASE_URL)
+        if url.get_backend_name() == 'postgresql':
+            return postgres_main(args, settings)
         if url.get_backend_name() != 'sqlite':
-            print('PostgreSQL uchun pg_restore asosidagi tiklash talab qilinadi', file=sys.stderr)
+            print('Faqat SQLite va PostgreSQL bazasi tiklanadi', file=sys.stderr)
             return 1
         db_path = url.database
 
@@ -258,6 +260,63 @@ def main() -> int:
         print("  XATOLIK: Bazani tiklash muvaffaqiyatsiz tugadi!")
         print("=" * 65 + "\n", file=sys.stderr)
         return 1
+
+
+def postgres_main(args, settings) -> int:
+    """PostgreSQL: the chosen dump goes into a new database, is checked, then takes the live name.
+
+    The previous database is kept as <name>_oldingi_<time>; nothing is dropped.
+    """
+    try:
+        from tools import pg_backup
+    except ImportError:
+        import pg_backup
+    from app.core.config import runtime_path
+    backup_dir = runtime_path(os.getenv('BACKUP_DIR') or settings.BACKUP_DIR)
+    dumps = [row for row in pg_backup.list_dumps(backup_dir) if row[4]]
+    if args.list:
+        print("Mavjud (tiklab tekshirilgan) zaxiralar:")
+        for idx, (name, _, created, size, _) in enumerate(dumps, 1):
+            print(f"  [{idx}] {name} ({created.astimezone():%d.%m.%Y %H:%M}, {format_size(size)})")
+        return 0
+    if args.backup_file:
+        target = args.backup_file if os.path.isabs(args.backup_file) else os.path.join(backup_dir, args.backup_file)
+        if not os.path.isfile(target):
+            print(f"[XATOLIK] Zaxira topilmadi: {target}", file=sys.stderr)
+            return 1
+        selected = target
+    else:
+        if not dumps:
+            print(f"[XATOLIK] Tiklab tekshirilgan zaxira topilmadi: {backup_dir}", file=sys.stderr)
+            return 1
+        print("\nBazani tiklashdan oldin RestAron SERVERINI TO'XTATING.")
+        print("Joriy baza o'chirilmaydi: '<nomi>_oldingi_<vaqt>' nomi bilan saqlanadi.\n")
+        for idx, (name, _, created, size, _) in enumerate(dumps, 1):
+            print(f"  [{idx}] {name:<40} ({created.astimezone():%d.%m.%Y %H:%M}, {format_size(size)})")
+        try:
+            choice = input("\nTiklash uchun raqamni kiriting (0 - chiqish): ").strip()
+        except (KeyboardInterrupt, EOFError):
+            return 0
+        if not choice.isdigit() or not 1 <= int(choice) <= len(dumps):
+            print("Jarayon bekor qilindi.")
+            return 0
+        selected = str(dumps[int(choice) - 1][1])
+    if not args.yes:
+        try:
+            confirm = input(f"{os.path.basename(selected)} tiklansinmi? (ha/yo'q): ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            return 0
+        if confirm not in ("ha", "h", "yes", "y"):
+            print("Tiklash bekor qilindi.")
+            return 0
+    try:
+        kept = pg_backup.restore_live(settings.DATABASE_URL, selected)
+    except Exception as exc:
+        print(f"[XATOLIK] Tiklanmadi: {exc}", file=sys.stderr)
+        return 1
+    print("BAZA TIKLANDI. Oldingi baza saqlandi:", kept)
+    print("Endi RestAron serverini ishga tushirishingiz mumkin.")
+    return 0
 
 
 if __name__ == "__main__":

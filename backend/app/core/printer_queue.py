@@ -108,6 +108,11 @@ def get_printer_lock(printer_key: str) -> asyncio.Lock:
 
 def wake_printer_worker():
     """Tranzaksiya commit qilingandan keyin workerni zudlik bilan uyg'otish"""
+    # P5: the queue runs in the leader process only; others pass the wake-up on.
+    from app.core import cluster
+    if not cluster.is_leader():
+        cluster.publish_soon('printer_wake', None)
+        return
     get_wake_event().set()
 
 

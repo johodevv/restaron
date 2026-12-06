@@ -90,6 +90,19 @@ def _check_ownership(session, flush_context, instances):
                 raise HTTPException(403, 'Maʼlumot ushbu restoranga tegishli emas')
 
 
+# Waiter and till actions on one table's account. They lock that table and its
+# rows themselves (app/core/transactions.py), so they may run side by side and
+# share the restaurant lock. Every other write still has the restaurant to
+# itself: it waits for these to finish, and they wait for it.
+# Route templates without the /api/v1 mount prefix (see get_db).
+TABLE_SCOPED_WRITES = frozenset({
+    ('POST', '/orders/waiter-create'),
+    ('POST', '/orders/{order_id}/add-items'),
+    ('POST', '/orders/{order_id}/send-to-kitchen'),
+    ('POST', '/orders/{order_id}/checkout'),
+})
+
+
 async def apply_tenant_scope(db, user):
     role = user.role.value if hasattr(user.role, 'value') else str(user.role)
     if role == 'developer':
@@ -101,6 +114,6 @@ async def apply_tenant_scope(db, user):
     # (table moves, shift closing) across PostgreSQL workers.
     if db.bind.dialect.name == 'postgresql' and db.info.get('write_request'):
         started = perf_counter()
-        await db.execute(text('SELECT pg_advisory_xact_lock(73411, :rid)'),
-                         {'rid': user.restaurant_id})
+        mode = 'pg_advisory_xact_lock_shared' if db.info.get('route') in TABLE_SCOPED_WRITES else 'pg_advisory_xact_lock'
+        await db.execute(text(f'SELECT {mode}(73411, :rid)'), {'rid': user.restaurant_id})
         add_timing('tenant_lock_ms', perf_counter() - started)

@@ -4,6 +4,7 @@ import StarRating from '../../components/StarRating';
 import api from '../../utils/api';
 import confetti from 'canvas-confetti';
 import { X, Heart, Send, CheckCircle2, Loader2 } from 'lucide-react';
+import { appAlert } from '../../utils/appDialog';
 
 export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
   const ui = useUiLabel();
@@ -40,7 +41,7 @@ export const ReviewModal = ({ isOpen, onClose, order, qrToken }) => {
         onClose();
       }, 2500);
     } catch (err) {
-      alert((ui(err.message) || ui('Baho yuborishda xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Baho yuborishda xatolik yuz berdi')));
     } finally {
       setLoading(false);
     }

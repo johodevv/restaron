@@ -68,10 +68,23 @@ def _safe_file(root, relative):
     return path
 
 
-def create_bundle(database, output, sources):
-    """sources maps bundle labels to directories or files; never overwrites a bundle."""
+def _pg_backup():
+    try:
+        from tools import pg_backup
+    except ImportError:  # run as a script from the tools folder
+        import pg_backup
+    return pg_backup
+
+
+def create_bundle(database, output, sources, *, pg_dump=None):
+    """sources maps bundle labels to directories or files; never overwrites a bundle.
+
+    PostgreSQL: `database` is None and `pg_dump` is an hourly dump that was already
+    proven by a restore (tools/pg_backup.py); its recorded inventory is the baseline.
+    """
     output = Path(output).resolve()
-    database = Path(database).resolve(strict=True)
+    if pg_dump is None:
+        database = Path(database).resolve(strict=True)
     for label, source in sources.items():
         if label not in ('uploads', 'receipts_archive', 'settings', 'frontend_settings', 'tunnel_settings'):
             raise ValueError('Unknown recovery source')
@@ -80,14 +93,23 @@ def create_bundle(database, output, sources):
             raise ValueError('Bundle cannot be placed inside its source')
     output.mkdir(parents=True, exist_ok=False)
     # An incomplete bundle intentionally has no manifest and cannot be restored.
-    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=5)) as src:
-        with closing(sqlite3.connect(output / 'database.db')) as dst:
-            src.backup(dst)
-            # A WAL-mode source also copies its journal-mode header. Finalize
-            # only this isolated copy so it has no machine-specific WAL/SHM files.
-            if dst.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
-                raise ValueError('Recovery database could not be finalized')
-    baseline = database_inventory(output / 'database.db')
+    if pg_dump is not None:
+        description = _pg_backup().check_file(pg_dump)
+        if not description.get('verified_at'):
+            raise ValueError('Only a restore-verified dump can enter a recovery bundle')
+        shutil.copy2(pg_dump, output / 'database.dump')
+        if sha256(output / 'database.dump') != description['sha256']:
+            raise ValueError('Dump changed while it was copied; create a fresh bundle')
+        baseline = description['baseline']
+    else:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=5)) as src:
+            with closing(sqlite3.connect(output / 'database.db')) as dst:
+                src.backup(dst)
+                # A WAL-mode source also copies its journal-mode header. Finalize
+                # only this isolated copy so it has no machine-specific WAL/SHM files.
+                if dst.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
+                    raise ValueError('Recovery database could not be finalized')
+        baseline = database_inventory(output / 'database.db')
     for label, source in sources.items():
         source = Path(source).resolve(strict=True)
         if source.is_file():
@@ -127,7 +149,8 @@ def create_bundle(database, output, sources):
 def verify_bundle(bundle):
     bundle = Path(bundle).resolve(strict=True)
     manifest = json.loads(_safe_file(bundle, 'manifest.json').read_text(encoding='utf-8'))
-    if manifest.get('version') != 1 or 'database.db' not in manifest.get('files', {}):
+    postgres = is_postgres(manifest)
+    if manifest.get('version') != 1 or ('database.dump' if postgres else 'database.db') not in manifest.get('files', {}):
         raise ValueError('Unsupported or incomplete recovery bundle')
     for name, expected in manifest['files'].items():
         relative = Path(name)
@@ -138,16 +161,26 @@ def verify_bundle(bundle):
     actual = {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()}
     if actual != set(manifest['files']) | {'manifest.json'}:
         raise ValueError('Unexpected files in recovery bundle')
-    if database_inventory(bundle / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
+    # A PostgreSQL dump's records were proven by a restore when it was taken;
+    # matching checksums show these are the same bytes.
+    if not postgres and database_inventory(bundle / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
         raise ValueError('Restored records differ from the recorded baseline')
     if (bundle / 'uploads').is_dir():
-        verify_media_references(bundle)
+        verify_media_references(bundle, manifest['baseline']['media'] if postgres else None)
     return manifest
 
 
-def verify_media_references(bundle):
+def is_postgres(manifest):
+    return manifest.get('baseline', {}).get('engine') == 'postgresql'
+
+
+def verify_media_references(bundle, urls=None):
     """A matching inventory is insufficient if a snapshot points to missing media."""
     from urllib.parse import unquote, urlsplit
+    if urls is not None:
+        for url in urls:
+            _safe_file(bundle, unquote(urlsplit(url).path).removeprefix('/'))
+        return
     targets = [('menu_items', 'image_url'), ('categories', 'image_url'),
                ('restaurants', 'logo_url'), ('users', 'avatar_url')]
     with closing(sqlite3.connect((bundle/'database.db').as_uri()+'?mode=ro', uri=True)) as db:
@@ -175,7 +208,7 @@ def restore_isolated(bundle, destination):
         shutil.copy2(_safe_file(bundle, name), target)
         if sha256(target) != manifest['files'][name]:
             raise ValueError('Restored file checksum mismatch')
-    if database_inventory(destination / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
+    if not is_postgres(manifest) and database_inventory(destination / 'database.db', ordered=manifest['baseline'].get('inventory_ordering') == 'primary_key_v2') != manifest['baseline']:
         raise ValueError('Restored database content mismatch')
     return destination
 

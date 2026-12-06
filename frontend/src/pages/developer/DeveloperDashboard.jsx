@@ -18,6 +18,7 @@ import {
   Sparkles,
   ShieldCheck
 } from 'lucide-react';
+import { appAlert, appPrompt } from '../../utils/appDialog';
 
 export const DeveloperDashboard = () => {
   const ui = useUiLabel();
@@ -71,7 +72,7 @@ export const DeveloperDashboard = () => {
       confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } });
       loadSummary();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -80,12 +81,12 @@ export const DeveloperDashboard = () => {
       await api.patch(`/restaurants/${restaurantId}/toggle-status`);
       loadSummary();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
   const handleUpdateCommission = async (restaurantId, currentRate) => {
-    const val = prompt(ui('Yangi komissiya foizini kiriting (%):'), currentRate);
+    const val = await appPrompt(ui('Yangi komissiya foizini kiriting (%):'), currentRate, { inputMode: 'decimal' });
     if (!val || isNaN(val)) return;
     try {
       await api.patch(`/restaurants/${restaurantId}/commission-rate`, {
@@ -93,7 +94,7 @@ export const DeveloperDashboard = () => {
       });
       loadSummary();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 
@@ -111,7 +112,7 @@ export const DeveloperDashboard = () => {
       confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
       loadSummary();
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik')));
+      appAlert((ui(err.message) || ui('Xatolik')));
     }
   };
 

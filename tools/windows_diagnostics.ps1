@@ -77,6 +77,25 @@ try {
             }
         }
     }
+    # P6: RestAron's own PostgreSQL + Redis (read-only status; passwords are not read or printed).
+    $databaseSetup = Join-Path $projectRoot 'tools\windows_database_setup.ps1'
+    $envPath = Join-Path $projectRoot 'backend\.env'
+    $usesPostgres = (Test-Path -LiteralPath $envPath -PathType Leaf) -and
+        [bool](Select-String -LiteralPath $envPath -Pattern '^\s*DATABASE_URL\s*=\s*["'']?postgresql' -Quiet)
+    if (Test-Path -LiteralPath $databaseSetup -PathType Leaf) {
+        Write-Host ''
+        Write-Host 'PostgreSQL va Redis:'
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass `
+            -File $databaseSetup -CheckOnly | ForEach-Object { Write-Host $_ }
+        $databaseCode = $LASTEXITCODE
+        if ($usesPostgres -and $databaseCode -ne 0) {
+            Write-Host 'SABAB: server PostgreSQL''ga sozlangan, lekin baza yoki Redis javob bermayapti.'
+            Write-Host 'YECHIM: RESTARON_BAZA_ORNATISH.bat ni qayta bajaring: o''rnatilganini tekshiradi va xizmatlarni yoqadi.'
+            $exitCode = 1
+        } elseif (-not $usesPostgres) {
+            Write-Host 'Server hozir SQLite bazasida ishlaydi.'
+        }
+    }
 } catch {
     Write-Host ('TEKSHIRUV XATOSI: ' + $_.Exception.Message)
     $exitCode = 1

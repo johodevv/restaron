@@ -1,5 +1,6 @@
 """O13: «Итоговый» by shift number with «Гостей»; «По заказам» with shift, payment method and status (cancelled too)."""
 from datetime import datetime, timedelta, timezone
+import itertools
 
 import pytest
 
@@ -10,7 +11,17 @@ from app.models.audit_log import AuditLog
 from app.models.receipt import ShiftReport
 
 pytestmark = pytest.mark.anyio
+# Order numbers fit the 20-character column, which PostgreSQL enforces and SQLite does not.
+_numbers = itertools.count(1)
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
+@pytest.fixture(autouse=True)
+def fresh_clock():
+    """Read the clock when each test starts, not at import. Orders the API creates carry the real time and must fall
+    inside the test's own period, even when a long or paused run reaches this file hours after it was imported."""
+    global NOW
+    NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 
 def at(hours):
@@ -24,7 +35,7 @@ def iso(value):
 async def paid(rid, when, total, guests=1, cash=None, card=0, debt=0, number=None):
     """A paid historical order closed at `when`."""
     async with AsyncSessionLocal() as db:
-        order = Order(restaurant_id=rid, order_number=number or f'O13-{rid}-{when:%H%M%S}-{total}', waiter_id=rid + 1,
+        order = Order(restaurant_id=rid, order_number=number or f'O13-{next(_numbers)}', waiter_id=rid + 1,
                       status='paid', is_paid=True, total=total, subtotal=total, order_type='table', guest_count=guests,
                       cash_amount=total - card - debt if cash is None else cash, card_amount=card, click_amount=0,
                       debt_amount=debt, discount=0, service_fee_amount=0, closed_at=when, created_at=when - timedelta(minutes=40))

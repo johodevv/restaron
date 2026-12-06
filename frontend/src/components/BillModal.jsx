@@ -20,6 +20,7 @@ import {
   Phone,
   MapPin
 } from 'lucide-react';
+import { appAlert, appConfirm, appPrompt } from '../utils/appDialog';
 
 export const BillModal = ({
   isOpen,
@@ -107,7 +108,7 @@ export const BillModal = ({
     if (!node) return;
     const win = window.open('', '_blank', 'width=820,height=900');
     if (!win) {
-      alert(ui("Chop etish oynasi ochilmadi. Brauzerda pop-up oynalarga ruxsat bering."));
+      appAlert(ui("Chop etish oynasi ochilmadi. Brauzerda pop-up oynalarga ruxsat bering."));
       return;
     }
     win.document.write(`<!doctype html><html lang="uz"><head><meta charset="utf-8">
@@ -147,9 +148,9 @@ ${node.innerHTML}
     setPrintingThermal(true);
     try {
       const res = await api.post(`/tables/${tableId}/print-bill`);
-      alert(ui("✅ Chek {0} ga muvaffaqiyatli yuborildi!", res.printer_name || 'Printer 1'));
+      appAlert(ui("✅ Chek {0} ga muvaffaqiyatli yuborildi!", res.printer_name || 'Printer 1'));
     } catch (err) {
-      alert((ui(`❌ Chek chiqarishda xatolik: `) + (ui(err.message) || '')));
+      appAlert((ui(`❌ Chek chiqarishda xatolik: `) + (ui(err.message) || '')));
     } finally {
       setPrintingThermal(false);
     }
@@ -166,25 +167,25 @@ ${node.innerHTML}
       ? [item.order_item_id]
       : [];
     if (!ids.length) {
-      alert(ui("Bu qatorni olib tashlab bo'lmaydi (hisob yopilgan bo'lishi mumkin)"));
+      appAlert(ui("Bu qatorni olib tashlab bo'lmaydi (hisob yopilgan bo'lishi mumkin)"));
       return;
     }
 
     let qty = item.quantity || 1;
     if (qty > 0.25) {
-      const answer = window.prompt(
+      const answer = await appPrompt(
         (ui("\"{0}\" — hisobda {1} ta bor.\n", item.name, qty) + ui("Nechtasi qaytarildi? (hammasi uchun {0} yozing)", qty)),
         portionText(qty)
       );
       if (answer === null) return;
       const n = parsePortion(answer);
       if (n === null || n > qty) {
-        alert(ui("0 dan katta va {0} dan oshmaydigan miqdor kiriting", qty));
+        appAlert(ui("0 dan katta va {0} dan oshmaydigan miqdor kiriting", qty));
         return;
       }
       qty = n;
     } else if (
-      !window.confirm(ui("\"{0}\" hisobdan olib tashlansinmi?", item.name))
+      !await appConfirm(ui("\"{0}\" hisobdan olib tashlansinmi?", item.name))
     ) {
       return;
     }
@@ -197,7 +198,7 @@ ${node.innerHTML}
       });
       await fetchBill();
     } catch (err) {
-      alert((ui(err.message) || ui("Taomni olib tashlashda xatolik")));
+      appAlert((ui(err.message) || ui("Taomni olib tashlashda xatolik")));
     } finally {
       setRemovingId(null);
     }
@@ -209,7 +210,7 @@ ${node.innerHTML}
   const handleSaveFee = async () => {
     const v = parseFloat(String(feeValue).replace(',', '.'));
     if (isNaN(v) || v < 0 || v > 100) {
-      alert(ui('Foizni 0 dan 100 gacha kiriting (masalan: 12)'));
+      appAlert(ui('Foizni 0 dan 100 gacha kiriting (masalan: 12)'));
       return;
     }
     setSavingFee(true);
@@ -218,7 +219,7 @@ ${node.innerHTML}
       setFeeEditOpen(false);
       await fetchBill();
     } catch (err) {
-      alert((ui(err.message) || ui("Xizmat haqini o'zgartirishda xatolik")));
+      appAlert((ui(err.message) || ui("Xizmat haqini o'zgartirishda xatolik")));
     } finally {
       setSavingFee(false);
     }
@@ -230,7 +231,7 @@ ${node.innerHTML}
     if (!weightEdit || weightSaveLock.current) return;
     let body;
     try { body = weightedUpdatePayload(weightEdit, weightEditedField, priceValue, weightValue); }
-    catch (error) { alert(ui(error.message)); return; }
+    catch (error) { appAlert(ui(error.message)); return; }
     weightSaveLock.current = true;
     setSavingWeight(true);
     try {
@@ -243,7 +244,7 @@ ${node.innerHTML}
       setPriceValue('');
       await fetchBill();
     } catch (err) {
-      alert((ui(err.message) || ui('Narxni saqlashda xatolik')));
+      appAlert((ui(err.message) || ui('Narxni saqlashda xatolik')));
     } finally {
       weightSaveLock.current = false;
       setSavingWeight(false);
@@ -251,7 +252,7 @@ ${node.innerHTML}
   };
 
   const handleCheckoutAndClear = async () => {
-    if (!window.confirm(ui("Stol #{0} hisobini yopish va stolni bo'shatishni tasdiqlaysizmi?", bill?.table_number || tableNumber))) {
+    if (!await appConfirm(ui("Stol #{0} hisobini yopish va stolni bo'shatishni tasdiqlaysizmi?", bill?.table_number || tableNumber))) {
       return;
     }
 
@@ -266,7 +267,7 @@ ${node.innerHTML}
       onClose();
     } catch (err) {
       closingRef.current = false;
-      alert((ui(err.message) || ui('Hisobni yopishda xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Hisobni yopishda xatolik yuz berdi')));
     } finally {
       setCheckoutLoading(false);
     }
@@ -282,7 +283,7 @@ ${node.innerHTML}
       setCallSuccess(true);
       setTimeout(() => setCallSuccess(false), 3000);
     } catch (err) {
-      alert((ui(err.message) || ui('Xatolik yuz berdi')));
+      appAlert((ui(err.message) || ui('Xatolik yuz berdi')));
     } finally {
       setCallLoading(false);
     }

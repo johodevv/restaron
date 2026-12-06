@@ -2,12 +2,27 @@
 WebSocket Connection Manager — Real-time xabarlar va bildirishnomalar boshqaruvi
 """
 import asyncio
+import functools
 import time
 import json
 from datetime import datetime, timezone
 from typing import Dict, Set, Optional, List, Any
 from fastapi import WebSocket
 from fastapi.encoders import jsonable_encoder
+
+
+def _fanout(method):
+    """P5: deliver here, then hand the same call to every other server process over Redis."""
+    @functools.wraps(method)
+    async def wrapper(self, *args, _from_bus=False, **kwargs):
+        result = await method(self, *args, **kwargs)
+        if not _from_bus:
+            from app.core import cluster
+            if cluster.enabled():
+                await cluster.publish('ws', {'op': method.__name__, 'args': jsonable_encoder(list(args)),
+                                             'kwargs': jsonable_encoder(kwargs)})
+        return result
+    return wrapper
 
 
 class ConnectionManager:
@@ -75,6 +90,8 @@ class ConnectionManager:
             self._outgoing[websocket] = queue
             self._socket_loops[websocket] = asyncio.get_running_loop()
             self._senders[websocket] = asyncio.create_task(self._sender(websocket, queue))
+        from app.core import cluster
+        cluster.online_changed()
 
     async def _sender(self, websocket, queue):
         try:
@@ -141,6 +158,9 @@ class ConnectionManager:
                     self._restaurant_connections[restaurant_id].discard(websocket)
                     if not self._restaurant_connections[restaurant_id]:
                         del self._restaurant_connections[restaurant_id]
+        if meta:
+            from app.core import cluster
+            cluster.online_changed()
 
     async def _send_with_timeout(self, websocket: WebSocket, message: dict, timeout: float = 2.0, encoded: bool = False) -> bool:
         """Bitta mijozga timeout (2.0s) bilan xabar yuborish.
@@ -224,6 +244,7 @@ class ConnectionManager:
                 .where(Order.id == identity))).one_or_none()
         return (row[0], row[1], True) if row else (None, None, False)
 
+    @_fanout
     async def disconnect_user(self, user_id):
         """Drop queued private events immediately after a role/logout revocation commits."""
         sockets = [ws for ws, meta in list(self._connection_meta.items())
@@ -235,6 +256,7 @@ class ConnectionManager:
             except Exception:
                 pass
 
+    @_fanout
     async def send_to_user(self, restaurant_id: int, user_id: int, message: dict):
         """Muayyan foydalanuvchiga (ofitsiant, oshpaz, admin) yuborish"""
         target_sockets: List[WebSocket] = []
@@ -287,6 +309,7 @@ class ConnectionManager:
             counts[role] = counts.get(role, 0) + 1
         return counts
 
+    @_fanout
     async def broadcast_to_role(self, restaurant_id: int, role: str, message: dict):
         """Muayyan roldagi barcha xodimlarga yuborish (guest larga HECH QACHON yuborilmaydi)"""
         role_lower = role.lower()
@@ -303,6 +326,7 @@ class ConnectionManager:
 
         await self._broadcast_to_sockets(target_sockets, message)
 
+    @_fanout
     async def broadcast_to_roles(self, restaurant_id: int, roles: List[str], message: dict):
         """Bir nechta rollarga yuborish (guest larga HECH QACHON yuborilmaydi)"""
         roles_set = {r.lower() for r in roles} | {"admin", "developer"}
@@ -318,6 +342,7 @@ class ConnectionManager:
 
         await self._broadcast_to_sockets(target_sockets, message)
 
+    @_fanout
     async def broadcast_to_table(self, restaurant_id: int, table_id: int, message: dict):
         """Stolda o'tirgan mijoz(lar)ga yuborish (maxfiy ma'lumotlar filtrlanadi)"""
         safe_message = self._sanitize_table_payload(message)
@@ -334,12 +359,14 @@ class ConnectionManager:
         # bypass staff ownership rules. Guest text/title is not a staff payload.
         await self._broadcast_to_sockets(target_sockets, safe_message, table_payload=True)
 
+    @_fanout
     async def broadcast_menu_updated(self, restaurant_id: int):
         """Refresh public menus without sending staff, order or price payloads."""
         async with self._lock:
             sockets = list(self._restaurant_connections.get(restaurant_id, set()))
         await self._broadcast_to_sockets(sockets, {"type": "menu_updated"})
 
+    @_fanout
     async def broadcast_to_restaurant(self, restaurant_id: int, message: dict):
         """Restorandagi barcha xodimlarga tarqatish (guest larga HECH QACHON yuborilmaydi)"""
         target_sockets: List[WebSocket] = []

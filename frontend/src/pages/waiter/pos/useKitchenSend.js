@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../../utils/api';
+import { appConfirm } from '../../../utils/appDialog';
 import { latestOrder } from '../../../utils/orderSync';
 import { helpsAtTable } from '../../../utils/kitchenPermissions';
 import { tableDisplayName } from '../../../utils/tableDirectory';
@@ -50,10 +51,11 @@ export function useKitchenSend(ctx) {
       if (res.nothing_new) {
         if (selectionKeyRef.current !== scope || activeOrderRef.current?.id !== orderId || (orderType === 'table' && browsingTablesRef.current)) return;
         if (helpsAtTable(user, activeOrderRef.current)) { showToast('Siz qo‘shgan yangi taom yo‘q.', 'info'); return; }
-        const yes = window.confirm(
+        const yes = await appConfirm(
           ((ui("Yangi taom yo'q — barchasi oshxonaga allaqachon yuborilgan.\n\n") + ui('Begunok printerdan chiqmaganmi? "OK" bosing — butun buyurtma ')) + ui('TAKROR begunok sifatida qayta chiqadi.'))
         );
-        if (yes) {
+        // The answer can come after the cashier moved on: reprint only the order that was asked about.
+        if (yes && mountedRef.current && activeOrderRef.current?.id === orderId) {
           pendingKitchenRef.current.delete(orderId);
           await handleSendToKitchen(true);
         }

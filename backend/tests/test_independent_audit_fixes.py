@@ -167,6 +167,7 @@ async def test_committed_order_notice_does_not_hold_next_writer(env, monkeypatch
     assert result.status_code == 201
 
 
+@pytest.mark.sqlite_only
 async def test_uncommitted_writer_cannot_release_its_gate():
     from app.core.database import get_db, release_committed_writer
     from starlette.requests import Request

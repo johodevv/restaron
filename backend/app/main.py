@@ -39,37 +39,71 @@ async def _lifespan_unlocked(app: FastAPI):
     install_token_redaction()
     from app.core.windows_transport import install_windows_socket_cleanup
     install_windows_socket_cleanup()
-    # Jadvallarni yaratish
-    await create_tables()
-    if settings.AUTO_SEED:
-        try:
-            from seed import seed
-            await seed()
-        except Exception as e:
-            print(f"[WARN] Auto seed xatosi: {e}")
+    from app.core import cluster
+    clustered = cluster.enabled()
 
-    # Printer retry queue workerni ishga tushirish
+    async def prepare_database():
+        # Jadvallarni yaratish
+        await create_tables()
+        if settings.AUTO_SEED:
+            try:
+                from seed import seed
+                await seed()
+            except Exception as e:
+                print(f"[WARN] Auto seed xatosi: {e}")
+
+    if clustered:
+        # P5: processes start together; one at a time upgrades the schema.
+        async with cluster.schema_lock():
+            await prepare_database()
+    else:
+        await prepare_database()
+
     from app.core.printer_queue import start_printer_worker, stop_printer_worker
-    start_printer_worker()
-    # Printer holatini fonda tekshirish (AliPos kabi har 15 soniyada)
     from app.core.printer_monitor import start_printer_monitor, stop_printer_monitor
-    start_printer_monitor()
-
-    # WebSocket heartbeat monitorini ishga tushirish
-    from app.websockets.manager import manager as ws_manager
-    ws_manager.start_heartbeat(interval_seconds=25, timeout_seconds=60)
     from app.core.maintenance import maintenance_loop
-    maintenance_task = asyncio.create_task(maintenance_loop())
+    from app.websockets.manager import manager as ws_manager
+    singletons = {}
+
+    async def start_singletons():
+        # Printer retry queue, printer holati (har 15 soniyada) va texnik xizmat: bitta jarayonda.
+        start_printer_worker()
+        start_printer_monitor()
+        singletons['maintenance'] = asyncio.create_task(maintenance_loop())
+
+    async def stop_singletons():
+        task = singletons.pop('maintenance', None)
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await stop_printer_worker()
+        await stop_printer_monitor()
+
+    if clustered:
+        ws_manager.start_heartbeat(interval_seconds=25, timeout_seconds=60)
+        # The leader (one process) starts the singletons; another takes over if it stops.
+        await cluster.start(start_singletons, stop_singletons)
+    else:
+        start_printer_worker()
+        start_printer_monitor()
+        # WebSocket heartbeat monitorini ishga tushirish
+        ws_manager.start_heartbeat(interval_seconds=25, timeout_seconds=60)
+        singletons['maintenance'] = asyncio.create_task(maintenance_loop())
 
     print(f"[OK] {settings.APP_NAME} ishga tushdi!")
     try:
         yield
     finally:
-        maintenance_task.cancel()
-        await asyncio.gather(maintenance_task, return_exceptions=True)
-        await ws_manager.stop_heartbeat()
-        await stop_printer_worker()
-        await stop_printer_monitor()
+        if clustered:
+            await cluster.stop()
+            await ws_manager.stop_heartbeat()
+        else:
+            task = singletons.pop('maintenance')
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await ws_manager.stop_heartbeat()
+            await stop_printer_worker()
+            await stop_printer_monitor()
         from app.routers.orders import _bg_tasks
         tasks = [task for task in _bg_tasks if task.get_loop() is asyncio.get_running_loop()]
         if tasks:
@@ -83,6 +117,12 @@ async def _lifespan_unlocked(app: FastAPI):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.core import cluster
+    if cluster.enabled():
+        # P5: several processes on purpose; the leader lock in cluster.py replaces the one-instance guard.
+        async with _lifespan_unlocked(app):
+            yield
+        return
     from app.core.instance_guard import application_instance_lock
     async with application_instance_lock():
         async with _lifespan_unlocked(app):

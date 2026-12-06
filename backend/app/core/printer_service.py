@@ -189,6 +189,14 @@ def shorten_amount(text: str, width: int) -> str:
     return packed[:width]
 
 
+def quantity_text(value) -> str:
+    """2 and 2.0 both print as "2" (PostgreSQL returns a float); 0.5 stays "0.5"."""
+    if value is None:
+        return "1"
+    text = f"{float(value):.3f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
 def _num_width(values: List[str], minimum: int, title: str = "") -> int:
     """Raqam ustuni kengligi — eng uzun qiymatga qarab."""
     longest = max([len(str(v)) for v in values] + [len(title), minimum])
@@ -718,12 +726,12 @@ def format_kitchen_ticket(
                 amount = f"{wt:g} {unit_cyr}"
             elif item.get("manual_price") is not None:
                 # Summa yozilgan — taom allaqachon tortilgan.
-                amount = f"{qty} та"
+                amount = f"{quantity_text(qty)} та"
             else:
                 # Tor chekda uzun yozuv ustunni yeb qo'yadi.
                 amount = "ТОРТИЛСИН!" if col_width >= 32 else "ТОРТИШ"
         else:
-            amount = f"{qty} та"
+            amount = f"{quantity_text(qty)} та"
 
         rows.append([name, amount])
         if item.get("takeaway"):
@@ -854,7 +862,7 @@ def format_pre_check(
         manual = it.get("manual_price")
         unit_cyr = latin_to_cyrillic(it.get("unit") or "kg")
 
-        qty_cell = f"{float(wt) * qty:g} {unit_cyr}" if (it.get("is_weighted") and wt) else str(qty)
+        qty_cell = f"{float(wt) * qty:g} {unit_cyr}" if (it.get("is_weighted") and wt) else quantity_text(qty)
         price_cell = f"{unit_price:,.0f}".replace(",", " ")
         total_cell = f"{line_total:,.0f}".replace(",", " ")
 

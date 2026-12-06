@@ -408,6 +408,7 @@ async def test_legacy_bill_remove_without_printer(env, quantity):
         assert await db.scalar(select(func.count(PrintJob.id)).where(PrintJob.order_id==oid,PrintJob.ticket_type=='cancel'))==0
 
 
+@pytest.mark.sqlite_only
 async def test_orphan_legacy_print_job_never_reaches_printer(env):
     rid,req,_=env
     import sqlite3
