@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, FileSpreadsheet, FileText } from 'lucide-react';
 import api from '../../../../utils/api';
 import { customPeriod } from '../periods';
 import { downloadReport } from '../downloadReport';
-import { defaultDates } from './reportModel';
+import { defaultDates, pickShift, shiftOption, shiftRange } from './reportModel';
 
 /** One request; a newer one cancels it, so a slow old answer never replaces the new one. */
 export function useRead(endpoint, revision = 0) {
@@ -49,6 +49,44 @@ export function DateRange({ dates, onApply, ui }) {
     <button type="submit" className="apr-btn apr-btn--pri" data-testid="apr-generate">{ui('Shakllantirish')}</button>
     {error && <p role="alert" className="apr-error">{ui(error)}</p>}
   </form>;
+}
+
+/**
+ * «Smenalar bo‘yicha» / «Davr bo‘yicha» for a report: the shift list, the chosen shift and the period it gives.
+ * `range` is null until the period can be read; the open shift's end is fixed per refresh, so it does not reload by itself.
+ */
+export function usePeriod(kind, reports, restaurantId, revision) {
+  const { period, shift, dates: chosen } = reports;
+  const shifts = useRead(`/stats/report-shifts?restaurant_id=${restaurantId}`, revision);
+  const picked = period === 'shift' ? pickShift(shifts.data, shift) : null;
+  const now = useMemo(() => Date.now(), [revision, shift, period]);
+  const applied = appliedRange(kind, chosen);
+  if (period !== 'shift') return { shifts, picked, dates: applied.dates, range: applied.range, error: applied.error };
+  const missing = shifts.data && !picked ? 'Smena topilmadi' : picked && !picked.opened_at ? 'Bu smenaning ochilgan vaqti qayd etilmagan' : '';
+  return { shifts, picked, dates: applied.dates, range: picked ? shiftRange(picked, now) : null, error: missing };
+}
+
+/** The AliPoster period row: the two switches, the shift list and «Yangilash»; «Davr bo‘yicha» adds the dates. */
+export function PeriodPicker({ reports, period, ui, onRefresh }) {
+  const { shifts, dates } = period;
+  return <>
+    <div className="apr-row">
+      <div className="apr-switch" role="group" aria-label={ui('Hisobot davri')}>
+        {[['shift', 'Smenalar bo‘yicha'], ['filter', 'Davr bo‘yicha']].map(([key, name]) =>
+          <button key={key} type="button" aria-pressed={reports.period === key} data-testid={`apr-mode-${key}`} onClick={() => reports.setPeriod(key)}>{ui(name)}</button>)}
+      </div>
+      {reports.period === 'shift' && <>
+        <label className="apr-field"><span>{ui('Smena')}</span>
+          <select value={reports.shift} data-testid="apr-shift" onChange={event => reports.setShift(event.target.value)}>
+            {!shifts.data && <option value="">{ui('Yuklanmoqda...')}</option>}
+            {shifts.data?.map(item => <option key={item.number} value={item.is_open ? '' : item.number}>{shiftOption(item, ui)}</option>)}
+          </select></label>
+        <button type="button" className="apr-btn" onClick={onRefresh} data-testid="apr-refresh">{ui('Yangilash')}</button>
+      </>}
+    </div>
+    {reports.period === 'filter' && <DateRange dates={dates} ui={ui} onApply={next => { reports.setDates(next); onRefresh(); }} />}
+    {shifts.error && <p role="alert" className="apr-error">{ui(shifts.error)}</p>}
+  </>;
 }
 
 /** «Печатать» sends the report to the receipt printer; «Excel» and «PDF» download the file. */

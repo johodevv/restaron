@@ -630,6 +630,37 @@ async def get_order(
     return await OrderQueryService(db).get_order(order_id=order_id, qr_token=qr_token, current_user=current_user)
 
 
+@router.get("/{order_id}/cancelled-items", summary="Buyurtmadan bekor qilingan taomlar")
+async def order_cancelled_items(
+    order_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User = Depends(require_role("admin", "waiter", "cashier", "developer")),
+):
+    """Dishes the kitchen had that were cut from this bill, so staff still see them (struck through) in the order."""
+    from app.models.audit_log import AuditLog
+    order = await db.get(Order, order_id)
+    role = getattr(current_user.role, "value", current_user.role)
+    if not order or (role != "developer" and order.restaurant_id != current_user.restaurant_id):
+        raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
+    query = select(AuditLog).where(AuditLog.restaurant_id == order.restaurant_id,
+                                   AuditLog.action.in_(("delete_kitchen_item", "cancel_kitchen_item_qty")))
+    if order.created_at is not None:
+        query = query.where(AuditLog.created_at >= order.created_at - timedelta(minutes=1))
+    rows = (await db.scalars(query.order_by(AuditLog.id).limit(500))).all()
+    result = []
+    for row in rows:
+        details = row.details or {}
+        if details.get("order_id") != order.id:
+            continue
+        result.append({
+            "id": row.id, "dish_name": details.get("dish_name") or "Taom",
+            "quantity": details.get("cancelled_qty"), "amount": details.get("amount"),
+            "reason": details.get("reason"), "comment": details.get("comment"),
+            "by": row.user_name, "at": row.created_at.isoformat() if row.created_at else None,
+        })
+    return result
+
+
 # ─── OFITSIANT: 'Yetkazib berdim' tugmasi ─────────────────
 @router.patch("/{order_id}/deliver", response_model=OrderResponse, summary="Yetkazib berdim (Ofitsiant)")
 async def deliver_order(

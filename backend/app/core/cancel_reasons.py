@@ -33,15 +33,20 @@ async def ensure_default_reasons(db, restaurant_id: int) -> bool:
     return True
 
 
-async def resolve_cancel_reason(db, restaurant_id: int, reason_id, comment) -> dict:
-    """Check the chosen reason before anything changes; returns what the audit record stores."""
+async def resolve_cancel_reason(db, restaurant_id: int, reason_id, comment, *, dish: bool = False) -> dict:
+    """Check the chosen reason before anything changes; returns what the audit record stores.
+
+    `dish`: a cut of one dish (owner, 2026-12-06): the reason and the comment are optional, the admin is not
+    asked at all. A whole cancelled order still needs a reason."""
+    text = (comment or "").strip()
     if reason_id is None:
+        if dish:
+            return {"reason_id": None, "reason": None, "write_off": False, "comment": text or None}
         raise HTTPException(422, MISSING_REASON)
     reason = await db.get(CancelReason, reason_id)
     if not reason or reason.restaurant_id != restaurant_id or not reason.is_active:
         raise HTTPException(422, "Bu sabab endi ro‘yxatda yo‘q. Ro‘yxatni yangilab, boshqa sabab tanlang.")
-    text = (comment or "").strip()
-    if reason.comment_required and len(text) < MIN_COMMENT:
+    if reason.comment_required and not dish and len(text) < MIN_COMMENT:
         raise HTTPException(422, f"«{reason.name}» uchun izoh yozing (kamida {MIN_COMMENT} belgi).")
     return {"reason_id": reason.id, "reason": reason.name, "write_off": bool(reason.write_off),
             "comment": text or None}

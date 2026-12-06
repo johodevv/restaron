@@ -16,7 +16,8 @@ import TablesTab from './TablesTab';
 import StaffDismissDialog from '../../components/StaffDismissDialog';
 import StaffStatusFilter, { staffStatuses } from '../../components/StaffStatusFilter';
 import StaffCredentialsDialog from '../../components/StaffCredentialsDialog';
-import { AdminPrimaryNavigation, AdminSectionNavigation, isManagementTab, isReportTab } from '../../components/AdminNavigation';
+import { AdminSectionNavigation, isManagementTab, isReportTab } from '../../components/AdminNavigation';
+import StaffRail from '../../components/StaffRail';
 import { resolveQrBaseUrl } from '../../utils/tableDirectory';
 import { DebtsTab } from './DebtsTab';
 import { ReceiptsArchiveTab } from './ReceiptsArchiveTab';
@@ -780,17 +781,18 @@ export const AdminDashboard = () => {
   };
 
   return (
-    <ReportPeriodProvider active={isReportTab(tab)}><div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full h-full min-h-0 flex flex-col gap-1 py-1' : isReportTab(tab) ? 'admin-reports-shell w-full h-full min-h-0 flex flex-col gap-3 py-2 overflow-hidden' : 'w-full py-2 pb-24 space-y-4'}`}>
+    <ReportPeriodProvider active={isReportTab(tab)}><div className="staff-frame">
+      <StaffRail tab={tab} onNavigate={next => {
+        if (next === 'pos') setReturnToTablesToken(value => value + 1);
+        setTab(next);
+      }} role={user?.role} onRefresh={loadAll} />
+      <div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full h-full min-h-0 flex flex-col gap-1 py-1' : isReportTab(tab) ? 'admin-reports-shell w-full h-full min-h-0 flex flex-col gap-3 py-2 overflow-hidden' : 'w-full py-2 pb-24 space-y-4'}`}>
       {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
       {kitchenCancellation && user?.role !== 'cashier' && <div role="alert" className="p-3 rounded-xl border border-amber-500 bg-amber-950 text-amber-100 flex flex-wrap items-center gap-3">
         <p className="flex-1 text-sm"><strong>{kitchenCancellation.waiter_name}</strong>: {kitchenCancellation.dish_name} × {kitchenCancellation.cancelled_qty} {ui("bekor qilindi. Stol:")} {kitchenCancellation.table ?? 'stolsiz'}.</p>
         <button type="button" className="min-h-[44px] px-3 rounded-lg border border-amber-500 font-bold" onClick={() => { setTab('kitchen_cancellations'); setKitchenCancellation(null); }}>{ui("Ko‘rish")}</button>
         <button type="button" aria-label={ui("Xabarni yopish")} className="min-h-[44px] min-w-[44px]" onClick={() => setKitchenCancellation(null)}><X size={20} /></button>
       </div>}
-      <AdminPrimaryNavigation tab={tab} onNavigate={next => {
-        if (next === 'pos') setReturnToTablesToken(value => value + 1);
-        setTab(next);
-      }} role={user?.role} onRefresh={loadAll} />
 
       {/* Connection details belong with restaurant configuration. */}
       {tab === 'settings' && lanInfo && (
@@ -1905,7 +1907,7 @@ export const AdminDashboard = () => {
         setStaffCredentials(null);
         setStaffNotice({ type: 'success', message: 'Kirish ma’lumotlari yangilandi.' });
       }} />}
-    </div></ReportPeriodProvider>
+    </div></div></ReportPeriodProvider>
   );
 };
 

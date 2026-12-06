@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
-/** Light or dark for the AliPos screens (and its login page) on this device. The classic screens stay dark. */
+/** Light or dark for every staff screen on this device: one choice, shared by all of them (and written on <html>). */
 export const STAFF_MODE_KEY = 'restaron_staff_mode';
 export const TABLE_LIST_KEY = 'restaron_table_list';
 export const MENU_PHOTOS_KEY = 'restaron_menu_photos';
@@ -15,13 +15,38 @@ function write(key, value, storage = globalThis.localStorage) {
   try { storage?.setItem?.(key, value); } catch { /* private mode: this visit only */ }
 }
 
+const modeListeners = new Set();
+let currentMode = null;
+
+function markPage(mode) {
+  try { globalThis.document?.documentElement?.setAttribute('data-staff-mode', mode); } catch { /* no page (tests) */ }
+}
+
+/** The device's staff mode; also puts it on <html data-staff-mode> so the older screens follow it. */
+export function staffMode() {
+  if (currentMode === null) {
+    currentMode = normalizeStaffMode(read(STAFF_MODE_KEY));
+    markPage(currentMode);
+  }
+  return currentMode;
+}
+
+export function setStaffMode(next) {
+  currentMode = normalizeStaffMode(next);
+  write(STAFF_MODE_KEY, currentMode);
+  markPage(currentMode);
+  modeListeners.forEach(listener => listener());
+}
+
+function subscribeMode(listener) {
+  modeListeners.add(listener);
+  return () => modeListeners.delete(listener);
+}
+
+/** Every screen that asks gets the same mode, and «Tungi rejim» anywhere switches all of them at once. */
 export function useAliposMode() {
-  const [mode, setMode] = useState(() => normalizeStaffMode(read(STAFF_MODE_KEY)));
-  const toggleMode = () => setMode(previous => {
-    const next = previous === 'dark' ? 'light' : 'dark';
-    write(STAFF_MODE_KEY, next);
-    return next;
-  });
+  const mode = useSyncExternalStore(subscribeMode, staffMode, staffMode);
+  const toggleMode = () => setStaffMode(staffMode() === 'dark' ? 'light' : 'dark');
   return [mode, toggleMode];
 }
 

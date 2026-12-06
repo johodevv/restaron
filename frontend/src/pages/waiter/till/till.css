@@ -173,3 +173,40 @@ button.till-kv--big { min-height: 44px; }
   .till-rail .ap-ib { flex: none; }
   .till-search, .till-search input { width: 100%; }
 }
+
+/* Admin / cashier shell: one left rail instead of the old top bar (components/StaffRail.jsx). */
+.staff-frame { height: 100%; min-height: 0; display: flex; }
+.staff-frame > .admin-shell { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.staff-rail { flex: none; width: 92px; height: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 6px; overflow-y: auto; background: var(--ap-card); border-right: 1px solid var(--ap-ln); }
+.staff-rail-mark { display: flex; justify-content: center; padding: 2px 0 6px; }
+.staff-rail-sections { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--ap-ln); }
+.staff-rail-slot:empty { display: none; }
+.staff-rail-slot { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.staff-rail-slot .till-rail { width: auto; padding: 0; border: 0; background: none; overflow: visible; }
+.staff-rail-slot .till-space { display: none; }
+.staff-rail-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; justify-items: center; padding-top: 6px; border-top: 1px solid var(--ap-ln); }
+.staff-rail-tools .ap-ib { width: 38px; height: 38px; border-radius: 11px; }
+.staff-rail-lang select { width: 38px; height: 38px; border-radius: 11px; border: 1px solid var(--ap-ln); background: var(--ap-card); color: var(--ap-tx); font: 700 11px system-ui, sans-serif; text-align: center; appearance: none; cursor: pointer; }
+.staff-rail-out:hover { color: var(--ap-bad); }
+.staff-rail-me { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px 2px; font-size: 11px; font-weight: 700; color: var(--ap-mu); }
+.staff-rail-me .ap-avatar { width: 36px; height: 36px; font-size: 14px; border-radius: 12px; }
+.staff-rail-name { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 767px) {
+  .staff-frame { flex-direction: column-reverse; }
+  .staff-rail { width: 100%; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-top: 1px solid var(--ap-ln); }
+  .staff-rail-mark, .staff-rail-me, .staff-rail .till-space { display: none; }
+  .staff-rail-sections, .staff-rail-slot, .staff-rail-slot .till-rail { flex-direction: row; border: 0; padding: 0; }
+  .staff-rail-tools { display: flex; border: 0; padding: 0; align-items: center; }
+  .staff-rail .till-tab { flex: none; min-width: 72px; }
+}
+
+/* «Stollar / С собой / Доставка» above the till screen in the admin panel (TillModeTabs). */
+.till-modes { flex: none; display: flex; gap: 4px; margin: 10px 12px 0; padding: 4px; border-radius: 16px; background: var(--ap-card); box-shadow: 0 1px 2px #0001; width: fit-content; max-width: calc(100% - 24px); overflow-x: auto; }
+.till-mode { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 14px; font-weight: 750; color: var(--ap-mu); white-space: nowrap; }
+.till-mode:hover:not(:disabled) { color: var(--ap-tx); background: var(--ap-soft); }
+.till-mode[aria-pressed="true"] { background: var(--ap-ac); color: var(--ap-acink); }
+.till-mode:disabled { opacity: .5; }
+@media (max-width: 767px) { .till-modes { width: auto; } .till-mode { flex: 1; justify-content: center; padding: 0 10px; } }
+
+/* Inside an order the left rail hides; the order screen's «←» goes back to the tables (owner, 2026-12-06). */
+html[data-staff-in-order] .staff-frame > .staff-rail { display: none; }

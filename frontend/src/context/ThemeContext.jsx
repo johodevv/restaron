@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { applyTheme, normalizeStaffColor, STAFF_COLOR_KEY } from '../utils/brand';
+import { staffMode } from '../pages/waiter/alipos/aliposMode';
 
 export const ALL_THEMES = [
   { id: 1, slug: 'elegant-dark', name: 'Elegant Dark', icon: '✨', primary: '#D4AF37', bg: '#0b0b14' },
@@ -28,6 +29,7 @@ export const ThemeProvider = ({ children }) => {
 
   useEffect(() => {
     applyTheme(document.documentElement, { staff: staffSide, color: staffColor, guestTheme: currentTheme });
+    staffMode(); // <html data-staff-mode>: the older staff screens are light or dark with the AliPos ones
     localStorage.setItem('restaron_theme', currentTheme);
     localStorage.setItem(STAFF_COLOR_KEY, staffColor);
   }, [currentTheme, staffSide, staffColor]);

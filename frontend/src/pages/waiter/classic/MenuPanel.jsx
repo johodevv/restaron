@@ -2,11 +2,11 @@
 import React from 'react';
 import { menuQuantity } from '../../../utils/menuQuantities';
 import MenuCategories from '../../../components/MenuCategories';
-import { Search, X, Image as ImageIcon, ShoppingCart, ShoppingBag } from 'lucide-react';
+import { Search, X, Image as ImageIcon, ShoppingCart } from 'lucide-react';
 
 /** Menu: search, categories and dish tiles; a tap adds the dish to the bill. */
 export default function MenuPanel({ pos }) {
-  const { activeGuest, guestCount, ui, activeCategory, activeOrder, categories, compactMenu, displayedItems, freshCount, getLocalizedName, handleAddItem, label, menuCategoriesOpen, mobileTab, mutationStatus, orderLoading, orderReadError, searchItemQuery, selectCategory, sendingToKitchen, setMenuCategoriesOpen, setMobileTab, setSearchItemQuery, setTakeawayMode, takeawayMode, waiterMenuTools } = pos;
+  const { ui, activeCategory, activeOrder, categories, compactMenu, displayedItems, freshCount, getLocalizedName, handleAddItem, label, menuCategoriesOpen, mobileTab, mutationStatus, orderLoading, orderReadError, searchItemQuery, selectCategory, sendingToKitchen, setMenuCategoriesOpen, setMobileTab, setSearchItemQuery, waiterMenuTools } = pos;
   return (
           <div
             className={`pos-menu-pane flex-1 flex flex-col bg-slate-950 overflow-hidden h-full min-h-0 ${
@@ -15,14 +15,6 @@ export default function MenuPanel({ pos }) {
           >
             {/* Top Categories Strip */}
             <div className="pos-menu-filters p-3 bg-slate-900/70 border-b border-slate-800 shrink-0">
-              {/* O5: AliPos «С собой» — while on, every dish added is takeaway */}
-              <button type="button" aria-pressed={takeawayMode} data-testid="menu-takeaway" onClick={() => setTakeawayMode(on => !on)}
-                className={`mb-3 w-full min-h-[44px] px-3 rounded-2xl border-2 font-bold text-sm inline-flex items-center justify-center gap-2 ${takeawayMode
-                  ? 'border-sky-400 bg-sky-500/20 text-sky-100' : 'border-slate-700 text-slate-300 hover:text-sky-300'}`}>
-                <ShoppingBag className="w-4 h-4" />
-                {label(takeawayMode ? 'Olib ketish: yoqilgan' : 'Olib ketish')}
-              </button>
-              {guestCount > 1 && <p data-testid="menu-guest" className="-mt-1 mb-3 text-center text-xs font-bold text-emerald-300">{ui('Yangi taomlar: Mehmon {0}', activeGuest)}</p>}
               {/* 5. Taom ro'yxatida tezkor qidiruv maydoni (nom bo'yicha filtr) */}
               {!compactMenu && <div className="mb-3 relative">
                 <Search className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />

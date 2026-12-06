@@ -7,8 +7,8 @@ import AliposTillView from './till/AliposTillView';
 
 /**
  * Waiter screen and admin till (POSView). All logic is in pos/useWaiterPos.js; the design only
- * decides how it looks. Waiters switch a device with ?design=alipos, the admin/cashier till with
- * ?till=alipos (S10 draws it); both stay classic until switched.
+ * decides how it looks. Every device shows the AliPos screens; ?design=classic (waiter) or
+ * ?till=classic (admin/cashier till) brings the old design back on that device.
  */
 export const WaiterDashboard = props => {
   const pos = useWaiterPos(props);

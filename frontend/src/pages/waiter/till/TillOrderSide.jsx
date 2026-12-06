@@ -42,7 +42,7 @@ export default function TillOrderSide({ pos, title, selected, onSelect, onWindow
       </button>
     </header>
 
-    {activeOrder?.precheck_at && <div className="ap-banner ap-banner--pre" role="status" data-testid="precheck-banner"><Lock size={16} aria-hidden="true" />
+    {activeOrder?.precheck_locked && <div className="ap-banner ap-banner--pre" role="status" data-testid="precheck-banner"><Lock size={16} aria-hidden="true" />
       <span className="till-grow">{label(locked ? 'Пречек chiqarilgan — hisob qulflangan' : 'Пречек chiqarilgan')}</span>
       {locked && isPrivileged && <button type="button" className="till-unlock" disabled={cancellingPrecheck} onClick={cancelPrecheck}>{label('Пречекни bekor qilish')}</button>}
     </div>}

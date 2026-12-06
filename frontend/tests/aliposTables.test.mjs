@@ -12,7 +12,7 @@ const tables = [
   busy(1, 7, { open_bill_total: 123200, occupied_since: '2026-12-04T14:55:00' }),
   table(2),
   busy(3, 8, { open_bill_total: 88000 }),
-  busy(4, 7, { open_bill_total: 245000, precheck_at: '2026-12-04T14:00:00' }),
+  busy(4, 7, { open_bill_total: 245000, precheck_at: '2026-12-04T14:00:00', precheck_locked: true }),
   table(5, { room: 'Зал', status: 'reserved' }),
   table(6, { room: '', status: 'maintenance' }),
   table(7, { is_active: false }),

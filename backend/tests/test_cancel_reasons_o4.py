@@ -34,18 +34,30 @@ async def cut(req, oid, path, operation, role='waiter', **reason):
     return await req('PATCH', f'{path}/{operation}', {**body, **reason}, role, reason=None)
 
 
-@pytest.mark.parametrize('operation', ['delete', 'delta', 'quantity', 'cancel'])
-async def test_sent_cut_without_reason_is_refused_and_changes_nothing(env, operation):
+async def test_order_cancel_without_reason_is_refused_and_changes_nothing(env):
     rid, req, create = env
     order, path = await sent_order(req, create, rid)
     before = (await req('GET', f"/orders/{order['id']}")).json()
-    role = 'admin' if operation == 'cancel' else 'waiter'
-    response = await cut(req, order['id'], path, operation, role)
+    response = await cut(req, order['id'], path, 'cancel', 'admin')
     assert response.status_code == 422, response.text
     assert 'sabab' in response.text.lower()
     after = (await req('GET', f"/orders/{order['id']}")).json()
     for key in ('items', 'subtotal', 'total', 'status', 'version'):
         assert after[key] == before[key], key
+
+
+@pytest.mark.parametrize('operation,role', [('delete', 'waiter'), ('delta', 'waiter'), ('quantity', 'waiter'), ('delta', 'admin')])
+async def test_sent_dish_cut_needs_no_reason_and_stays_visible(env, operation, role):
+    """Owner, 2026-12-06: the admin is not asked, the waiter's reason and comment are optional; the cut is listed."""
+    rid, req, create = env
+    order, path = await sent_order(req, create, rid)
+    response = await cut(req, order['id'], path, operation, role)
+    assert response.status_code == 200, response.text
+    listed = await req('GET', f"/orders/{order['id']}/cancelled-items", role='waiter')
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()
+    assert len(rows) == 1 and rows[0]['reason'] is None
+    assert rows[0]['quantity'] == (2 if operation == 'delete' else 1)
 
 
 async def test_unsent_dish_needs_no_reason(env):
@@ -65,8 +77,9 @@ async def test_reason_comment_and_amount_are_kept_in_audit(env, operation, actio
     reason_id = created.json()['id']
     order, path = await sent_order(req, create, rid)
     role = 'admin' if operation == 'cancel' else 'waiter'
-    assert (await cut(req, order['id'], path, operation, role, reason_id=reason_id)).status_code == 422
-    assert (await cut(req, order['id'], path, operation, role, reason_id=reason_id, reason_comment='ab')).status_code == 422
+    if operation == 'cancel':  # a dish cut no longer needs the comment, a whole order still does
+        assert (await cut(req, order['id'], path, operation, role, reason_id=reason_id)).status_code == 422
+        assert (await cut(req, order['id'], path, operation, role, reason_id=reason_id, reason_comment='ab')).status_code == 422
     response = await cut(req, order['id'], path, operation, role, reason_id=reason_id, reason_comment='Stol 1 ketdi')
     assert response.status_code == 200, response.text
     async with AsyncSessionLocal() as db:

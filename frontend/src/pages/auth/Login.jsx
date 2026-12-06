@@ -24,7 +24,7 @@ export const Login = ({ onSuccess, onBackToMenu }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  // A device switched to the AliPos design (?design=alipos) signs in on the AliPos-style page.
+  // Devices sign in on the AliPos-style page unless switched back with ?design=classic.
   const [design] = useState(() => readWaiterDesign());
 
   const handleSubmit = async (e) => {

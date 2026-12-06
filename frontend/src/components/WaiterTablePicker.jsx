@@ -68,7 +68,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const start = busy ? occupiedStart(table.occupied_since) : null;
               const waiterName = owner != null && table.assigned_waiter_name
                 ? table.assigned_waiter_name : busy ? (table.serving_waiter_names || []).join(', ') : null;
-              const prechecked = busy && !!table.precheck_at; // O6: «Пречек» printed — orange like AliPos
+              const prechecked = busy && !!table.precheck_locked; // O6: «Пречек» printed — orange like AliPos
               const actionDisabled = disabled || openingTableId != null || tableActions?.busyTableId != null;
               return <div key={table.id} data-table-id={table.id} className={`flex min-w-0 flex-col min-h-[96px] sm:min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : prechecked ? 'bg-orange-950/60 border-orange-500' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
                 <button type="button" disabled={maintenance || actionDisabled} onClick={() => onSelect(table)} aria-label={tableDisplayName(table, label)} className="w-full flex-1 flex flex-col text-left active:scale-[.98] disabled:cursor-wait">

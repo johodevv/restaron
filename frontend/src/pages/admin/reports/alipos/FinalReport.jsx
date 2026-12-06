@@ -1,49 +1,33 @@
 import React, { useState } from 'react';
 import ReportOrdersDialog from '../ReportOrdersDialog';
-import { DateRange, Remarks, ReportActions, appliedRange, useRead } from './reportParts';
-import { ORDER_TYPE_FILTERS, finalQuery, number, shiftOption, tenderRows, when, word } from './reportModel';
+import { PeriodPicker, Remarks, ReportActions, usePeriod, useRead } from './reportParts';
+import { ORDER_TYPE_FILTERS, finalQuery, number, tenderRows, when, word } from './reportModel';
 
 /** AliPoster «Итоговый»: «По сменам» (a shift by its number) or «По периоду», tiles and three tables. */
 export default function FinalReport({ title, restaurantId, reports, ui }) {
-  const { dates: chosen, setDates } = reports;
-  const [mode, setMode] = useState('shift');
-  const [shift, setShift] = useState('');
   const [orderType, setOrderType] = useState('all');
   const [revision, setRevision] = useState(0);
   const [detail, setDetail] = useState(null);
-  const { dates, range, error: rangeError } = appliedRange('final', chosen);
-  const shifts = useRead(`/stats/report-shifts?restaurant_id=${restaurantId}`, revision);
-  const ready = mode === 'shift' || range;
-  const query = ready ? finalQuery(restaurantId, { mode, shift, orderType, range }) : '';
+  const refresh = () => setRevision(value => value + 1);
+  const period = usePeriod('final', reports, restaurantId, revision);
+  const mode = reports.period;
+  const ready = mode === 'shift' || period.range;
+  const query = ready ? finalQuery(restaurantId, { mode, shift: reports.shift, orderType, range: period.range }) : '';
   const { data, error, loading } = useRead(query ? `/stats/report-final?${query}` : null, revision);
   const tiles = data?.tiles;
-  const refresh = () => setRevision(value => value + 1);
+  const rangeError = mode === 'filter' ? period.error : '';
 
   return <div className="apr-body" data-testid="apr-report-final">
     <header className="apr-head">
       <h2>{title}</h2>
       <ReportActions ui={ui} disabled={!data || loading} fileName="JavaPos-itog" printEndpoint={query ? `/stats/report-final/print?${query}` : ''} />
     </header>
-    <div className="apr-row">
-      <div className="apr-switch" role="group" aria-label={ui('Hisobot davri')}>
-        {[['shift', 'Smenalar bo‘yicha'], ['filter', 'Davr bo‘yicha']].map(([key, name]) =>
-          <button key={key} type="button" aria-pressed={mode === key} data-testid={`apr-mode-${key}`} onClick={() => setMode(key)}>{ui(name)}</button>)}
-      </div>
-      {mode === 'shift' && <>
-        <label className="apr-field"><span>{ui('Smena')}</span>
-          <select value={shift} data-testid="apr-shift" onChange={event => setShift(event.target.value)}>
-            {!shifts.data && <option value="">{ui('Yuklanmoqda...')}</option>}
-            {shifts.data?.map(item => <option key={item.number} value={item.is_open ? '' : item.number}>{shiftOption(item, ui)}</option>)}
-          </select></label>
-        <button type="button" className="apr-btn" onClick={refresh} data-testid="apr-refresh">{ui('Yangilash')}</button>
-      </>}
-    </div>
-    {mode === 'filter' && <DateRange dates={dates} ui={ui} onApply={next => { setDates(next); refresh(); }} />}
+    <PeriodPicker reports={reports} period={period} ui={ui} onRefresh={refresh} />
     <div className="apr-types" role="group" aria-label={ui('Buyurtma turi')}>
       {ORDER_TYPE_FILTERS.map(([key, name]) => <button key={key} type="button" aria-pressed={orderType === key} data-testid={`apr-type-${key}`} onClick={() => setOrderType(key)}>{ui(name)}</button>)}
     </div>
-    {(rangeError && mode === 'filter') && <p role="alert" className="apr-error">{ui(rangeError)}</p>}
-    {(error || shifts.error) && <p role="alert" className="apr-error">{ui(error || shifts.error)}</p>}
+    {rangeError && <p role="alert" className="apr-error">{ui(rangeError)}</p>}
+    {error && <p role="alert" className="apr-error">{ui(error)}</p>}
     {loading && !data && <p role="status" className="apr-hint">{ui('Hisobot yuklanmoqda...')}</p>}
     {tiles && <>
       {data.shift && <p className="apr-shiftcard" data-testid="apr-shiftcard">

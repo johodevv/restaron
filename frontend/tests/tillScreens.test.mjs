@@ -11,7 +11,7 @@ const busy = (id, room, number, total, extra = {}) => table(id, room, number, {
 const hall = [
   busy(1, 'Divan', 1, 100, { assigned_waiter_id: 7, assigned_waiter_name: 'Aziz' }),
   table(2, 'Divan', 2),
-  busy(3, 'Zal', 1, 250, { precheck_at: '2026-12-05T10:00:00Z', assigned_waiter_id: 9 }),
+  busy(3, 'Zal', 1, 250, { precheck_at: '2026-12-05T10:00:00Z', precheck_locked: true, assigned_waiter_id: 9 }),
   table(4, 'Zal', 2, { status: 'reserved' }),
   table(5, 'Zal', 3, { status: 'maintenance' }),
   table(6, 'Zal', 4, { is_active: false }),

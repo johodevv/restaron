@@ -962,3 +962,12 @@ to'lovi, haqiqiy printer, haqiqiy telefon.
 4. Yuborilgan taomni bekor qiling va oshxonaga og'zaki ayting.
 5. Пречек chiqaring; kassada skidka, avans, to'lov; chekdagi summalarni solishtiring.
 6. Telefonning «orqaga» tugmasi, ekran o'chib yonishi va Wi-Fi uzilib ulanishini sinang.
+
+### Yangi dizayn hamma qurilmada (2026-12-06)
+
+- `pages/waiter/waiterDesign.js`: standart dizayn endi `alipos` — ofitsiant telefoni ham, admin/kassir kassasi va
+  hisobotlar ham manzilga hech narsa qo'shmasdan yangi ko'rinishda ochiladi.
+- Eslab qolish kalitlari yangilandi (`restaron_waiter_design_v2`, `restaron_till_design_v2`): oldin biror qurilmada
+  saqlangan `classic` tanlovi endi ta'sir qilmaydi.
+- Eski dizayn zaxira yo'l sifatida qoldi: shu qurilmada bir marta `?design=classic` (ofitsiant) yoki `?till=classic`
+  (kassa) ochilsa, o'sha qurilma eski ko'rinishni eslab qoladi; `?design=alipos` / `?till=alipos` qaytaradi.

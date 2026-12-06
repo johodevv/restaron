@@ -186,6 +186,15 @@ export function finalQuery(restaurantId, { mode, shift, orderType, range }) {
   return query.toString();
 }
 
+/** The shift chosen in «Smenalar bo‘yicha»: '' is the open one, otherwise its number. */
+export const pickShift = (shifts, value) => (shifts || []).find(item => (value === '' ? item.is_open : String(item.number) === String(value))) || null;
+
+/** A shift as the period of a table report: [opened, closed); the open one runs until a minute after `now`. */
+export function shiftRange(shift, now = Date.now()) {
+  if (!shift?.opened_at) return null;
+  return { from: shift.opened_at, to: shift.closed_at || new Date(now + 60000).toISOString() };
+}
+
 export const shiftOption = (shift, ui) => `№${shift.number} · ${when(shift.opened_at)} — ${shift.is_open ? ui('hali ochiq') : when(shift.closed_at)}`;
 
 /** «Кассовые смены»: the open shift first, then the closed ones of the period, newest number first. */

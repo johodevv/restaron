@@ -130,14 +130,10 @@ function CancelSheet({ pos }) {
   // The phone's Back closes this window and keeps the dish.
   useNavigationOverlay('ap-cancel', true, open => { if (!open) closeCancelReason(); });
   const chosen = cancelReasons.find(reason => reason.id === chosenId);
-  const needsComment = Boolean(chosen?.comment_required);
-  const ready = chosen && (!needsComment || comment.trim().length >= 3);
-  // The comment box is below the list: bring it into view, and type straight away when it is required.
+  // A dish cut: the reason and the comment are optional (owner, 2026-12-06).
   useEffect(() => {
-    if (!chosenId || !commentRef.current) return;
-    commentRef.current.scrollIntoView({ block: 'nearest' });
-    if (needsComment) commentRef.current.focus();
-  }, [chosenId, needsComment]);
+    if (chosenId && commentRef.current) commentRef.current.scrollIntoView({ block: 'nearest' });
+  }, [chosenId]);
   const name = getLocalizedName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || label('Taom');
   const sum = amount > 0 ? ` · ${money(amount)}` : '';
   return <Sheet title={label('Taomni bekor qilish')} sub={`${name} · ${portionText(cutQuantity)}×${amount > 0 ? `${sum} ${label('so‘m')}` : ''}`}
@@ -156,12 +152,12 @@ function CancelSheet({ pos }) {
         </button>;
       })}
     </div>
-    {chosen && <textarea ref={commentRef} className="ap-textarea" rows={2} maxLength={300} value={comment} onChange={event => setComment(event.target.value)}
-      aria-label={label(needsComment ? 'Izoh (majburiy)' : 'Izoh (ixtiyoriy)')} placeholder={label(needsComment ? 'Izoh (majburiy)' : 'Izoh (ixtiyoriy)')} />}
+    <textarea ref={commentRef} className="ap-textarea" rows={2} maxLength={300} value={comment} onChange={event => setComment(event.target.value)}
+      aria-label={label('Izoh (ixtiyoriy)')} placeholder={label('Izoh (ixtiyoriy)')} />
     <div className="ap-two">
       <button type="button" className="ap-btn ap-btn--soft" onClick={closeCancelReason}>{label('Orqaga')}</button>
-      <button type="button" className="ap-btn ap-btn--danger" data-testid="ap-cancel-confirm" disabled={!ready}
-        onClick={() => confirmCancelReason({ reason_id: chosen.id, reason_comment: comment.trim() || null })}>{amount > 0 ? label('Bekor qilish · {0}').replace('{0}', money(amount)) : label('Taomni bekor qilish')}</button>
+      <button type="button" className="ap-btn ap-btn--danger" data-testid="ap-cancel-confirm"
+        onClick={() => confirmCancelReason({ reason_id: chosen?.id ?? null, reason_comment: comment.trim() || null })}>{amount > 0 ? label('Bekor qilish · {0}').replace('{0}', money(amount)) : label('Taomni bekor qilish')}</button>
     </div>
   </Sheet>;
 }

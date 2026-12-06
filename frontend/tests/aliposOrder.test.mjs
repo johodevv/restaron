@@ -96,8 +96,8 @@ test('guest tabs filter the lines and carry the server totals; only working tabl
 test('reasons, «С собой», guests and several bills go through the hook', () => {
   const read = name => readFileSync(new URL(`../src/pages/waiter/alipos/${name}`, import.meta.url), 'utf8');
   const sheets = read('OrderSheets.jsx');
-  assert.match(sheets, /confirmCancelReason\(\{ reason_id: chosen\.id, reason_comment: comment\.trim\(\) \|\| null \}\)/);
-  assert.match(sheets, /comment_required/);
+  assert.match(sheets, /confirmCancelReason\(\{ reason_id: chosen\?\.id \?\? null, reason_comment: comment\.trim\(\) \|\| null \}\)/);
+  assert.doesNotMatch(sheets, /disabled={!ready}/); // a dish cut: reason and comment are optional (owner, 2026-12-06)
   assert.match(read('MenuScreen.jsx'), /handleAddItem\(dish, result\.quantity, takeaway, null, note\)/);
   const order = read('OrderScreen.jsx');
   for (const call of ['pickGuest', 'addGuest', 'toggleItemTakeaway', 'startNewTableOrder']) assert.ok(order.includes(call), call);

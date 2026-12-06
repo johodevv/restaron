@@ -3,11 +3,11 @@ import React from 'react';
 import { canDeleteOrderItem, canDecreaseOrderItem, kitchenSentQuantity } from '../../../utils/kitchenPermissions';
 import { counterOrderLabels } from '../../../utils/counterOrders';
 import { tableDisplayName } from '../../../utils/tableDirectory';
-import { ShoppingBag, Trash2, Send, CreditCard, MessageSquare, Receipt, User, ArrowRightLeft, ArrowLeft, Lock, Plus } from 'lucide-react';
+import { Trash2, Send, CreditCard, MessageSquare, Receipt, User, ArrowRightLeft, ArrowLeft, Lock } from 'lucide-react';
 
 /** The open bill: lines, quantities, totals, «Buyurtmani tasdiqlash» (kitchen) and payment. */
 export default function OrderPanel({ pos }) {
-  const { moveOrderToTable, newOrderMode, selectTableOrder, splitGuestToNewOrder, startNewTableOrder, tableOrders, tables, activeGuest, addGuest, guestCount, guestTab, moveItemGuest, pickGuest, cancelPrecheck, cancellingPrecheck, toggleItemTakeaway, activeOrder, allItems, canCheckout, changeOrderType, customerName, draftDeliveryFee, editQuantity, feeEditor, feeError, feeMode, feeValue, freshCount, getLocalizedName, handleDeleteItem, handlePrintBill, handleQtyChange, handleSendToKitchen, helping, insideAdminOrder, isPriced, isPrivileged, kitchenEditNotice, kitchenNote, kitchenSendSuccess, label, modeSwitchBusy, mutationStatus, openAccountFee, openCheckout, openPortion, openTransfer, openWeightEditor, orderListBackLabel, orderLoading, orderType, printingBill, saveAccountFee, savingFee, selectAdminOrderMode, selectedTable, selectionKey, sendingToKitchen, setBrowsingTables, setCustomerDetailsOpen, setFeeEditor, setFeeMode, setFeeValue, setKitchenNoteModalOpen, setShowOrderPicker, setShowTableBrowser, showModeSwitch, ui, useAdminOrderModes, user } = pos;
+  const { cancelledItems = [], cancelPrecheck, cancellingPrecheck, activeOrder, allItems, canCheckout, changeOrderType, customerName, draftDeliveryFee, editQuantity, feeEditor, feeError, feeMode, feeValue, freshCount, getLocalizedName, handleDeleteItem, handlePrintBill, handleQtyChange, handleSendToKitchen, helping, insideAdminOrder, isPriced, isPrivileged, kitchenEditNotice, kitchenNote, kitchenSendSuccess, label, modeSwitchBusy, mutationStatus, openAccountFee, openCheckout, openPortion, openTransfer, openWeightEditor, orderListBackLabel, orderLoading, orderType, printingBill, saveAccountFee, savingFee, selectAdminOrderMode, selectedTable, selectionKey, sendingToKitchen, setBrowsingTables, setCustomerDetailsOpen, setFeeEditor, setFeeMode, setFeeValue, setKitchenNoteModalOpen, setShowOrderPicker, setShowTableBrowser, showModeSwitch, ui, useAdminOrderModes, user } = pos;
   return (
             <div
               data-testid="pos-order-pane"
@@ -30,7 +30,7 @@ export default function OrderPanel({ pos }) {
             </div>
 
             {helping && <p role="status" data-testid="helper-table-note" className="border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs font-semibold text-cyan-200">{label('Bu stol boshqa ofitsiantniki. Taom qo‘shish, kamaytirish va o‘chirish mumkin; oshxonaga siz qo‘shgan taomlar ketadi.')}</p>}
-            {activeOrder?.precheck_at && (
+            {activeOrder?.precheck_locked && (
               <div role="status" data-testid="precheck-banner" className={`flex items-center gap-2 border-b px-4 py-2 text-sm font-bold ${activeOrder.precheck_locked ? 'border-orange-500/50 bg-orange-950/70 text-orange-200' : 'border-slate-800 bg-slate-900 text-orange-300'}`}>
                 <Lock size={16} className="shrink-0" />
                 <span className="flex-1">{label(activeOrder.precheck_locked ? 'Пречек chiqarilgan — hisob qulflangan' : 'Пречек chiqarilgan')}</span>
@@ -47,89 +47,6 @@ export default function OrderPanel({ pos }) {
                 {activeOrder.integrity_warning}
               </p>
             )}
-            {/* O8: AliPos «1 заказ ▾» and «Новый заказ на стол» */}
-            {orderType === 'table' && selectedTable && (activeOrder || newOrderMode || tableOrders.length > 0) && (
-              <div data-testid="table-orders" className="flex items-center gap-2 border-b border-slate-800 bg-slate-950 px-3 py-2">
-                {(tableOrders.length > 1 || newOrderMode) ? (
-                  <select aria-label={label('Stoldagi buyurtmalar')} data-testid="order-picker"
-                    value={newOrderMode ? 'new' : String(activeOrder?.id ?? '')}
-                    disabled={mutationStatus.pending > 0 || sendingToKitchen}
-                    onChange={event => event.target.value !== 'new' && selectTableOrder(Number(event.target.value))}
-                    className="min-h-[40px] flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-800 px-2 text-sm font-bold text-white">
-                    {tableOrders.map(order => (
-                      <option key={order.id} value={order.id}>
-                        {order.order_number} · {Number(order.total || 0).toLocaleString('ru-RU')}{order.precheck_locked ? ' 🔒' : ''}
-                      </option>
-                    ))}
-                    {newOrderMode && <option value="new">{label('Yangi buyurtma')}</option>}
-                  </select>
-                ) : (
-                  <span className="flex-1 truncate text-xs font-bold text-slate-400">{activeOrder?.order_number}</span>
-                )}
-                {activeOrder && !newOrderMode && (
-                  <button type="button" onClick={startNewTableOrder} data-testid="order-new"
-                    disabled={mutationStatus.pending > 0 || sendingToKitchen}
-                    className="min-h-[40px] shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 inline-flex items-center gap-1 disabled:opacity-40">
-                    <Plus size={14} />{label('Yangi buyurtma')}
-                  </button>
-                )}
-              </div>
-            )}
-            {/* O7: AliPos «Все / Гость N / С собой / +» — tabs filter the list; new dishes go to the chosen guest */}
-            {(() => {
-              const items = activeOrder?.items || [];
-              const sumOf = list => list.reduce((total, line) => total + (Number(line.total_price) || 0), 0);
-              const tabs = [['all', label('Hammasi'), null],
-                ...Array.from({ length: guestCount }, (_, index) => [index + 1, ui('Mehmon {0}', index + 1),
-                  sumOf(items.filter(line => (line.guest_number || 1) === index + 1))]),
-                ['takeaway', label('Olib ketish'), sumOf(items.filter(line => line.is_takeaway))]];
-              return (
-                <nav aria-label={label('Mehmonlar')} data-testid="guest-tabs" className="flex gap-1.5 overflow-x-auto border-b border-slate-800 bg-slate-950 px-3 py-2">
-                  {tabs.map(([tab, text, sum]) => (
-                    <button key={tab} type="button" aria-pressed={guestTab === tab} onClick={() => pickGuest(tab)}
-                      className={`min-h-[40px] shrink-0 rounded-lg border px-3 text-xs font-bold whitespace-nowrap ${guestTab === tab
-                        ? 'border-emerald-400 bg-emerald-700 text-white'
-                        : tab === activeGuest ? 'border-emerald-500 text-emerald-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>
-                      {text}{sum ? ` · ${sum.toLocaleString('ru-RU')}` : ''}
-                    </button>
-                  ))}
-                  <button type="button" onClick={addGuest} aria-label={label('Mehmon qo‘shish')} title={label('Mehmon qo‘shish')} data-testid="guest-add"
-                    disabled={guestCount >= 50 || sendingToKitchen || mutationStatus.pending > 0}
-                    className="min-h-[40px] min-w-[40px] shrink-0 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 flex items-center justify-center disabled:opacity-40">
-                    <Plus size={16} />
-                  </button>
-                </nav>
-              );
-            })()}
-            {/* O8: «Разделить заказ по гостям» (admin / cashier), «Перенести гостя / заказ на другой стол» */}
-            {orderType === 'table' && activeOrder?.items?.length > 0 && !activeOrder.precheck_locked && (() => {
-              const guest = typeof guestTab === 'number' ? guestTab : null;
-              const guestHasDishes = guest && activeOrder.items.some(line => (line.guest_number || 1) === guest);
-              const otherGuests = activeOrder.items.some(line => (line.guest_number || 1) !== guest);
-              const targets = (tables || []).filter(table => table.id !== selectedTable?.id && table.is_active !== false
-                && !['maintenance', 'reserved'].includes(table.status));
-              if (guest && !guestHasDishes) return null;
-              return (
-                <div data-testid="order-move-tools" className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2">
-                  {guest && isPrivileged && otherGuests && (
-                    <button type="button" onClick={() => splitGuestToNewOrder(guest)} data-testid="guest-split"
-                      disabled={mutationStatus.pending > 0 || sendingToKitchen}
-                      className="min-h-[36px] rounded-lg border border-emerald-700 px-3 text-xs font-bold text-emerald-200 disabled:opacity-40">
-                      {ui('Mehmon {0} — alohida hisob', guest)}
-                    </button>
-                  )}
-                  {(!guest || otherGuests) && (
-                    <select aria-label={label(guest ? 'Mehmonni boshqa stolga' : 'Buyurtmani boshqa stolga')} data-testid="order-move-table" value=""
-                      disabled={mutationStatus.pending > 0 || sendingToKitchen}
-                      onChange={event => event.target.value && moveOrderToTable(Number(event.target.value), guest)}
-                      className="min-h-[36px] flex-1 min-w-[10rem] rounded-lg border border-slate-700 bg-slate-800 px-2 text-xs font-bold text-slate-200">
-                      <option value="">{guest ? ui('Mehmon {0} → boshqa stol', guest) : label('Buyurtmani boshqa stolga')}</option>
-                      {targets.map(table => <option key={table.id} value={table.id}>{tableDisplayName(table, label)}</option>)}
-                    </select>
-                  )}
-                </div>
-              );
-            })()}
             <div role="region" aria-label={label('Buyurtma taomlari')} data-testid="pos-order-items" className="flex-1 overflow-y-auto custom-scrollbar overflow-x-hidden min-h-0 overscroll-contain">
               <div className="pos-line-grid pos-line-header sticky top-0 z-[1] text-xs sm:text-sm font-bold text-slate-300 bg-slate-950 px-3 sm:px-4 py-2 border-b border-slate-800 uppercase tracking-wider">
                 <span>{label("Taom nomi")}</span>
@@ -157,13 +74,10 @@ export default function OrderPanel({ pos }) {
                 </div>
               ) : (
                 <div className="divide-y divide-slate-800/60">
-                  {activeOrder.items
-                    .filter(it => guestTab === 'all' || (guestTab === 'takeaway' ? it.is_takeaway : (it.guest_number || 1) === guestTab))
-                    .sort((a, b) => guestCount > 1 ? (a.guest_number || 1) - (b.guest_number || 1) : 0)
-                    .map((it) => (
+                  {activeOrder.items.map((it) => (
                     <div
                       key={it.id}
-                      className="pos-line-grid items-center px-3 py-2 hover:bg-slate-800/50 transition-colors"
+                      className="pos-line-grid items-center px-3 py-1.5 hover:bg-slate-800/50 transition-colors"
                     >
                       {/* Name & time */}
                       <div className="pos-line-name min-w-0">
@@ -172,9 +86,8 @@ export default function OrderPanel({ pos }) {
                         </p>
                       </div>
                       <div className="pos-line-details min-w-0">
-                        <p className="text-xs font-mono text-slate-400 mt-1">{label('Narxi')}: {it.unit_price.toLocaleString('uz-UZ')}</p>
-
-                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-xs font-semibold text-slate-400 font-mono leading-none">
+                        <div className="flex items-center gap-x-1.5 gap-y-1 flex-wrap mt-0.5 text-xs font-semibold text-slate-400 font-mono leading-none">
+                          <span title={label('Narxi')}>{it.unit_price.toLocaleString('uz-UZ')}</span>
                           {/* Tortiladigan taom (baliq, go'sht): SUMMASI */}
                           {it.is_weighted && (
                             <button
@@ -198,42 +111,13 @@ export default function OrderPanel({ pos }) {
                               disabled={mutationStatus.pending > 0 || sendingToKitchen || String(it.id).startsWith('pending:')}
                               onClick={() => openPortion(it)}
                               title={label('Miqdor')}
-                              className="px-2 py-1 rounded text-xs font-bold border border-slate-600 text-slate-300 hover:text-amber-300"
+                              className="px-1.5 py-0.5 rounded text-[11px] font-bold border border-slate-600 text-slate-300 hover:text-amber-300"
                             >
                               {label('Miqdor')}
                             </button>
                           )}
 
-                          {/* O5: «С собой» — tap to switch until the kitchen has the dish */}
-                          {(it.is_takeaway || kitchenSentQuantity(it) === 0) && (
-                            <button type="button" aria-pressed={!!it.is_takeaway} data-testid="line-takeaway"
-                              disabled={!!kitchenSentQuantity(it) || mutationStatus.pending > 0 || sendingToKitchen || String(it.id).startsWith('pending:')}
-                              onClick={() => toggleItemTakeaway(it)}
-                              title={label('Olib ketish')}
-                              className={`px-2 py-1 rounded text-xs font-bold border inline-flex items-center gap-1 ${it.is_takeaway
-                                ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-slate-600 text-slate-400 hover:text-sky-300'}`}>
-                              <ShoppingBag className="w-3 h-3" />{label('Olib ketish')}
-                            </button>
-                          )}
-
-                          {/* O7: guest of the line; admin / cashier move it («Разделение блюд») */}
-                          {guestCount > 1 && (isPrivileged && !String(it.id).startsWith('pending:') ? (
-                            <select aria-label={label('Mehmon')} data-testid="line-guest" value={it.guest_number || 1}
-                              disabled={mutationStatus.pending > 0 || sendingToKitchen}
-                              onChange={event => moveItemGuest(it, Number(event.target.value))}
-                              className="px-1.5 py-1 rounded text-xs font-bold border border-emerald-700 bg-slate-900 text-emerald-200">
-                              {Array.from({ length: guestCount }, (_, index) => (
-                                <option key={index} value={index + 1}>{ui('Mehmon {0}', index + 1)}</option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span data-testid="line-guest" className="px-2 py-1 rounded text-xs font-bold border border-emerald-800 text-emerald-300">
-                              {ui('Mehmon {0}', it.guest_number || 1)}
-                            </span>
-                          ))}
-
                           <span className="pos-item-time">{[it.item_time, it.added_by_name].filter(Boolean).join(' · ')}</span>
-                          <span className="pos-item-time">•</span>
                           {(() => {
                             const sent = Math.min(it.sent_quantity || 0, it.quantity);
                             const fresh = roundPortion(Math.max(it.quantity - sent, 0));
@@ -262,12 +146,12 @@ export default function OrderPanel({ pos }) {
                           type="button"
                           onClick={() => handleQtyChange(it, -Math.min(1, it.quantity))}
                           disabled={!canDecreaseOrderItem(user, it)}
-                          className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm disabled:opacity-30 disabled:cursor-not-allowed"
+                          className="min-w-[38px] min-h-[38px] rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm disabled:opacity-30 disabled:cursor-not-allowed"
                           title={canDecreaseOrderItem(user, it) ? label('Kamaytirish') : label('Oshxonaga yuborilgan: ofitsiant yoki admin kamaytiradi')}
                         >
                           -
                         </button>
-                        <button type="button" className="min-h-[44px] min-w-7 text-center font-mono font-black underline decoration-dotted"
+                        <button type="button" className="min-h-[38px] min-w-7 text-center font-mono font-black underline decoration-dotted"
                           disabled={mutationStatus.pending > 0 || sendingToKitchen}
                           aria-label={label('Miqdor')} onClick={() => editQuantity(it)}>
                           {it.quantity}
@@ -275,7 +159,7 @@ export default function OrderPanel({ pos }) {
                         <button
                           type="button"
                           onClick={() => handleQtyChange(it, 1)}
-                          className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm"
+                          className="min-w-[38px] min-h-[38px] rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white flex items-center justify-center font-black text-base active:scale-90 shadow-sm"
                           title={label("Ko'paytirish")}
                         >
                           +
@@ -293,7 +177,7 @@ export default function OrderPanel({ pos }) {
                           type="button"
                           onClick={() => handleDeleteItem(it.id)}
                           disabled={mutationStatus.pending > 0 || !canDeleteOrderItem(user, it)}
-                          className="min-w-[40px] min-h-[44px] rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 active:scale-90 transition-all flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed"
+                          className="min-w-[38px] min-h-[38px] rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 active:scale-90 transition-all flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed"
                           title={canDeleteOrderItem(user, it) ? label("Taomni o'chirish") : label('Oshxonaga yuborilgan: ofitsiant yoki admin o‘chiradi')}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -302,6 +186,22 @@ export default function OrderPanel({ pos }) {
                     </div>
                   ))}
                 </div>
+              )}
+              {/* Cut dishes stay visible, struck through (owner, 2026-12-06) */}
+              {cancelledItems.length > 0 && (
+                <ul data-testid="cancelled-items" aria-label={label('Bekor qilingan taomlar')} className="border-t border-slate-800 px-3 py-1.5 space-y-1">
+                  {cancelledItems.map(row => (
+                    <li key={row.id} className="flex items-baseline gap-2 text-xs text-slate-400">
+                      <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-red-500/15 text-red-400">{label('Bekor qilindi')}</span>
+                      <span className="min-w-0 flex-1 truncate line-through">
+                        {row.dish_name} × {row.quantity}{row.amount ? ` · ${Number(row.amount).toLocaleString('uz-UZ')}` : ''}
+                      </span>
+                      <span className="shrink-0 font-mono">
+                        {[row.at ? new Date(row.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '', row.by].filter(Boolean).join(' · ')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
 
@@ -320,7 +220,7 @@ export default function OrderPanel({ pos }) {
                 </div>
                 <button onClick={() => handleSendToKitchen(false)} disabled={!activeOrder || sendingToKitchen || Boolean(activeOrder.integrity_warning)} className="pos-kitchen-action shrink-0 min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-35 flex items-center justify-center gap-1">
                   <Send size={18} /><span>{sendingToKitchen ? label('Tasdiqlanmoqda...') : label('Buyurtmani tasdiqlash')}</span>
-                  {freshCount > 0 && <span className="rounded-md bg-black/15 px-1.5 py-0.5 text-xs">{freshCount}</span>}
+                  {freshCount > 0 && <span className="rounded-md px-1.5 py-0.5 text-xs" style={{ background: 'rgba(255,255,255,.25)' }}>{freshCount}</span>}
                 </button>
                 {canCheckout && <button onClick={openCheckout} disabled={!activeOrder || sendingToKitchen || !activeOrder.items?.length || Boolean(activeOrder.integrity_warning)} className="shrink-0 min-h-[48px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-35 flex items-center justify-center gap-1"><CreditCard size={18} />{label("To'lov")}</button>}
               </div>

@@ -1,0 +1,267 @@
+/*
+ * Light staff screens: the older admin, kitchen and developer screens follow the same light / dark choice as the
+ * AliPos ones (<html data-staff-mode>, set by pages/waiter/alipos/aliposMode.js). Their colours are the JavaPos
+ * variables, so in light mode those become light, and the dark greys written straight into the markup are mapped
+ * onto the same palette here. Text on a coloured fill stays white. The payment window follows it too (owner, 2026-12-06).
+ */
+html[data-theme="javapos"][data-staff-mode="light"] {
+  color-scheme: light;
+  --jp-page: #f5f3ff; --jp-bar: #ffffff; --jp-panel: #ffffff; --jp-surface: #ffffff;
+  --jp-raised: #ede4fd; --jp-hover: #e4d8fb; --jp-line: #e4ddf5; --jp-line-strong: #b9aee0;
+  --jp-text: #1b1233; --jp-text-soft: #3b3254; --jp-muted: #6f6888; --jp-muted-2: #857e9c;
+  --jp-accent: #7f22e0; --jp-accent-hover: #6c18c4; --jp-accent-light: #7f22e0; --jp-accent-deep: #4a1787;
+  --jp-fill-hover: #9340ec; --jp-slate-700: var(--jp-raised); --jp-slate-600: var(--jp-line);
+}
+html[data-theme="javapos"][data-staff-mode="light"][data-accent="green"] {
+  --jp-page: #f0f6f2; --jp-raised: #ddefe5; --jp-hover: #cfe6d9; --jp-line: #dbe7e0; --jp-line-strong: #9fc2b0;
+  --jp-accent: #0f7a52; --jp-accent-hover: #0b6544; --jp-accent-light: #0f7a52; --jp-accent-deep: #0b5239; --jp-fill-hover: #178a61;
+}
+html[data-theme="javapos"][data-staff-mode="light"][data-accent="blue"] {
+  --jp-page: #f0f5fd; --jp-raised: #e0ebfb; --jp-hover: #d2e2f8; --jp-line: #dae4f5; --jp-line-strong: #a3b9de;
+  --jp-accent: #1a62cf; --jp-accent-hover: #1552ad; --jp-accent-light: #1a62cf; --jp-accent-deep: #1b468c; --jp-fill-hover: #3579e0;
+}
+html[data-theme="javapos"][data-staff-mode="light"] body { background: var(--jp-page); }
+html[data-theme="javapos"][data-staff-mode="light"] .glass-card { box-shadow: 0 1px 3px #1b12331a; }
+
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-950,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-950\/70,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-950\/80 {
+  background-color: var(--jp-page);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-900,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-900\/80,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-800,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-800\/80 {
+  background-color: var(--jp-surface);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-700,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-slate-500\/15 {
+  background-color: var(--jp-raised);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-slate-700:hover,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-slate-800:hover,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-zinc-700\/50:hover {
+  background-color: var(--jp-hover);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .bg-black\/20,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-black\/25,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-black\/30,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-black\/40 {
+  background-color: color-mix(in srgb, var(--jp-text) 5%, var(--jp-surface));
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .bg-white\/5,
+html[data-theme="javapos"][data-staff-mode="light"] .bg-white\/10 {
+  background-color: color-mix(in srgb, var(--jp-text) 6%, transparent);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-white\/5:hover,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-white\/10:hover,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-white\/15:hover,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:bg-white\/20:hover {
+  background-color: color-mix(in srgb, var(--jp-text) 10%, transparent);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .text-white,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:text-white:hover,
+html[data-theme="javapos"][data-staff-mode="light"] .text-slate-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-slate-200 {
+  color: var(--jp-text);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .text-slate-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-zinc-300,
+html[data-theme="javapos"][data-staff-mode="light"] .hover\:text-slate-300:hover {
+  color: var(--jp-text-soft);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .text-slate-400,
+html[data-theme="javapos"][data-staff-mode="light"] .text-slate-500,
+html[data-theme="javapos"][data-staff-mode="light"] .text-zinc-400,
+html[data-theme="javapos"][data-staff-mode="light"] .text-zinc-500 {
+  color: var(--jp-muted);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .placeholder-zinc-500::placeholder,
+html[data-theme="javapos"][data-staff-mode="light"] .placeholder-slate-500::placeholder,
+html[data-theme="javapos"][data-staff-mode="light"] .placeholder-slate-400::placeholder {
+  color: var(--jp-muted-2);
+}
+
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-600,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-600\/70,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-700,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-700\/60,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-800,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-800\/60,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-800\/80,
+html[data-theme="javapos"][data-staff-mode="light"] .border-white\/10,
+html[data-theme="javapos"][data-staff-mode="light"] .border-zinc-900,
+html[data-theme="javapos"][data-staff-mode="light"] .border-slate-400\/30 {
+  border-color: var(--jp-line);
+}
+
+
+/* Every shade of the dark greys, with or without transparency (the previous order screen uses many). */
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-slate-8"], [class*=" bg-slate-8"], [class^="bg-slate-9"], [class*=" bg-slate-9"], [class^="bg-zinc-8"], [class*=" bg-zinc-8"], [class^="bg-zinc-9"], [class*=" bg-zinc-9"], [class^="bg-gray-8"], [class*=" bg-gray-8"], [class^="bg-gray-9"], [class*=" bg-gray-9"], [class^="bg-neutral-9"], [class*=" bg-neutral-9"]) {
+  background-color: var(--jp-surface);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-slate-950"], [class*=" bg-slate-950"], [class^="bg-zinc-950"], [class*=" bg-zinc-950"], [class^="bg-gray-950"], [class*=" bg-gray-950"]) {
+  background-color: var(--jp-page);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-slate-6"], [class*=" bg-slate-6"], [class^="bg-slate-7"], [class*=" bg-slate-7"], [class^="bg-zinc-7"], [class*=" bg-zinc-7"], [class^="bg-gray-7"], [class*=" bg-gray-7"]) {
+  background-color: var(--jp-raised);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-black/1"], [class*=" bg-black/1"], [class^="bg-black/2"], [class*=" bg-black/2"], [class^="bg-black/3"], [class*=" bg-black/3"], [class^="bg-black/4"], [class*=" bg-black/4"], [class^="bg-black/5"], [class*=" bg-black/5"]) {
+  background-color: color-mix(in srgb, var(--jp-text) 5%, var(--jp-surface));
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="hover:bg-slate-"], [class*=" hover:bg-slate-"], [class^="hover:bg-zinc-"], [class*=" hover:bg-zinc-"], [class^="hover:bg-gray-"], [class*=" hover:bg-gray-"], [class^="hover:bg-black/"], [class*=" hover:bg-black/"]):hover {
+  background-color: var(--jp-hover);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="text-slate-1"], [class*=" text-slate-1"], [class^="text-slate-2"], [class*=" text-slate-2"], [class^="text-zinc-1"], [class*=" text-zinc-1"], [class^="text-zinc-2"], [class*=" text-zinc-2"], [class^="text-gray-1"], [class*=" text-gray-1"], [class^="text-gray-2"], [class*=" text-gray-2"]) {
+  color: var(--jp-text);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="text-slate-3"], [class*=" text-slate-3"], [class^="text-zinc-3"], [class*=" text-zinc-3"], [class^="text-gray-3"], [class*=" text-gray-3"]) {
+  color: var(--jp-text-soft);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="text-slate-4"], [class*=" text-slate-4"], [class^="text-slate-5"], [class*=" text-slate-5"], [class^="text-zinc-4"], [class*=" text-zinc-4"], [class^="text-zinc-5"], [class*=" text-zinc-5"], [class^="text-gray-4"], [class*=" text-gray-4"], [class^="text-gray-5"], [class*=" text-gray-5"]) {
+  color: var(--jp-muted);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="border-slate-"], [class*=" border-slate-"], [class^="border-zinc-6"], [class*=" border-zinc-6"], [class^="border-zinc-7"], [class*=" border-zinc-7"], [class^="border-zinc-8"], [class*=" border-zinc-8"], [class^="border-zinc-9"], [class*=" border-zinc-9"], [class^="border-gray-6"], [class*=" border-gray-6"], [class^="border-gray-7"], [class*=" border-gray-7"], [class^="border-gray-8"], [class*=" border-gray-8"], [class^="border-gray-9"], [class*=" border-gray-9"]) {
+  border-color: var(--jp-line);
+}
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="divide-slate-"], [class*=" divide-slate-"], [class^="divide-zinc-"], [class*=" divide-zinc-"], [class^="divide-gray-"], [class*=" divide-gray-"]) > * + * {
+  border-color: var(--jp-line);
+}
+
+/* Text and icons on a coloured fill stay white. */
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-theme-primary"], [class*=" bg-theme-primary"], [class^="bg-emerald-5"], [class*=" bg-emerald-5"], [class^="bg-emerald-6"], [class*=" bg-emerald-6"], [class^="bg-emerald-7"], [class*=" bg-emerald-7"], [class^="bg-green-5"], [class*=" bg-green-5"], [class^="bg-green-6"], [class*=" bg-green-6"], [class^="bg-green-7"], [class*=" bg-green-7"], [class^="bg-red-5"], [class*=" bg-red-5"], [class^="bg-red-6"], [class*=" bg-red-6"], [class^="bg-red-7"], [class*=" bg-red-7"], [class^="bg-rose-5"], [class*=" bg-rose-5"], [class^="bg-rose-6"], [class*=" bg-rose-6"], [class^="bg-rose-7"], [class*=" bg-rose-7"], [class^="bg-amber-5"], [class*=" bg-amber-5"], [class^="bg-amber-6"], [class*=" bg-amber-6"], [class^="bg-orange-5"], [class*=" bg-orange-5"], [class^="bg-orange-6"], [class*=" bg-orange-6"], [class^="bg-blue-5"], [class*=" bg-blue-5"], [class^="bg-blue-6"], [class*=" bg-blue-6"], [class^="bg-blue-7"], [class*=" bg-blue-7"], [class^="bg-sky-5"], [class*=" bg-sky-5"], [class^="bg-sky-6"], [class*=" bg-sky-6"], [class^="bg-violet-5"], [class*=" bg-violet-5"], [class^="bg-violet-6"], [class*=" bg-violet-6"], [class^="bg-violet-7"], [class*=" bg-violet-7"], [class^="bg-purple-5"], [class*=" bg-purple-5"], [class^="bg-purple-6"], [class*=" bg-purple-6"], [class^="bg-purple-7"], [class*=" bg-purple-7"], [class^="bg-indigo-5"], [class*=" bg-indigo-5"], [class^="bg-indigo-6"], [class*=" bg-indigo-6"], [class^="bg-indigo-7"], [class*=" bg-indigo-7"], [class^="bg-teal-6"], [class*=" bg-teal-6"], [class^="bg-cyan-6"], [class*=" bg-cyan-6"], [class^="bg-gradient-"], [class*=" bg-gradient-"], .btn-primary):not([class^="bg-amber-400/"], [class*=" bg-amber-400/"], [class^="bg-amber-500/"], [class*=" bg-amber-500/"], [class^="bg-amber-600/"], [class*=" bg-amber-600/"], [class^="bg-amber-700/"], [class*=" bg-amber-700/"], [class^="bg-blue-400/"], [class*=" bg-blue-400/"], [class^="bg-blue-500/"], [class*=" bg-blue-500/"], [class^="bg-blue-600/"], [class*=" bg-blue-600/"], [class^="bg-blue-700/"], [class*=" bg-blue-700/"], [class^="bg-cyan-400/"], [class*=" bg-cyan-400/"], [class^="bg-cyan-500/"], [class*=" bg-cyan-500/"], [class^="bg-cyan-600/"], [class*=" bg-cyan-600/"], [class^="bg-cyan-700/"], [class*=" bg-cyan-700/"], [class^="bg-emerald-400/"], [class*=" bg-emerald-400/"], [class^="bg-emerald-500/"], [class*=" bg-emerald-500/"], [class^="bg-emerald-600/"], [class*=" bg-emerald-600/"], [class^="bg-emerald-700/"], [class*=" bg-emerald-700/"], [class^="bg-green-400/"], [class*=" bg-green-400/"], [class^="bg-green-500/"], [class*=" bg-green-500/"], [class^="bg-green-600/"], [class*=" bg-green-600/"], [class^="bg-green-700/"], [class*=" bg-green-700/"], [class^="bg-indigo-400/"], [class*=" bg-indigo-400/"], [class^="bg-indigo-500/"], [class*=" bg-indigo-500/"], [class^="bg-indigo-600/"], [class*=" bg-indigo-600/"], [class^="bg-indigo-700/"], [class*=" bg-indigo-700/"], [class^="bg-orange-400/"], [class*=" bg-orange-400/"], [class^="bg-orange-500/"], [class*=" bg-orange-500/"], [class^="bg-orange-600/"], [class*=" bg-orange-600/"], [class^="bg-orange-700/"], [class*=" bg-orange-700/"], [class^="bg-purple-400/"], [class*=" bg-purple-400/"], [class^="bg-purple-500/"], [class*=" bg-purple-500/"], [class^="bg-purple-600/"], [class*=" bg-purple-600/"], [class^="bg-purple-700/"], [class*=" bg-purple-700/"], [class^="bg-red-400/"], [class*=" bg-red-400/"], [class^="bg-red-500/"], [class*=" bg-red-500/"], [class^="bg-red-600/"], [class*=" bg-red-600/"], [class^="bg-red-700/"], [class*=" bg-red-700/"], [class^="bg-rose-400/"], [class*=" bg-rose-400/"], [class^="bg-rose-500/"], [class*=" bg-rose-500/"], [class^="bg-rose-600/"], [class*=" bg-rose-600/"], [class^="bg-rose-700/"], [class*=" bg-rose-700/"], [class^="bg-sky-400/"], [class*=" bg-sky-400/"], [class^="bg-sky-500/"], [class*=" bg-sky-500/"], [class^="bg-sky-600/"], [class*=" bg-sky-600/"], [class^="bg-sky-700/"], [class*=" bg-sky-700/"], [class^="bg-teal-400/"], [class*=" bg-teal-400/"], [class^="bg-teal-500/"], [class*=" bg-teal-500/"], [class^="bg-teal-600/"], [class*=" bg-teal-600/"], [class^="bg-teal-700/"], [class*=" bg-teal-700/"], [class^="bg-violet-400/"], [class*=" bg-violet-400/"], [class^="bg-violet-500/"], [class*=" bg-violet-500/"], [class^="bg-violet-600/"], [class*=" bg-violet-600/"], [class^="bg-violet-700/"], [class*=" bg-violet-700/"]).text-white,
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-theme-primary"], [class*=" bg-theme-primary"], [class^="bg-emerald-5"], [class*=" bg-emerald-5"], [class^="bg-emerald-6"], [class*=" bg-emerald-6"], [class^="bg-emerald-7"], [class*=" bg-emerald-7"], [class^="bg-green-5"], [class*=" bg-green-5"], [class^="bg-green-6"], [class*=" bg-green-6"], [class^="bg-green-7"], [class*=" bg-green-7"], [class^="bg-red-5"], [class*=" bg-red-5"], [class^="bg-red-6"], [class*=" bg-red-6"], [class^="bg-red-7"], [class*=" bg-red-7"], [class^="bg-rose-5"], [class*=" bg-rose-5"], [class^="bg-rose-6"], [class*=" bg-rose-6"], [class^="bg-rose-7"], [class*=" bg-rose-7"], [class^="bg-amber-5"], [class*=" bg-amber-5"], [class^="bg-amber-6"], [class*=" bg-amber-6"], [class^="bg-orange-5"], [class*=" bg-orange-5"], [class^="bg-orange-6"], [class*=" bg-orange-6"], [class^="bg-blue-5"], [class*=" bg-blue-5"], [class^="bg-blue-6"], [class*=" bg-blue-6"], [class^="bg-blue-7"], [class*=" bg-blue-7"], [class^="bg-sky-5"], [class*=" bg-sky-5"], [class^="bg-sky-6"], [class*=" bg-sky-6"], [class^="bg-violet-5"], [class*=" bg-violet-5"], [class^="bg-violet-6"], [class*=" bg-violet-6"], [class^="bg-violet-7"], [class*=" bg-violet-7"], [class^="bg-purple-5"], [class*=" bg-purple-5"], [class^="bg-purple-6"], [class*=" bg-purple-6"], [class^="bg-purple-7"], [class*=" bg-purple-7"], [class^="bg-indigo-5"], [class*=" bg-indigo-5"], [class^="bg-indigo-6"], [class*=" bg-indigo-6"], [class^="bg-indigo-7"], [class*=" bg-indigo-7"], [class^="bg-teal-6"], [class*=" bg-teal-6"], [class^="bg-cyan-6"], [class*=" bg-cyan-6"], [class^="bg-gradient-"], [class*=" bg-gradient-"], .btn-primary):not([class^="bg-amber-400/"], [class*=" bg-amber-400/"], [class^="bg-amber-500/"], [class*=" bg-amber-500/"], [class^="bg-amber-600/"], [class*=" bg-amber-600/"], [class^="bg-amber-700/"], [class*=" bg-amber-700/"], [class^="bg-blue-400/"], [class*=" bg-blue-400/"], [class^="bg-blue-500/"], [class*=" bg-blue-500/"], [class^="bg-blue-600/"], [class*=" bg-blue-600/"], [class^="bg-blue-700/"], [class*=" bg-blue-700/"], [class^="bg-cyan-400/"], [class*=" bg-cyan-400/"], [class^="bg-cyan-500/"], [class*=" bg-cyan-500/"], [class^="bg-cyan-600/"], [class*=" bg-cyan-600/"], [class^="bg-cyan-700/"], [class*=" bg-cyan-700/"], [class^="bg-emerald-400/"], [class*=" bg-emerald-400/"], [class^="bg-emerald-500/"], [class*=" bg-emerald-500/"], [class^="bg-emerald-600/"], [class*=" bg-emerald-600/"], [class^="bg-emerald-700/"], [class*=" bg-emerald-700/"], [class^="bg-green-400/"], [class*=" bg-green-400/"], [class^="bg-green-500/"], [class*=" bg-green-500/"], [class^="bg-green-600/"], [class*=" bg-green-600/"], [class^="bg-green-700/"], [class*=" bg-green-700/"], [class^="bg-indigo-400/"], [class*=" bg-indigo-400/"], [class^="bg-indigo-500/"], [class*=" bg-indigo-500/"], [class^="bg-indigo-600/"], [class*=" bg-indigo-600/"], [class^="bg-indigo-700/"], [class*=" bg-indigo-700/"], [class^="bg-orange-400/"], [class*=" bg-orange-400/"], [class^="bg-orange-500/"], [class*=" bg-orange-500/"], [class^="bg-orange-600/"], [class*=" bg-orange-600/"], [class^="bg-orange-700/"], [class*=" bg-orange-700/"], [class^="bg-purple-400/"], [class*=" bg-purple-400/"], [class^="bg-purple-500/"], [class*=" bg-purple-500/"], [class^="bg-purple-600/"], [class*=" bg-purple-600/"], [class^="bg-purple-700/"], [class*=" bg-purple-700/"], [class^="bg-red-400/"], [class*=" bg-red-400/"], [class^="bg-red-500/"], [class*=" bg-red-500/"], [class^="bg-red-600/"], [class*=" bg-red-600/"], [class^="bg-red-700/"], [class*=" bg-red-700/"], [class^="bg-rose-400/"], [class*=" bg-rose-400/"], [class^="bg-rose-500/"], [class*=" bg-rose-500/"], [class^="bg-rose-600/"], [class*=" bg-rose-600/"], [class^="bg-rose-700/"], [class*=" bg-rose-700/"], [class^="bg-sky-400/"], [class*=" bg-sky-400/"], [class^="bg-sky-500/"], [class*=" bg-sky-500/"], [class^="bg-sky-600/"], [class*=" bg-sky-600/"], [class^="bg-sky-700/"], [class*=" bg-sky-700/"], [class^="bg-teal-400/"], [class*=" bg-teal-400/"], [class^="bg-teal-500/"], [class*=" bg-teal-500/"], [class^="bg-teal-600/"], [class*=" bg-teal-600/"], [class^="bg-teal-700/"], [class*=" bg-teal-700/"], [class^="bg-violet-400/"], [class*=" bg-violet-400/"], [class^="bg-violet-500/"], [class*=" bg-violet-500/"], [class^="bg-violet-600/"], [class*=" bg-violet-600/"], [class^="bg-violet-700/"], [class*=" bg-violet-700/"]) .text-white,
+html[data-theme="javapos"][data-staff-mode="light"] :is([class^="bg-theme-primary"], [class*=" bg-theme-primary"], [class^="bg-emerald-5"], [class*=" bg-emerald-5"], [class^="bg-emerald-6"], [class*=" bg-emerald-6"], [class^="bg-emerald-7"], [class*=" bg-emerald-7"], [class^="bg-green-5"], [class*=" bg-green-5"], [class^="bg-green-6"], [class*=" bg-green-6"], [class^="bg-green-7"], [class*=" bg-green-7"], [class^="bg-red-5"], [class*=" bg-red-5"], [class^="bg-red-6"], [class*=" bg-red-6"], [class^="bg-red-7"], [class*=" bg-red-7"], [class^="bg-rose-5"], [class*=" bg-rose-5"], [class^="bg-rose-6"], [class*=" bg-rose-6"], [class^="bg-rose-7"], [class*=" bg-rose-7"], [class^="bg-amber-5"], [class*=" bg-amber-5"], [class^="bg-amber-6"], [class*=" bg-amber-6"], [class^="bg-orange-5"], [class*=" bg-orange-5"], [class^="bg-orange-6"], [class*=" bg-orange-6"], [class^="bg-blue-5"], [class*=" bg-blue-5"], [class^="bg-blue-6"], [class*=" bg-blue-6"], [class^="bg-blue-7"], [class*=" bg-blue-7"], [class^="bg-sky-5"], [class*=" bg-sky-5"], [class^="bg-sky-6"], [class*=" bg-sky-6"], [class^="bg-violet-5"], [class*=" bg-violet-5"], [class^="bg-violet-6"], [class*=" bg-violet-6"], [class^="bg-violet-7"], [class*=" bg-violet-7"], [class^="bg-purple-5"], [class*=" bg-purple-5"], [class^="bg-purple-6"], [class*=" bg-purple-6"], [class^="bg-purple-7"], [class*=" bg-purple-7"], [class^="bg-indigo-5"], [class*=" bg-indigo-5"], [class^="bg-indigo-6"], [class*=" bg-indigo-6"], [class^="bg-indigo-7"], [class*=" bg-indigo-7"], [class^="bg-teal-6"], [class*=" bg-teal-6"], [class^="bg-cyan-6"], [class*=" bg-cyan-6"], [class^="bg-gradient-"], [class*=" bg-gradient-"], .btn-primary):not([class^="bg-amber-400/"], [class*=" bg-amber-400/"], [class^="bg-amber-500/"], [class*=" bg-amber-500/"], [class^="bg-amber-600/"], [class*=" bg-amber-600/"], [class^="bg-amber-700/"], [class*=" bg-amber-700/"], [class^="bg-blue-400/"], [class*=" bg-blue-400/"], [class^="bg-blue-500/"], [class*=" bg-blue-500/"], [class^="bg-blue-600/"], [class*=" bg-blue-600/"], [class^="bg-blue-700/"], [class*=" bg-blue-700/"], [class^="bg-cyan-400/"], [class*=" bg-cyan-400/"], [class^="bg-cyan-500/"], [class*=" bg-cyan-500/"], [class^="bg-cyan-600/"], [class*=" bg-cyan-600/"], [class^="bg-cyan-700/"], [class*=" bg-cyan-700/"], [class^="bg-emerald-400/"], [class*=" bg-emerald-400/"], [class^="bg-emerald-500/"], [class*=" bg-emerald-500/"], [class^="bg-emerald-600/"], [class*=" bg-emerald-600/"], [class^="bg-emerald-700/"], [class*=" bg-emerald-700/"], [class^="bg-green-400/"], [class*=" bg-green-400/"], [class^="bg-green-500/"], [class*=" bg-green-500/"], [class^="bg-green-600/"], [class*=" bg-green-600/"], [class^="bg-green-700/"], [class*=" bg-green-700/"], [class^="bg-indigo-400/"], [class*=" bg-indigo-400/"], [class^="bg-indigo-500/"], [class*=" bg-indigo-500/"], [class^="bg-indigo-600/"], [class*=" bg-indigo-600/"], [class^="bg-indigo-700/"], [class*=" bg-indigo-700/"], [class^="bg-orange-400/"], [class*=" bg-orange-400/"], [class^="bg-orange-500/"], [class*=" bg-orange-500/"], [class^="bg-orange-600/"], [class*=" bg-orange-600/"], [class^="bg-orange-700/"], [class*=" bg-orange-700/"], [class^="bg-purple-400/"], [class*=" bg-purple-400/"], [class^="bg-purple-500/"], [class*=" bg-purple-500/"], [class^="bg-purple-600/"], [class*=" bg-purple-600/"], [class^="bg-purple-700/"], [class*=" bg-purple-700/"], [class^="bg-red-400/"], [class*=" bg-red-400/"], [class^="bg-red-500/"], [class*=" bg-red-500/"], [class^="bg-red-600/"], [class*=" bg-red-600/"], [class^="bg-red-700/"], [class*=" bg-red-700/"], [class^="bg-rose-400/"], [class*=" bg-rose-400/"], [class^="bg-rose-500/"], [class*=" bg-rose-500/"], [class^="bg-rose-600/"], [class*=" bg-rose-600/"], [class^="bg-rose-700/"], [class*=" bg-rose-700/"], [class^="bg-sky-400/"], [class*=" bg-sky-400/"], [class^="bg-sky-500/"], [class*=" bg-sky-500/"], [class^="bg-sky-600/"], [class*=" bg-sky-600/"], [class^="bg-sky-700/"], [class*=" bg-sky-700/"], [class^="bg-teal-400/"], [class*=" bg-teal-400/"], [class^="bg-teal-500/"], [class*=" bg-teal-500/"], [class^="bg-teal-600/"], [class*=" bg-teal-600/"], [class^="bg-teal-700/"], [class*=" bg-teal-700/"], [class^="bg-violet-400/"], [class*=" bg-violet-400/"], [class^="bg-violet-500/"], [class*=" bg-violet-500/"], [class^="bg-violet-600/"], [class*=" bg-violet-600/"], [class^="bg-violet-700/"], [class*=" bg-violet-700/"]).hover\:text-white:hover {
+  color: #fff;
+}
+
+/* Light tints of colour text were written for dark panels; on light ones they take the deep shade of the same colour. */
+html[data-theme="javapos"][data-staff-mode="light"] .text-amber-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-amber-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-amber-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-amber-400 {
+  color: #b45309;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-yellow-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-yellow-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-yellow-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-yellow-400 {
+  color: #a16207;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-orange-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-orange-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-orange-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-orange-400 {
+  color: #c2410c;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-emerald-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-emerald-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-emerald-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-emerald-400 {
+  color: #047857;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-green-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-green-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-green-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-green-400 {
+  color: #15803d;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-teal-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-teal-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-teal-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-teal-400 {
+  color: #0f766e;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-cyan-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-cyan-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-cyan-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-cyan-400 {
+  color: #0e7490;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-sky-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-sky-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-sky-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-sky-400 {
+  color: #0369a1;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-blue-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-blue-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-blue-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-blue-400 {
+  color: #1d4ed8;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-indigo-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-indigo-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-indigo-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-indigo-400 {
+  color: #4338ca;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-violet-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-violet-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-violet-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-violet-400 {
+  color: #6d28d9;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-purple-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-purple-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-purple-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-purple-400 {
+  color: #7e22ce;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-fuchsia-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-fuchsia-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-fuchsia-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-fuchsia-400 {
+  color: #a21caf;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-pink-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-pink-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-pink-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-pink-400 {
+  color: #be185d;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-rose-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-rose-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-rose-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-rose-400 {
+  color: #be123c;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-red-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-red-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-red-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-red-400 {
+  color: #b91c1c;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .text-lime-100,
+html[data-theme="javapos"][data-staff-mode="light"] .text-lime-200,
+html[data-theme="javapos"][data-staff-mode="light"] .text-lime-300,
+html[data-theme="javapos"][data-staff-mode="light"] .text-lime-400 {
+  color: #4d7c0f;
+}
+
+
+/* The payment window follows the light mode too (owner, 2026-12-06). Only colours change; layout and logic stay. */
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout {
+  --jp-page: inherit; --jp-panel: inherit; --jp-surface: inherit; --jp-raised: inherit; --jp-line: inherit;
+  --jp-muted: inherit; --jp-muted-2: inherit; --jp-text: inherit; --jp-accent-light: inherit;
+  --jp-fill: inherit; --jp-fill-strong: inherit; --jp-fill-hover: inherit; --jp-slate-700: inherit; --jp-slate-600: inherit;
+  background: #fff; color: #1b1233; border: 1px solid #e4def5;
+}
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout .checkout-order { background: #f7f5fc; border-color: #e4def5; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout .checkout-change { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout .checkout-actions { background: #fff; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout .cash-keypad button { background: #f4f1fb; border-color: #ddd5f2; color: #1b1233; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout .cash-keypad button:hover { background: #ebe5f8; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout .cash-keypad button:active { background: #d1fae5; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout input { color: #1b1233; }
+html[data-theme="javapos"][data-staff-mode="light"] .dunyo-checkout input::placeholder { color: #6b6385; }

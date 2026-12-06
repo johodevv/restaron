@@ -66,7 +66,7 @@ export default function OrderScreen({ pos, title, onExit }) {
         disabled={locked || guestCount >= 50 || sendingToKitchen || mutationStatus.pending > 0} onClick={addGuest}><Plus size={18} aria-hidden="true" /></button>
     </Pills>
     {helping && <p className="ap-banner" role="status" data-testid="helper-table-note"><Info size={16} aria-hidden="true" /><span>{label('Bu stol boshqa ofitsiantniki. Taom qo‘shish, kamaytirish va o‘chirish mumkin; oshxonaga siz qo‘shgan taomlar ketadi.')}</span></p>}
-    {activeOrder?.precheck_at && <p className="ap-banner ap-banner--pre" role="status" data-testid="precheck-banner"><Lock size={16} aria-hidden="true" />
+    {activeOrder?.precheck_locked && <p className="ap-banner ap-banner--pre" role="status" data-testid="precheck-banner"><Lock size={16} aria-hidden="true" />
       <span>{label(locked ? 'Пречек chiqarilgan — hisob qulflangan. Bekor qilishni administrator yoki kassir qiladi.' : 'Пречек chiqarilgan')}</span></p>}
     {activeOrder?.integrity_warning && <p className="ap-banner ap-banner--bad" role="alert">{activeOrder.integrity_warning}</p>}
     {!helping && activeOrder && <button type="button" className="ap-comment" disabled={locked} onClick={() => setKitchenNoteModalOpen(true)}>

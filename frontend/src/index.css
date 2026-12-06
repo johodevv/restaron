@@ -461,7 +461,7 @@ button, input, select, textarea, a {
   .dunyo-pos .pos-category-picker-trigger {
     display: flex; width: 100%; align-items: center; gap: 10px;
     min-height: 48px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--jp-line-strong);
-    background: var(--jp-raised); color: white; font-size: 16px; line-height: 22px; font-weight: 700;
+    background: var(--jp-raised); color: var(--jp-text); font-size: 16px; line-height: 22px; font-weight: 700;
     text-align: left;
   }
   .dunyo-pos .pos-category-picker-trigger > svg { flex-shrink: 0; }
@@ -471,7 +471,7 @@ button, input, select, textarea, a {
   .dunyo-pos [data-testid="pos-order-footer"] { padding-top: 6px; padding-bottom: 6px; }
   .dunyo-pos .pos-kitchen-action { min-height: 44px; }
 }
-.pos-line-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) 92px 44px; column-gap: 4px; }
+.pos-line-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) 92px 38px; column-gap: 4px; }
 .pos-line-name { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
 .pos-line-details { grid-column: 1; grid-row: 2; }
 .pos-line-qty { grid-column: 2; grid-row: 1 / 3; }
@@ -482,11 +482,11 @@ button, input, select, textarea, a {
   .pos-payment-footer > div > div:first-child { flex-basis: 100%; }
   .pos-payment-footer button { flex: 1; }
   .pos-line-header { display: none; }
-  .pos-line-grid { grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) 44px; }
+  .pos-line-grid { grid-template-columns: minmax(0, 1fr) minmax(110px, max-content) 38px; }
   .pos-line-name { grid-column: 1; grid-row: 1; }
   .pos-line-delete { grid-column: 3; grid-row: 1; }
   .pos-line-qty { grid-column: 2; grid-row: 1; }
-  .pos-line-details { grid-column: 1 / -1; grid-row: 2; padding-right: 100px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .pos-line-details { grid-column: 1 / -1; grid-row: 2; padding-right: 88px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .pos-line-details > p, .pos-line-details > div { margin-top: 0; }
   .pos-line-total { grid-column: 2 / 4; grid-row: 2; align-self: end; justify-self: end; max-width: 96px; }
 }

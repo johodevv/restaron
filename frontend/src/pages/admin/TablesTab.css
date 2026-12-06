@@ -32,7 +32,8 @@ main:has(.tables-admin-shell) { background: var(--jp-page); }
 .table-zone-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(100dvh - 240px); overflow-y: auto; padding: 3px; }
 .table-zone-button { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 12px; text-align: left; border: 1px solid transparent; border-radius: 12px; color: var(--jp-text-soft); transition: background .15s; }
 .table-zone-button:hover { background: var(--jp-raised); }
-.table-zone-button[aria-pressed="true"] { background: var(--jp-accent-deep); border-color: var(--jp-accent); color: var(--jp-text); box-shadow: 0 2px 6px #00000020; }
+.table-zone-button[aria-pressed="true"] { background: var(--jp-accent); border-color: var(--jp-accent); color: #fff; box-shadow: 0 2px 6px #00000020; }
+.table-zone-button[aria-pressed="true"] .table-zone-hint { color: #ffffffcc; }
 .table-zone-hint { display: block; margin-top: 2px; font-size: 11px; color: var(--jp-muted); }
 .table-zone-count { padding: 2px 7px; border-radius: 7px; background: var(--jp-raised); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .table-search-panel { background: var(--jp-panel); border-color: var(--jp-line); }
@@ -72,4 +73,21 @@ body:has(.tables-admin-shell) .app-navbar button { border-color: var(--jp-line);
   .table-zone-list { flex-direction: row; max-height: none; overflow-x: auto; padding: 4px; }
   .table-zone-button { flex: 0 0 auto; min-height: 52px; min-width: 130px; padding: 7px 10px; }
   .table-zone-button > svg { display: none; }
+}
+
+/* Zones as one row of pills above the tables, as on the till (owner, 2026-12-06): the side column took too much room. */
+.table-zone-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.table-zone-sidebar { position: static; padding: 0; background: none; border: 0; border-radius: 0; }
+.table-zone-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.table-zone-list { flex-direction: row; flex-wrap: wrap; gap: 8px; max-height: none; overflow: visible; padding: 0; }
+.table-zone-button { flex: 0 0 auto; min-height: 48px; min-width: 0; padding: 6px 8px 6px 16px; border-radius: 999px; background: var(--jp-surface); border-color: var(--jp-line); box-shadow: 0 1px 2px #0000000f; }
+.table-zone-button > svg { display: none; }
+.table-zone-button .break-words { white-space: nowrap; }
+.table-zone-button .table-zone-hint { display: inline; margin: 0 0 0 8px; }
+.table-zone-button > .min-w-0 { display: flex; align-items: baseline; }
+.table-zone-button[aria-pressed="true"] .table-zone-count { background: #ffffff33; color: #fff; }
+html[data-staff-mode="light"] :is(.tables-workspace, .tables-admin-shell) { color-scheme: light; }
+@media (max-width: 767px) {
+  .table-zone-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .table-zone-button .table-zone-hint { display: none; }
 }

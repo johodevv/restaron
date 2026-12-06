@@ -47,7 +47,7 @@ export function tillScreen(tables, { scope = 'all', zone = null, userId, now = D
 /** Card colour: «Пречек» orange, any other busy table in the accent colour. */
 export function tillKind(table) {
   if (tableStatus(table) === 'maintenance') return 'maintenance';
-  if (isBusy(table)) return table.precheck_at ? 'pre' : 'busy';
+  if (isBusy(table)) return table.precheck_locked ? 'pre' : 'busy';
   return tableStatus(table) === 'reserved' ? 'reserved' : 'free';
 }
 

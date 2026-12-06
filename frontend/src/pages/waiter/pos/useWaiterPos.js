@@ -123,6 +123,18 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     .then(list => { if (mountedRef.current && Array.isArray(list)) setCancelReasons(list); return list; })
     .catch(() => null), []);
   useEffect(() => { loadCancelReasons(); }, [loadCancelReasons]);
+  // Dishes the kitchen had that were cut from the open bill: shown struck through, so a cut never just vanishes.
+  const [cancelledItems, setCancelledItems] = useState([]);
+  const cancelledOrderId = activeOrder?.id;
+  const cancelledKey = `${activeOrder?.version ?? ''}:${activeOrder?.items?.length ?? 0}`;
+  useEffect(() => {
+    if (!cancelledOrderId || String(cancelledOrderId).startsWith('pending')) { setCancelledItems([]); return undefined; }
+    let live = true;
+    api.get(`/orders/${cancelledOrderId}/cancelled-items`)
+      .then(list => { if (live && mountedRef.current && Array.isArray(list)) setCancelledItems(list); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [cancelledOrderId, cancelledKey]);
   // O10: ready dish comments (AliPos «Комментарии»); `category_id` empty = for every dish.
   const [dishComments, setDishComments] = useState([]);
   const loadDishComments = useCallback(() => api.get('/dish-comments/')
@@ -728,7 +740,9 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   };
 
   // Opens the reason picker; `run(reason)` repeats the cut with { reason_id, reason_comment }.
+  // The admin is not asked (owner, 2026-12-06); for everyone else the reason and the comment are optional.
   const requestCancelReason = (item, cutQuantity, run) => {
+    if (user?.role === 'admin' || user?.role === 'developer') { run({}); return; }
     const quantity = Number(item.quantity) || 0;
     const amount = quantity ? Math.round((Number(item.total_price) || 0) * Math.min(cutQuantity, quantity) / quantity) : 0;
     setCancelRequest({ item, cutQuantity, amount, run });
@@ -1390,7 +1404,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
    });
   return { 
     activeCategory, activeOrder, activeTab, allItems, browsingCounterOrders, browsingTables, calls, canCheckout,
-    cancelReasons, cancelRequest, closeCancelReason, confirmCancelReason, loadCancelReasons,
+    cancelReasons, cancelledItems, cancelRequest, closeCancelReason, confirmCancelReason, loadCancelReasons,
     canPrintPrecheck, dishComments, dishCommentsFor, loadDishComments, unsentDishCount,
     setTakeawayMode, takeawayMode, toggleItemTakeaway,
     activeGuest, addGuest, guestCount, guestTab, moveItemGuest, pickGuest,

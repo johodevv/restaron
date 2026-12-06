@@ -24,7 +24,7 @@ export function tableScreen(tables, { scope = 'all', userId, now = Date.now(), q
 /** Card colour: «Пречек» orange, my table in the accent colour, another waiter's table soft. */
 export function tableKind(table, mineIds) {
   if (tableStatus(table) === 'maintenance') return 'maintenance';
-  if (isBusy(table)) return table.precheck_at ? 'pre' : mineIds.has(table.id) ? 'mine' : 'other';
+  if (isBusy(table)) return table.precheck_locked ? 'pre' : mineIds.has(table.id) ? 'mine' : 'other';
   return tableStatus(table) === 'reserved' ? 'reserved' : 'free';
 }
 

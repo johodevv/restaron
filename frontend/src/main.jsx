@@ -24,10 +24,15 @@ import '@fontsource/playfair-display/700.css';
 import '@fontsource/playfair-display/600-italic.css';
 
 import './index.css';
+import './staffLight.css';
 import { connectionMonitor } from './utils/connectionStatus';
 import { registerServiceWorker } from './utils/serviceWorker';
 
 connectionMonitor.start();
+// No browser right-click menu (Back, Print, Translate…) on the till; text fields keep it for copy and paste.
+document.addEventListener('contextmenu', event => {
+  if (!event.target.closest?.('input, textarea, [contenteditable="true"]')) event.preventDefault();
+});
 registerServiceWorker();
 
 ReactDOM.createRoot(document.getElementById('root')).render(

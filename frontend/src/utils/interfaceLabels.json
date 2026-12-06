@@ -1468,6 +1468,8 @@
   ["Izoh (majburiy)","Комментарий (обязательно)","Comment (required)"],
   ["Izoh (ixtiyoriy)","Комментарий (необязательно)","Comment (optional)"],
   ["Orqaga","Назад","Back"],
+  ["Bekor qilindi","Отменено","Cancelled"],
+  ["Bekor qilingan taomlar","Отменённые блюда","Cancelled dishes"],
   ["Taomni bekor qilish","Отменить блюдо","Cancel dish"],
   ["Mehmon fikrini o‘zgartirdi","Гость передумал","Guest changed their mind"],
   ["Ofitsiant xatosi","Ошибка официанта","Waiter mistake"],

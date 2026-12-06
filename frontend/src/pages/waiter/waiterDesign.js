@@ -1,14 +1,14 @@
 /**
- * Which screen design a device shows: 'classic' (today's) or 'alipos'.
- * Chosen per device and remembered: open the app once with the switch in the address and it stays.
- *  - waiter phone: ?design=alipos | ?design=classic (S5);
- *  - admin/cashier till: ?till=alipos | ?till=classic (O11 flag; the AliPos till itself is S10).
- * Both start classic, so nothing changes on a device until someone switches it.
+ * Which screen design a device shows: 'alipos' (every device, by default) or 'classic' (the old one).
+ * The old design stays reachable per device, and is remembered once chosen:
+ *  - waiter phone: ?design=classic | ?design=alipos;
+ *  - admin/cashier till: ?till=classic | ?till=alipos.
+ * The keys are new (_v2), so a 'classic' saved while the AliPos screens were opt-in no longer holds a device back.
  */
-export const WAITER_DESIGN_KEY = 'restaron_waiter_design';
-export const TILL_DESIGN_KEY = 'restaron_till_design';
+export const WAITER_DESIGN_KEY = 'restaron_waiter_design_v2';
+export const TILL_DESIGN_KEY = 'restaron_till_design_v2';
 export const WAITER_DESIGNS = ['classic', 'alipos'];
-export const DEFAULT_WAITER_DESIGN = 'classic';
+export const DEFAULT_WAITER_DESIGN = 'alipos';
 
 function readDesign(param, key, { search = globalThis.location?.search || '', storage = globalThis.localStorage } = {}) {
   let asked = null;

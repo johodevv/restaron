@@ -162,7 +162,7 @@ export const App = () => {
           {user && (
             <div className="staff-app-shell h-full min-h-0 flex flex-col overflow-hidden">
               <ConnectionBanner />
-              <div className={`shrink-0 ${isWaiter && (waiterOrderOpen || aliposDevice) ? 'hidden' : ''}`}>
+              <div className={`shrink-0 ${(isWaiter && (waiterOrderOpen || aliposDevice)) || ((isAdmin || isCashier) && !isDev) ? 'hidden' : ''}`}>
                 <Navbar currentView={currentView} onNavigate={setCurrentView} />
               </div>
               <main className="flex-1 min-h-0 overflow-auto">

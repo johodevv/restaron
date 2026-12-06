@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ReportOrdersDialog from '../ReportOrdersDialog';
 import ReportSettings from './ReportSettings';
-import { DateRange, Remarks, ReportActions, appliedRange, useRead } from './reportParts';
+import { PeriodPicker, Remarks, ReportActions, usePeriod, useRead } from './reportParts';
 import { SETTING_KINDS, cellText, footerItems, number, reportColumns, reportQuery, word } from './reportModel';
 
 const PAGE = 100;
@@ -9,11 +9,12 @@ const NUMERIC = ['num', 'percent', 'ordertotal'];
 
 /** Every AliPoster table report: period, settings, «Excel», «Печатать», the table and the totals under it. */
 export default function TableReport({ kind, title, restaurantId, reports, ui }) {
-  const { dates: chosen, setDates, settings, setSettings, mode } = reports;
-  const { dates, range, error: rangeError } = appliedRange(kind, chosen);
-  const query = range ? reportQuery(kind, restaurantId, range, settings) : '';
+  const { settings, setSettings, mode } = reports;
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
+  const period = usePeriod(kind, reports, restaurantId, revision);
+  const { range, error: rangeError } = period;
+  const query = range ? reportQuery(kind, restaurantId, range, settings) : '';
   const [detail, setDetail] = useState(null);
   useEffect(() => { setOffset(0); }, [query]);
   const { data, error, loading } = useRead(query ? `/stats/reports/${kind}?${query}&offset=${offset}&limit=${PAGE}` : null, revision);
@@ -32,7 +33,7 @@ export default function TableReport({ kind, title, restaurantId, reports, ui }) 
       <ReportActions ui={ui} disabled={!data || loading} fileName={`JavaPos-${kind}`}
         printEndpoint={query ? `/stats/reports/${kind}/print?${query}` : ''} exportEndpoint={query ? `/stats/reports/${kind}/export?${query}` : ''} />
     </header>
-    <DateRange dates={dates} ui={ui} onApply={next => { setDates(next); setRevision(value => value + 1); }} />
+    <PeriodPicker reports={reports} period={period} ui={ui} onRefresh={() => setRevision(value => value + 1)} />
     <ReportSettings kind={kind} settings={settings} onChange={setSettings} categories={categories} mode={mode} ui={ui} />
     {(rangeError || error) && <p role="alert" className="apr-error">{ui(rangeError || error)}</p>}
     {loading && !data && <p role="status" className="apr-hint">{ui('Hisobot yuklanmoqda...')}</p>}

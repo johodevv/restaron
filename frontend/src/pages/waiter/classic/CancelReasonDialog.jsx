@@ -19,20 +19,15 @@ function ReasonPicker({ pos, request }) {
   const dialogRef = useDialogFocus(true, closeCancelReason);
   const commentRef = useRef(null);
   const chosen = cancelReasons.find(reason => reason.id === chosenId);
-  const needsComment = !!chosen?.comment_required;
-  const ready = chosen && (!needsComment || comment.trim().length >= 3);
-  // The comment box is below the list: bring it into view, and type straight away when it is required.
+  // A dish cut: the reason and the comment are optional (owner, 2026-12-06).
   useEffect(() => {
-    if (!chosenId || !commentRef.current) return;
-    commentRef.current.scrollIntoView({ block: 'nearest' });
-    if (needsComment) commentRef.current.focus();
-  }, [chosenId, needsComment]);
+    if (chosenId && commentRef.current) commentRef.current.scrollIntoView({ block: 'nearest' });
+  }, [chosenId]);
   const { item, cutQuantity, amount } = request;
   const name = getLocalizedName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || label('Taom');
 
   const confirm = () => {
-    if (!ready) return;
-    confirmCancelReason({ reason_id: chosen.id, reason_comment: comment.trim() || null });
+    confirmCancelReason({ reason_id: chosen?.id ?? null, reason_comment: comment.trim() || null });
   };
 
   return createPortal(
@@ -65,8 +60,8 @@ function ReasonPicker({ pos, request }) {
               {reason.write_off && <span className="text-xs text-amber-300 shrink-0">{label('Hisobdan chiqariladi')}</span>}
             </button>
           ))}
-          {chosen && <label className="block text-sm text-slate-300 pt-1">
-            {label(needsComment ? 'Izoh (majburiy)' : 'Izoh (ixtiyoriy)')}
+          {<label className="block text-sm text-slate-300 pt-1">
+            {label('Izoh (ixtiyoriy)')}
             <textarea ref={commentRef} rows={2} value={comment} maxLength={300} onChange={event => setComment(event.target.value)}
               className="block w-full mt-1 p-3 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 resize-none" />
           </label>}
@@ -74,7 +69,7 @@ function ReasonPicker({ pos, request }) {
 
         <footer className="grid grid-cols-2 gap-2 p-3 border-t border-slate-800 shrink-0">
           <button type="button" onClick={closeCancelReason} className="min-h-[52px] rounded-xl bg-slate-800 font-bold">{label('Orqaga')}</button>
-          <button type="button" onClick={confirm} disabled={!ready}
+          <button type="button" onClick={confirm}
             className="min-h-[52px] rounded-xl bg-rose-600 font-bold disabled:opacity-40">{label('Taomni bekor qilish')}</button>
         </footer>
       </section>

@@ -20,28 +20,31 @@ function memory(initial = {}) {
   return { data, getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = String(value); } };
 }
 
-test('a device keeps the waiter design it was switched to; classic by default', () => {
-  assert.equal(readWaiterDesign({ search: '', storage: memory() }), 'classic');
+test('every device shows the AliPos waiter design; classic only when a device asks for it', () => {
+  assert.equal(readWaiterDesign({ search: '', storage: memory() }), 'alipos');
   const storage = memory();
-  assert.equal(readWaiterDesign({ search: '?design=alipos', storage }), 'alipos');
-  assert.equal(storage.data[WAITER_DESIGN_KEY], 'alipos');
-  assert.equal(readWaiterDesign({ search: '', storage }), 'alipos');
   assert.equal(readWaiterDesign({ search: '?design=classic', storage }), 'classic');
-  assert.equal(readWaiterDesign({ search: '?design=weird', storage: memory({ [WAITER_DESIGN_KEY]: 'weird' }) }), 'classic');
+  assert.equal(storage.data[WAITER_DESIGN_KEY], 'classic');
+  assert.equal(readWaiterDesign({ search: '', storage }), 'classic', 'the device remembers the old design');
+  assert.equal(readWaiterDesign({ search: '?design=alipos', storage }), 'alipos');
+  assert.equal(readWaiterDesign({ search: '?design=weird', storage: memory({ [WAITER_DESIGN_KEY]: 'weird' }) }), 'alipos');
+  assert.equal(readWaiterDesign({ search: '', storage: memory({ restaron_waiter_design: 'classic' }) }), 'alipos',
+    'a classic choice saved while AliPos was opt-in does not hold the device back');
   const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
-  assert.equal(readWaiterDesign({ search: '?design=alipos', storage: blocked }), 'alipos');
-  assert.equal(readWaiterDesign({ search: '', storage: blocked }), 'classic');
+  assert.equal(readWaiterDesign({ search: '?design=classic', storage: blocked }), 'classic');
+  assert.equal(readWaiterDesign({ search: '', storage: blocked }), 'alipos');
 });
 
-test('the admin till has its own switch (?till=alipos), kept apart from the waiter one; classic by default', () => {
+test('the admin till shows the AliPos design on every device; its own switch is kept apart from the waiter one', () => {
   const storage = memory();
-  assert.equal(readTillDesign({ search: '', storage }), 'classic');
-  assert.equal(readTillDesign({ search: '?design=alipos', storage }), 'classic', 'the waiter switch does not move the till');
-  assert.equal(readTillDesign({ search: '?till=alipos', storage }), 'alipos');
-  assert.equal(storage.data[TILL_DESIGN_KEY], 'alipos');
-  assert.equal(storage.data[WAITER_DESIGN_KEY], undefined, 'the till switch leaves the waiter design alone');
-  assert.equal(readTillDesign({ search: '', storage: memory({ [WAITER_DESIGN_KEY]: 'alipos' }) }), 'classic');
+  assert.equal(readTillDesign({ search: '', storage }), 'alipos');
+  assert.equal(readTillDesign({ search: '?design=classic', storage }), 'alipos', 'the waiter switch does not move the till');
   assert.equal(readTillDesign({ search: '?till=classic', storage }), 'classic');
+  assert.equal(storage.data[TILL_DESIGN_KEY], 'classic');
+  assert.equal(storage.data[WAITER_DESIGN_KEY], undefined, 'the till switch leaves the waiter design alone');
+  assert.equal(readTillDesign({ search: '', storage: memory({ [WAITER_DESIGN_KEY]: 'classic' }) }), 'alipos');
+  assert.equal(readTillDesign({ search: '', storage: memory({ restaron_till_design: 'classic' }) }), 'alipos');
+  assert.equal(readTillDesign({ search: '?till=alipos', storage }), 'alipos');
   const dashboard = readFileSync(new URL('../src/pages/waiter/WaiterDashboard.jsx', import.meta.url), 'utf8');
   assert.match(dashboard, /pos\.isPrivileged\) return till === 'alipos' \? <AliposTillView/);
 });

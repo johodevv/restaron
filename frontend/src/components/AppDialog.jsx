@@ -2,20 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { useUiLabel } from '../context/LanguageContext';
 import { AliposRoot } from '../pages/waiter/alipos/AliposFrame';
 import Sheet from '../pages/waiter/alipos/Sheet';
-import { STAFF_MODE_KEY, normalizeStaffMode } from '../pages/waiter/alipos/aliposMode';
+import { useAliposMode } from '../pages/waiter/alipos/aliposMode';
 import { connectDialogHost } from '../utils/appDialog';
 
 // Draws the requests made through utils/appDialog.js (appConfirm / appPrompt / appAlert).
-
-function currentMode() {
-  try { return normalizeStaffMode(globalThis.localStorage?.getItem(STAFF_MODE_KEY)); } catch { return 'light'; }
-}
 
 const TITLES = { confirm: 'Tasdiqlang', prompt: 'Kiriting', alert: 'Xabar' };
 
 /** Mounted once for the whole app; shows the requests one after another. */
 export default function AppDialogHost() {
   const ui = useUiLabel();
+  const [mode] = useAliposMode();
   const [queue, setQueue] = useState([]);
   const [value, setValue] = useState('');
   useEffect(() => connectDialogHost((...entries) => setQueue(previous => [...previous, ...entries])), []);
@@ -26,7 +23,7 @@ export default function AppDialogHost() {
   const cancel = () => finish(current.kind === 'confirm' ? false : current.kind === 'prompt' ? null : undefined);
   const accept = () => finish(current.kind === 'confirm' ? true : current.kind === 'prompt' ? value : undefined);
   const okClass = current.danger ? 'ap-btn--danger' : 'ap-btn--pri';
-  return <AliposRoot mode={currentMode()} className="app-dialog-host">
+  return <AliposRoot mode={mode} className="app-dialog-host">
     <Sheet center title={current.title || ui(TITLES[current.kind])} onClose={cancel} data-testid="app-dialog" data-kind={current.kind}>
       <p className="app-dialog-text">{current.message}</p>
       {current.kind === 'prompt' && <input autoFocus className="ap-textarea" value={value} inputMode={current.inputMode}

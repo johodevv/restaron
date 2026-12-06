@@ -212,7 +212,7 @@ class OrderItemService:
         sent_qty = kitchen_sent_quantity(order_item)
         if payload.quantity < sent_qty:
             require_kitchen_item_editor(current_user)
-            reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment)
+            reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment, dish=True)
 
             # Admin oshxonaga ketgan taom sonini kamaytirsa
             cancelled_qty = portion(sent_qty - payload.quantity)
@@ -336,7 +336,7 @@ class OrderItemService:
         if new_quantity <= 0:
             if kitchen_sent_quantity(order_item):
                 require_kitchen_item_editor(current_user)
-                reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment)
+                reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment, dish=True)
 
                 cancelled_qty = kitchen_sent_quantity(order_item)
                 cancellation_event = await record_kitchen_cancellation(
@@ -386,7 +386,7 @@ class OrderItemService:
             sent_qty = kitchen_sent_quantity(order_item)
             if new_quantity < sent_qty:
                 require_kitchen_item_editor(current_user)
-                reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment)
+                reason = await resolve_cancel_reason(db, order.restaurant_id, payload.reason_id, payload.reason_comment, dish=True)
 
                 cancelled_qty = portion(sent_qty - new_quantity)
                 cancellation_event = await record_kitchen_cancellation(
@@ -741,7 +741,7 @@ class OrderItemService:
 
         if kitchen_sent_quantity(order_item):
             require_kitchen_item_editor(current_user)
-            reason = await resolve_cancel_reason(db, order.restaurant_id, reason_id, reason_comment)
+            reason = await resolve_cancel_reason(db, order.restaurant_id, reason_id, reason_comment, dish=True)
 
             cancelled_qty = kitchen_sent_quantity(order_item)
             cancellation_event = await record_kitchen_cancellation(
