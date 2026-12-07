@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 
 import React from 'react';
 import WaiterTablePicker from '../../../components/WaiterTablePicker';
@@ -6,6 +7,7 @@ import { X, ArrowRightLeft } from 'lucide-react';
 
 /** Move / add to another bill / swap two busy tables. */
 export default function TransferDialog({ pos }) {
+  const { getLocationName } = useLanguage();
   const { activeOrder, handleMergeAccounts, handleTransferTable, isPrivileged, label, mergePreview, selectedTable, setMergePreview, setSwapMode, setTransferModalOpen, setTransferZone, swapMode, tables, transferDialogRef, transferLoading, transferModalOpen, transferZone } = pos;
   return (
     <>
@@ -27,7 +29,7 @@ export default function TransferDialog({ pos }) {
               </button>
             </div>
 
-            <p className="shrink-0 mb-3 font-semibold text-emerald-300">{tableDisplayName(selectedTable, label)}{activeOrder?.order_number ? ` · ${activeOrder.order_number}` : ''}</p>
+            <p className="shrink-0 mb-3 font-semibold text-emerald-300">{tableDisplayName(selectedTable, label, getLocationName)}{activeOrder?.order_number ? ` · ${activeOrder.order_number}` : ''}</p>
             {!mergePreview && isPrivileged && <div className="grid grid-cols-2 gap-2 mb-3 shrink-0">
               <button type="button" disabled={transferLoading} aria-pressed={!swapMode} onClick={() => setSwapMode(false)} className={`min-h-[44px] rounded-xl text-sm px-2 ${!swapMode ? 'bg-emerald-700' : 'bg-slate-800'}`}>{label('Ko‘chirish / hisoblarni qo‘shish')}</button>
               <button type="button" disabled={transferLoading} aria-pressed={swapMode} onClick={() => setSwapMode(true)} className={`min-h-[44px] rounded-xl text-sm px-2 ${swapMode ? 'bg-cyan-700' : 'bg-slate-800'}`}>{label('Ikki band stolni almashtirish')}</button>

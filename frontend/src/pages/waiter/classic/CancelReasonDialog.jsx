@@ -13,7 +13,7 @@ export default function CancelReasonDialog({ pos }) {
 }
 
 function ReasonPicker({ pos, request }) {
-  const { allItems, cancelReasons, closeCancelReason, confirmCancelReason, getLocalizedName, label, loadCancelReasons } = pos;
+  const { allItems, cancelReasons, closeCancelReason, confirmCancelReason, getDishName, label, loadCancelReasons } = pos;
   const [chosenId, setChosenId] = useState(null);
   const [comment, setComment] = useState('');
   const dialogRef = useDialogFocus(true, closeCancelReason);
@@ -24,7 +24,7 @@ function ReasonPicker({ pos, request }) {
     if (chosenId && commentRef.current) commentRef.current.scrollIntoView({ block: 'nearest' });
   }, [chosenId]);
   const { item, cutQuantity, amount } = request;
-  const name = getLocalizedName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || label('Taom');
+  const name = getDishName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || label('Taom');
 
   const confirm = () => {
     confirmCancelReason({ reason_id: chosen?.id ?? null, reason_comment: comment.trim() || null });

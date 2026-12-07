@@ -1,4 +1,5 @@
 import { connectionMonitor, reasonForStatus } from './connectionStatus.js';
+import { serverClock } from './serverClock.js';
 
 const rawApiUrl = import.meta.env?.VITE_API_URL || '';
 export const BASE_URL = rawApiUrl
@@ -127,7 +128,9 @@ async function executeFetch(url, config, timeoutMs) {
   }
 
   try {
+    const sent = performance.now();
     const response = await fetch(url, { ...config, signal: controller.signal });
+    if (response.ok) serverClock.sync(response.headers, sent);
     // fetch resolves at headers. Keep the deadline until the body is received,
     // and let the same safe retry path handle a connection lost during it.
     const text = await response.text();

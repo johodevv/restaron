@@ -592,6 +592,7 @@ class Updater:
             reserve.bind(('127.0.0.1', 0))
             port = reserve.getsockname()[1]
         env.update({'BACKUP_DIR': str(self.work / 'smoke-backups'), 'BACKUP_EXTRA_DIR': '',
+                    'REDIS_URL': '', 'SERVER_WORKERS': '1', 'PRINTER_STATUS_POLL_SECONDS': '0',
                     'SECRET_KEY': secrets.token_hex(32), 'AUTO_SEED': 'false',
                     'UPLOAD_DIR': str(self.work / 'smoke-uploads'), 'PDF_ARCHIVE_DIR': str(self.work / 'smoke-pdf'),
                     'QR_BASE_URL': self.domain, 'FRONTEND_URL': self.domain, 'DEBUG': 'false',
@@ -602,6 +603,11 @@ class Updater:
             'from app.core import printer_queue\n'
             'printer_queue.start_printer_worker = lambda: None\n'
             'async def no_stop(): pass\nprinter_queue.stop_printer_worker = no_stop\n'
+            'from app.core import maintenance\n'
+            'async def no_loop(): await asyncio.Future()\nmaintenance.maintenance_loop = no_loop\n'
+            'import importlib.util\n'
+            'if importlib.util.find_spec("app.services.automatic_shifts"):\n'
+            ' from app.services import automatic_shifts\n automatic_shifts.automatic_shift_loop = no_loop\n'
             'import uvicorn\nuvicorn.run("app.main:app", host="127.0.0.1", port=int(sys.argv[2]), '
             'log_level="warning", access_log=False)\n', encoding='utf-8')
         with (self.work / ('smoke.log' if reset_db else 'rollback-smoke.log')).open('wb') as output:

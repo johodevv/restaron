@@ -1,0 +1,12 @@
+.dish-cancellations {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--staff-muted, #706b80);
+  border-bottom: 1px solid var(--staff-border, #e5e0ed);
+  font-size: 12px;
+}
+.dish-cancellations { list-style: none; }
+.dish-cancellations li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 3px 0; }
+.dish-cancelled-label { font-weight: 700; }
+.dish-cancelled-by { font-size: 11px; opacity: .8; }
+[data-staff-mode="dark"] .dish-cancellations { color: #b5b0c3; border-color: #423b53; }

@@ -1,9 +1,11 @@
+import { useLanguage } from '../context/LanguageContext';
 import React, { useMemo, useEffect, useState } from 'react';
 import { tableDisplayName, tablePickerDirectory, tableWaiterId, tableZone } from '../utils/tableDirectory';
 import { occupiedStart } from '../utils/occupiedDuration';
 import { X, Printer, ArrowRightLeft } from 'lucide-react';
 
 export default function WaiterTablePicker({ tables, zone, onZone, onSelect, label, loading, disabled = false, transfer = false, headingActions, occupiedOnly = false, onOccupiedOnlyChange, userId, scope = 'zone', onScopeChange, openingTableId, showOccupiedDuration = false, tableActions }) {
+  const { getLocationName } = useLanguage();
   const showingOccupied = !!onOccupiedOnlyChange && occupiedOnly;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -50,12 +52,12 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
           <span>{label('Band stollar')}</span><span className="text-xs opacity-75">{directory.occupiedCount}</span>
         </button>}
         {directory.zoneOptions.map(option => <button key={option.value} type="button" aria-pressed={!showingOccupied && !scopedTitle && zone === option.value} onClick={() => { onOccupiedOnlyChange?.(false); onScopeChange?.('zone'); onZone(option.value); }} className={`min-h-[52px] shrink-0 px-4 rounded-xl font-bold text-base flex items-center justify-between gap-3 border ${!showingOccupied && !scopedTitle && zone === option.value ? 'bg-emerald-700 border-emerald-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-200'}`}>
-          <span>{label(option.label)}</span><span className="text-xs opacity-75">{option.count}</span>
+          <span>{getLocationName(option.label)}</span><span className="text-xs opacity-75">{option.count}</span>
         </button>)}
       </nav>
       <div className="flex flex-col flex-1 min-h-0 min-w-0">
         <div className="p-4 pb-2 shrink-0">
-          <p className="text-sm text-slate-300 font-semibold">{label(currentTitle)} · {directory.matches.length} {label('ta stol')}</p>
+          <p className="text-sm text-slate-300 font-semibold">{directory.zoneOptions.some(option => option.label === currentTitle) ? getLocationName(currentTitle) : label(currentTitle)} · {directory.matches.length} {label('ta stol')}</p>
         </div>
         <div className="overflow-y-auto overscroll-contain p-4 pt-2 min-h-0" data-testid="waiter-zone-tables">
           <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,208px),1fr))]">
@@ -71,8 +73,8 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
               const prechecked = busy && !!table.precheck_locked; // O6: «Пречек» printed — orange like AliPos
               const actionDisabled = disabled || openingTableId != null || tableActions?.busyTableId != null;
               return <div key={table.id} data-table-id={table.id} className={`flex min-w-0 flex-col min-h-[96px] sm:min-h-[152px] rounded-2xl text-left border-2 overflow-hidden ${maintenance ? 'bg-slate-800 border-slate-600 opacity-50' : prechecked ? 'bg-orange-950/60 border-orange-500' : busy ? 'bg-slate-800 border-red-500' : reserved ? 'bg-slate-800 border-amber-500' : 'bg-slate-800 border-emerald-500'}`}>
-                <button type="button" disabled={maintenance || actionDisabled} onClick={() => onSelect(table)} aria-label={tableDisplayName(table, label)} className="w-full flex-1 flex flex-col text-left active:scale-[.98] disabled:cursor-wait">
-                <strong className={`block w-full px-2.5 sm:px-4 py-1.5 break-words text-lg sm:text-2xl text-white ${prechecked ? 'bg-orange-700' : busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label)}</strong>
+                <button type="button" disabled={maintenance || actionDisabled} onClick={() => onSelect(table)} aria-label={tableDisplayName(table, label, getLocationName)} className="w-full flex-1 flex flex-col text-left active:scale-[.98] disabled:cursor-wait">
+                <strong className={`block w-full px-2.5 sm:px-4 py-1.5 break-words text-lg sm:text-2xl text-white ${prechecked ? 'bg-orange-700' : busy ? 'bg-slate-700' : ''}`}>{tableDisplayName(table, label, getLocationName)}</strong>
                 <span className="block w-full px-2.5 sm:px-4 pb-2">
                 {(showingOccupied || transfer || scopedTitle) && !tableZone(table) && <span className="block mt-1 text-sm text-slate-300">{label('Zonasiz')}</span>}
                 {busy && table.open_orders_count > 1 && <span data-testid="table-orders-count" className="block w-fit mt-2 px-2 py-0.5 rounded-md bg-sky-600 text-xs font-black text-white">{label('{0} ta buyurtma').replace('{0}', table.open_orders_count)}</span>}
@@ -89,7 +91,7 @@ export default function WaiterTablePicker({ tables, zone, onZone, onSelect, labe
                     ['Naqd to‘landi — yopish', X, tableActions.onCheckout, 'text-amber-300 bg-amber-500/15'],
                     ['Joriy hisob chekini chiqarish', Printer, tableActions.onPrint, 'text-slate-100 bg-slate-700'],
                     ['Ko‘chirish / qo‘shish / almashtirish', ArrowRightLeft, tableActions.onTransfer, 'text-cyan-200 bg-cyan-500/15'],
-                  ].map(([title, Icon, action, style]) => <button key={title} type="button" title={label(title)} aria-label={`${label(title)}: ${tableDisplayName(table, label)}`} disabled={actionDisabled} onClick={() => action(table)} className={`min-h-[44px] min-w-0 flex items-center justify-center rounded-lg disabled:opacity-40 ${style}`}><Icon size={22} /></button>)}
+                  ].map(([title, Icon, action, style]) => <button key={title} type="button" title={label(title)} aria-label={`${label(title)}: ${tableDisplayName(table, label, getLocationName)}`} disabled={actionDisabled} onClick={() => action(table)} className={`min-h-[44px] min-w-0 flex items-center justify-center rounded-lg disabled:opacity-40 ${style}`}><Icon size={22} /></button>)}
                 </div>}
                 {waiterName && <div data-testid="table-waiter" className={`px-3 py-1 bg-slate-700 text-center text-sm font-semibold break-words ${blocked ? 'text-amber-200' : 'text-slate-100'}`}>{label(waiterName)}</div>}
               </div>;

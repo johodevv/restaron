@@ -64,6 +64,26 @@ async def two_closed_shifts(rid):
     await z_report(rid, 2, at(12), at(6), cashier='Kassir Bobur')
 
 
+async def test_kitchen_cancellations_follow_selected_shift_boundaries(env):
+    from urllib.parse import urlencode
+    rid, req, _ = env
+    opened = datetime(2026, 12, 5, 18, tzinfo=timezone.utc)
+    closed = datetime(2026, 12, 6, 7, tzinfo=timezone.utc)
+    await z_report(rid, 1, opened, closed)
+    async with AsyncSessionLocal() as db:
+        for name, moment in [('before', opened-timedelta(microseconds=1)), ('first', opened),
+                             ('last', closed-timedelta(microseconds=1)), ('next', closed)]:
+            db.add(AuditLog(restaurant_id=rid, user_id=rid+1, user_role='waiter', user_name=name,
+                           action='cancel_kitchen_item_qty', created_at=moment, details={'cancelled_qty': 1}))
+        await db.commit()
+    response = await req('GET', f'/stats/report-shifts?restaurant_id={rid}')
+    shift = next(row for row in response.json() if row['number'] == 1)
+    query = urlencode({'restaurant_id': rid, 'from_at': shift['opened_at'], 'to_at': shift['closed_at']})
+    feed = await req('GET', '/audit-logs/kitchen-cancellations?' + query)
+    assert feed.status_code == 200, feed.text
+    assert [row['user_name'] for row in feed.json()] == ['last', 'first']
+
+
 async def test_shift_picker_and_final_report_by_shift_number(env):
     rid, req, create = env
     await paid(rid, at(15), 30000, guests=3)

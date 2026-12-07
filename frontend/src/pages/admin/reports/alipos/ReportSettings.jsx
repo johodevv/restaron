@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLanguage } from '../../../../context/LanguageContext';
 import Sheet from '../../../waiter/alipos/Sheet';
 import { AliposRoot } from '../../../waiter/alipos/AliposFrame';
 import { createPortal } from 'react-dom';
@@ -6,16 +7,17 @@ import { checkLimits, restOfAbc, SETTING_KINDS, WEEKDAYS } from './reportModel';
 
 /** «Категория», «День недели», «Интервал», «Вариация» and the ABC/XYZ limits — only for the reports that use them. */
 export default function ReportSettings({ kind, settings, onChange, categories, mode, ui }) {
+  const { getCategoryName } = useLanguage();
   const [editing, setEditing] = useState(false);
   const names = [...new Set([...categories, ...settings.categories])];
   const toggle = name => onChange({ categories: settings.categories.includes(name) ? settings.categories.filter(value => value !== name) : [...settings.categories, name] });
   if (!SETTING_KINDS.category.includes(kind)) return null;
   return <div className="apr-settings">
     <details className="apr-multi" data-testid="apr-categories">
-      <summary>{ui('Kategoriya')}: {settings.categories.length ? settings.categories.join(', ') : ui('Hammasi')}</summary>
+      <summary>{ui('Kategoriya')}: {settings.categories.length ? settings.categories.map(getCategoryName).join(', ') : ui('Hammasi')}</summary>
       <div>
         {settings.categories.length > 0 && <button type="button" className="apr-link" onClick={() => onChange({ categories: [] })}>{ui('Tanlovni tozalash')}</button>}
-        {names.map(name => <label key={name}><input type="checkbox" checked={settings.categories.includes(name)} onChange={() => toggle(name)} />{name}</label>)}
+        {names.map(name => <label key={name}><input type="checkbox" checked={settings.categories.includes(name)} onChange={() => toggle(name)} />{getCategoryName(name)}</label>)}
         {!names.length && <p className="apr-hint">{ui('Kategoriyalar yo‘q')}</p>}
       </div>
     </details>

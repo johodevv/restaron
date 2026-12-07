@@ -7,6 +7,7 @@ export function createNavigationOverlays() {
   const notify = before => { if (before !== current()) listeners.forEach(listener => listener(current())); };
   return {
     current,
+    has(id) { return entries.has(id); },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     update(id, open, setOpen) {
       const before = current();

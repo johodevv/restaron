@@ -78,7 +78,8 @@ test('inside a table only the hook sends to the kitchen, prints and moves tables
   for (const state of ['weightModalItem: null', 'sizeModalItem: null', 'kitchenNoteModalOpen: false', 'transferModalOpen: false', 'cancelRequest: null']) assert.ok(view.includes(state), state);
   const order = read('OrderScreen.jsx');
   assert.match(order, /handleSendToKitchen\(false\)/);
-  assert.doesNotMatch(order, /handleSendToKitchen\(true\)|setCheckoutModalOpen|handleCheckoutPaid/);
+  assert.match(order, /handleSendToKitchen\(true\)/); // Explicitly named reprint action only.
+  assert.doesNotMatch(order, /setCheckoutModalOpen|handleCheckoutPaid/);
 });
 
 test('guest tabs filter the lines and carry the server totals; only working tables take a moved bill', () => {

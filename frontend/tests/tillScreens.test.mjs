@@ -53,15 +53,15 @@ test('card colour, time, waiter and amount', () => {
   assert.equal(hasOneBill({ active_order_id: null, open_orders_count: 2 }), false);
 });
 
-test('the table cards use the hook actions; cash close and bill cancel ask first', () => {
+test('the table cards close cash directly; cancellation still requires a reason', () => {
   const read = name => readFileSync(new URL(`../src/pages/waiter/till/${name}`, import.meta.url), 'utf8');
   const tables = read('TillTables.jsx');
   for (const call of ['openTable', 'tableCardActions', 'actions.onPrint', 'actions.onTransfer', 'cancelTableOrder']) assert.ok(tables.includes(call), call);
-  // ✓ never closes a bill straight from the card: the dialog does, after «Naqd yopish».
-  assert.match(tables, /setAsking\(\{ kind: 'cash', tableId: table\.id \}\)/);
+  assert.match(tables, /onCash=\{tableCardActions\?\.onCheckout\}/);
+  assert.doesNotMatch(tables, /TillCashDialog|kind: 'cash'/);
   const dialogs = read('TillDialogs.jsx');
   assert.match(dialogs, /await cancelTableOrder\(table, \{ reason_id: chosen\.id, reason_comment: comment\.trim\(\) \|\| null \}\)/);
-  assert.match(dialogs, /tableCardActions\.onCheckout\(table\)/);
+  assert.doesNotMatch(dialogs, /TillCashDialog|till-cash-dialog/);
 });
 
 test('the AliPos till draws the hall, the takeaway/delivery lists and the order itself', () => {

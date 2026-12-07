@@ -276,6 +276,12 @@ class OrderKitchenService:
         if documents:
             print_document = {**documents[0], 'blocks': [b for doc in documents for b in doc['blocks']]}
         main_raw_text = "\n------------------------------------------\n".join(combined_texts)
+        # This is a note for this kitchen round, not for every later addition.
+        # Its exact text is already durable in every archive/job above. Clear it
+        # in the same transaction, so a failed enqueue/commit retains the note.
+        if pending and generated_tickets and not reprint:
+            order.kitchen_note = None
+            await db.flush()
         if pos:
             res = {
                 "success": True, "nothing_new": False, "order_id": order.id,

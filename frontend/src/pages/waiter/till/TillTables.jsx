@@ -1,18 +1,20 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import React, { useMemo, useState } from 'react';
 import { ArrowRightLeft, Ban, Check, Clock, Lock, Printer, Search, Users, X } from 'lucide-react';
 import { tableDisplayName } from '../../../utils/tableDirectory';
 import { useNow } from '../alipos/AliposFrame';
 import { isBusy, money } from '../alipos/tableModel';
-import { TillCancelDialog, TillCashDialog } from './TillDialogs';
+import { TillCancelDialog } from './TillDialogs';
 import { hasOneBill, openedShort, tillKind, tillScreen, tillWho } from './tillModel';
 
 const SCOPES = [['all', 'Hammasi'], ['open', 'Ochiq'], ['mine', 'Meniki'], ['free', 'Bo‘shlar']];
 
 /** The till's «Столы»: zones, filters and the cards with cancel, «пречек», move and cash close. */
 export default function TillTables({ pos, view, onView }) {
+  const { getLocationName } = useLanguage();
   const { cancellingOrderId, cancelTableOrder, label, loadCancelReasons, loading, mutationStatus, openTable, openingTableId, tableCardActions, tables, ui, user } = pos;
   const now = useNow();
-  const [asking, setAsking] = useState(null); // { kind: 'cancel' | 'cash', tableId }
+  const [asking, setAsking] = useState(null); // The cancellation reason dialog's table.
   const { scope, zone, query } = view;
   const screen = useMemo(() => tillScreen(tables, { scope, zone, userId: user?.id, now, query }), [tables, scope, zone, user?.id, now, query]);
   const busyAction = tableCardActions?.busyTableId != null || cancellingOrderId != null || openingTableId != null || mutationStatus.pending > 0;
@@ -23,10 +25,6 @@ export default function TillTables({ pos, view, onView }) {
     if (!hasOneBill(table)) { cancelTableOrder(table, null); return; }
     loadCancelReasons();
     setAsking({ kind: 'cancel', tableId: table.id });
-  };
-  const cash = table => {
-    if (!hasOneBill(table)) { tableCardActions.onCheckout(table); return; }
-    setAsking({ kind: 'cash', tableId: table.id });
   };
   const empty = loading ? 'Yuklanmoqda...' : screen.searching ? 'Bunday raqamli stol topilmadi'
     : scope === 'mine' ? 'Sizda ochiq stol yo‘q' : scope === 'free' ? 'Bo‘sh stol yo‘q' : scope === 'open' ? 'Band stol yo‘q' : 'Stol yo‘q';
@@ -45,7 +43,7 @@ export default function TillTables({ pos, view, onView }) {
       <nav className="till-zones" aria-label={label('Zonalar')}>
         {screen.zones.map(entry => <button key={entry.value} type="button" className="ap-pill" aria-pressed={screen.zone === entry.value}
           data-zone={entry.value} onClick={() => onView({ zone: screen.zone === entry.value ? null : entry.value, query: '' })}>
-          {label(entry.label)}<span>{entry.occupied}/{entry.total}</span>
+          {getLocationName(entry.label)}<span>{entry.occupied}/{entry.total}</span>
         </button>)}
       </nav>
       <nav className="till-scopes" aria-label={label('Stol filtri')}>
@@ -54,12 +52,12 @@ export default function TillTables({ pos, view, onView }) {
       </nav>
     </div>
     <div className="ap-scroll" data-testid="till-tables">
-      {screen.groups.map(group => <section key={group.value} aria-label={label(group.label)}>
-        <h2 className="till-zline"><span>{label(group.label)}</span><i aria-hidden="true" />
+      {screen.groups.map(group => <section key={group.value} aria-label={getLocationName(group.label)}>
+        <h2 className="till-zline"><span>{getLocationName(group.label)}</span><i aria-hidden="true" />
           <span>{ui('{0} band · {1} so‘m', group.occupied, money(group.sum))}</span></h2>
         <div className="till-grid">
           {group.items.map(table => <TillCard key={table.id} table={table} label={label} ui={ui} actions={tableCardActions}
-            opening={openingTableId === table.id} locked={busyAction} onOpen={openTable} onCancel={cancel} onCash={cash} />)}
+            opening={openingTableId === table.id} locked={busyAction} onOpen={openTable} onCancel={cancel} onCash={tableCardActions?.onCheckout} />)}
         </div>
       </section>)}
       {!screen.groups.length && <p className="ap-empty">{label(empty)}</p>}
@@ -71,14 +69,14 @@ export default function TillTables({ pos, view, onView }) {
       <span className="till-legend till-legend--pre"><i aria-hidden="true" />{label('Пречек')}</span>
     </footer>
     {asked && asking.kind === 'cancel' && <TillCancelDialog pos={pos} table={asked} onClose={() => setAsking(null)} />}
-    {asked && asking.kind === 'cash' && <TillCashDialog pos={pos} table={asked} onClose={() => setAsking(null)} />}
   </>;
 }
 
 function TillCard({ table, label, ui, actions, opening, locked, onOpen, onCancel, onCash }) {
+  const { getLocationName } = useLanguage();
   const busy = isBusy(table);
   const kind = tillKind(table);
-  const name = tableDisplayName(table, label);
+  const name = tableDisplayName(table, label, getLocationName);
   const who = tillWho(table, label);
   const count = table.open_orders_count > 1 ? label('{0} ta buyurtma').replace('{0}', table.open_orders_count) : '';
   const state = kind === 'maintenance' ? 'Ta’mirda' : kind === 'reserved' ? 'Bron qilingan' : "Bo'sh";

@@ -1,9 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../../utils/api';
-import { appConfirm } from '../../../utils/appDialog';
 import { latestOrder } from '../../../utils/orderSync';
-import { helpsAtTable } from '../../../utils/kitchenPermissions';
 import { tableDisplayName } from '../../../utils/tableDirectory';
 import { shouldReturnToTables } from '../waiterNavigation';
 
@@ -23,7 +21,7 @@ export function useKitchenSend(ctx) {
   // MUHIM: oshxonaga faqat YANGI qo'shilgan taomlar chiqadi. Ofitsiant
   // 1 somsa yuborgandan keyin yana 1 somsa qo'shsa, oshxonada "1 somsa"
   // chiqadi — "2 somsa" emas. Tugma bo'sh bosilsa hech narsa chiqmaydi;
-  // begunok printerdan chiqmagan bo'lsa "qayta chiqarish" so'raladi.
+  // Reprinting is an explicit action in the order's menu.
   const handleSendToKitchen = async (reprint = false) => {
     const { activeOrder, activeOrderRef, browsingTablesRef, feeSaveLock, fetchTableActiveOrder, fetchVersionRef, label, mountedRef, mutationQueueRef, orderQueueRef, orderType, playChime, selectedTable, selectionKey, selectionKeyRef, setActiveOrder, setBrowsingTables, setOrderLoading, setOrders, showToast, soundEnabled, ui, useAdminOrderModes, user, waiterMenuTools } = ctx;
     if (feeSaveLock.current) return;
@@ -50,15 +48,7 @@ export function useKitchenSend(ctx) {
       if (!mountedRef.current) return;
       if (res.nothing_new) {
         if (selectionKeyRef.current !== scope || activeOrderRef.current?.id !== orderId || (orderType === 'table' && browsingTablesRef.current)) return;
-        if (helpsAtTable(user, activeOrderRef.current)) { showToast('Siz qo‘shgan yangi taom yo‘q.', 'info'); return; }
-        const yes = await appConfirm(
-          ((ui("Yangi taom yo'q — barchasi oshxonaga allaqachon yuborilgan.\n\n") + ui('Begunok printerdan chiqmaganmi? "OK" bosing — butun buyurtma ')) + ui('TAKROR begunok sifatida qayta chiqadi.'))
-        );
-        // The answer can come after the cashier moved on: reprint only the order that was asked about.
-        if (yes && mountedRef.current && activeOrderRef.current?.id === orderId) {
-          pendingKitchenRef.current.delete(orderId);
-          await handleSendToKitchen(true);
-        }
+        ctx.setKitchenEditNotice({ scope, message: 'Yangi taom yo‘q. Chek avval oshxonaga yuborilgan.' });
         return;
       }
 
@@ -86,6 +76,8 @@ export function useKitchenSend(ctx) {
           const fresh = latestOrder(activeOrderRef.current, res.order);
           activeOrderRef.current = fresh;
           setActiveOrder(fresh);
+          // Keep a new draft typed while this request was in flight.
+          ctx.setKitchenNote(previous => previous === ctx.kitchenNote ? fresh.kitchen_note || '' : previous);
           setOrderLoading(false);
         }
         setOrders(previous => previous.map(order => order.id === orderId ? latestOrder(order, res.order) : order));
@@ -94,17 +86,21 @@ export function useKitchenSend(ctx) {
           await fetchTableActiveOrder(selectedTable);
         } else {
           const fresh = await api.get(`/orders/${orderId}`);
-          if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) setActiveOrder(fresh);
+          if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
+            setActiveOrder(fresh);
+            ctx.setKitchenNote(previous => previous === ctx.kitchenNote ? fresh.kitchen_note || '' : previous);
+          }
         }
       }
 
-      // AliPos: a waiter goes back to the tables once the kitchen has the order.
+      // Staff goes back to the tables once the server accepts the kitchen ticket.
       // Nothing new, a save without a ticket, or an error keeps the order open.
-      if (shouldReturnToTables({ role: user?.role, adminModes: useAdminOrderModes, orderType, nothingNew: false,
+      if (shouldReturnToTables({ role: user?.role, orderType, nothingNew: false,
         ticketCount: jobIds.length + displayOnly.length })
           && selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId && !browsingTablesRef.current) {
-        title = tableDisplayName(selectedTable, label) + (activeOrder.order_number ? ` · ${activeOrder.order_number}` : '');
+        title = tableDisplayName(selectedTable, label, ctx.getLocationName) + (activeOrder.order_number ? ` · ${activeOrder.order_number}` : '');
         setBrowsingTables(true);
+        ctx.loadInitialData({ includeMenu: false, showLoading: false });
       }
 
       if (jobIds.length) {
@@ -157,8 +153,10 @@ export function useKitchenSend(ctx) {
         }, 1000);
         printPollTimers.current.add(timer);
       }
+      return jobIds.length + displayOnly.length > 0;
     } catch (err) {
       showToast(err.message || 'Oshxonaga yuborishda xatolik yuz berdi', 'urgent', activeOrder.order_number);
+      return false;
     } finally {
       pendingKitchenRef.current.delete(orderId);
       if (mountedRef.current) setPendingKitchen(new Set(pendingKitchenRef.current));

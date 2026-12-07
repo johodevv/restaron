@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 
 /** Price and weight of a weighed dish (fish, meat). */
 export default function WeightDialog({ pos }) {
-  const { handleSaveWeight, label, priceValue, savingWeight, setWeightInput, setWeightModalItem, ui, weightDialogRef, weightModalItem, weightValue } = pos;
+  const { getDishName, handleSaveWeight, label, priceValue, savingWeight, setWeightInput, setWeightModalItem, ui, weightDialogRef, weightModalItem, weightValue } = pos;
   return (
     <>
       {weightModalItem && (
@@ -15,7 +15,7 @@ export default function WeightDialog({ pos }) {
               <div>
                 <h3 className="text-base font-black text-white">{label('Narx va og‘irlik')}</h3>
                 <p className="text-xs font-bold text-cyan-300 mt-0.5">
-                  {weightModalItem.menu_item_name || ui('Taom')}
+                  {getDishName(weightModalItem.menu_item_name) || ui('Taom')}
                 </p>
               </div>
               <button

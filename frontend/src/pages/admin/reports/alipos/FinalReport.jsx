@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
+import { useLanguage } from '../../../../context/LanguageContext';
 import ReportOrdersDialog from '../ReportOrdersDialog';
+import { useReportPeriod } from '../ReportPeriodContext';
 import { PeriodPicker, Remarks, ReportActions, usePeriod, useRead } from './reportParts';
 import { ORDER_TYPE_FILTERS, finalQuery, number, tenderRows, when, word } from './reportModel';
 
 /** AliPoster «Итоговый»: «По сменам» (a shift by its number) or «По периоду», tiles and three tables. */
 export default function FinalReport({ title, restaurantId, reports, ui }) {
+  const { getDishName } = useLanguage();
   const [orderType, setOrderType] = useState('all');
-  const [revision, setRevision] = useState(0);
+  const [localRevision, setRevision] = useState(0);
+  const { revision: liveRevision } = useReportPeriod();
+  const revision = `${liveRevision}:${localRevision}`;
   const [detail, setDetail] = useState(null);
   const refresh = () => setRevision(value => value + 1);
   const period = usePeriod('final', reports, restaurantId, revision);
@@ -61,7 +66,7 @@ export default function FinalReport({ title, restaurantId, reports, ui }) {
         <section>
           <h3>{ui('Eng ko‘p sotilgan 5 taom')}</h3>
           <table className="apr-table"><thead><tr><th>{ui('Taom')}</th><th className="apr-num">{ui('Miqdor')}</th><th className="apr-num">{ui('Summa')}</th></tr></thead>
-            <tbody>{data.top_dishes.map((row, index) => <tr key={`${row.name}-${row.unit}`}><td>{index + 1}. {row.name || '—'}</td>
+            <tbody>{data.top_dishes.map((row, index) => <tr key={`${row.name}-${row.unit}`}><td>{index + 1}. {getDishName(row.name) || '—'}</td>
               <td className="apr-num">{number(row.quantity)} {row.unit ? ui(row.unit) : ''}</td><td className="apr-num">{number(row.sales_amount)}</td></tr>)}
               {!data.top_dishes.length && <tr><td colSpan={3} className="apr-hint">{ui('Tanlangan davrda qayd etilgan ma’lumot yo‘q.')}</td></tr>}</tbody></table>
         </section>

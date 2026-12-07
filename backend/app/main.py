@@ -62,6 +62,7 @@ async def _lifespan_unlocked(app: FastAPI):
     from app.core.printer_queue import start_printer_worker, stop_printer_worker
     from app.core.printer_monitor import start_printer_monitor, stop_printer_monitor
     from app.core.maintenance import maintenance_loop
+    from app.services.automatic_shifts import automatic_shift_loop
     from app.websockets.manager import manager as ws_manager
     singletons = {}
 
@@ -70,8 +71,13 @@ async def _lifespan_unlocked(app: FastAPI):
         start_printer_worker()
         start_printer_monitor()
         singletons['maintenance'] = asyncio.create_task(maintenance_loop())
+        singletons['automatic_shifts'] = asyncio.create_task(automatic_shift_loop())
 
     async def stop_singletons():
+        shift_task = singletons.pop('automatic_shifts', None)
+        if shift_task:
+            shift_task.cancel()
+            await asyncio.gather(shift_task, return_exceptions=True)
         task = singletons.pop('maintenance', None)
         if task:
             task.cancel()
@@ -89,6 +95,7 @@ async def _lifespan_unlocked(app: FastAPI):
         # WebSocket heartbeat monitorini ishga tushirish
         ws_manager.start_heartbeat(interval_seconds=25, timeout_seconds=60)
         singletons['maintenance'] = asyncio.create_task(maintenance_loop())
+        singletons['automatic_shifts'] = asyncio.create_task(automatic_shift_loop())
 
     print(f"[OK] {settings.APP_NAME} ishga tushdi!")
     try:
@@ -98,6 +105,9 @@ async def _lifespan_unlocked(app: FastAPI):
             await cluster.stop()
             await ws_manager.stop_heartbeat()
         else:
+            shift_task = singletons.pop('automatic_shifts')
+            shift_task.cancel()
+            await asyncio.gather(shift_task, return_exceptions=True)
             task = singletons.pop('maintenance')
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)

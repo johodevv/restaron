@@ -8,12 +8,12 @@ import { lineTools, restDue, tillGroups } from './tillOrderModel';
 
 /** The left column of the till order screen: the bill by guests, its totals and the buttons for the chosen line. */
 export default function TillOrderSide({ pos, title, selected, onSelect, onWindow }) {
-  const { activeGuest, activeOrder, allItems, cancelPrecheck, cancellingPrecheck, customerName, getLocalizedName, guestCount, isPrivileged, label, mutationStatus, newOrderMode, orderLoading, orderType, pickGuest, selectionKey, sendingToKitchen, setCustomerDetailsOpen, tableOrders, ui } = pos;
+  const { activeGuest, activeOrder, allItems, cancelPrecheck, cancellingPrecheck, customerName, getDishName, guestCount, isPrivileged, label, mutationStatus, newOrderMode, orderLoading, orderType, pickGuest, selectionKey, sendingToKitchen, setCustomerDetailsOpen, tableOrders, ui } = pos;
   const atTable = orderType === 'table';
   const items = activeOrder?.items || [];
   const pending = !activeOrder && mutationStatus.scope === selectionKey ? mutationStatus.firstItems || [] : [];
   const locked = Boolean(activeOrder?.precheck_locked);
-  const nameOf = item => getLocalizedName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || ui('Taom');
+  const nameOf = item => getDishName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || ui('Taom');
   const groups = tillGroups(items, guestCount);
   const count = atTable ? tableOrders.length + (newOrderMode ? 1 : 0) : 0;
   const number = activeOrder?.order_number || label('Yangi hisob');
@@ -52,7 +52,7 @@ export default function TillOrderSide({ pos, title, selected, onSelect, onWindow
     <div className="till-lines" role="region" aria-label={label('Buyurtma taomlari')} data-testid="till-lines">
       {orderLoading ? <p className="ap-empty">{label('Yuklanmoqda...')}</p>
         : pending.length ? pending.map((intent, index) => <div key={index} className="till-line">
-          <i aria-hidden="true" /><span className="till-grow">{getLocalizedName(intent.menu)}<em>{label(mutationStatus.error ? 'Xatolik' : 'Saqlanmoqda...')}</em></span>
+          <i aria-hidden="true" /><span className="till-grow">{getDishName(intent.menu)}<em>{label(mutationStatus.error ? 'Xatolik' : 'Saqlanmoqda...')}</em></span>
           <span className="till-q">{portionText(intent.quantity)}×</span>
         </div>)
           : !groups.length ? <p className="ap-empty">{label("Ushbu stolda hali zakaz yo'q")}</p>

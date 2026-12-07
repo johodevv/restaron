@@ -13,6 +13,21 @@ from app.models import User
 pytestmark = pytest.mark.anyio
 
 
+@pytest.mark.parametrize('detailed_headers', [False, True])
+async def test_origin_clock_is_available_without_performance_headers(monkeypatch, detailed_headers):
+    from app.core import telemetry
+    monkeypatch.setattr(telemetry, 'time', lambda: 1796558863.125)
+
+    async def endpoint(scope, receive, send):
+        await send({'type': 'http.response.start', 'status': 200, 'headers': []})
+        await send({'type': 'http.response.body', 'body': b'[]'})
+
+    middleware = RequestTimingMiddleware(endpoint, detailed_headers=detailed_headers)
+    async with AsyncClient(transport=ASGITransport(app=middleware), base_url='http://test') as client:
+        response = await client.get('/api/v1/tables/')
+    assert response.headers['x-restaron-time'] == '1796558863125'
+
+
 async def test_missing_system_probe_never_returns_fabricated_cpu(env, monkeypatch):
     rid, req, _ = env
     monkeypatch.setitem(sys.modules, 'psutil', None)

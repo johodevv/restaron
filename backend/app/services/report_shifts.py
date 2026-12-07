@@ -13,6 +13,8 @@ from sqlalchemy import func, select
 from app.core.timeutil import uz_day_bounds_utc
 from app.models.audit_log import AuditLog
 from app.models.receipt import ShiftReport
+from app.models.restaurant import Restaurant
+from app.core.shift_clock import shift_start
 from app.services.report_catalog import stamp
 
 
@@ -72,7 +74,10 @@ async def load_timeline(db, rid):
         previous_end = end
     # As the Z report does: the open shift starts where the last closed Z report (by creation) ended.
     last = max(records, key=lambda r: (naive(r.created_at) or datetime.min, r.id), default=None)
-    start = naive(last.closed_at) if last else naive(uz_day_bounds_utc()[0])
+    restaurant = await db.get(Restaurant, rid)
+    if restaurant is None:
+        raise HTTPException(404, 'Restoran topilmadi')
+    start = naive(shift_start(restaurant, last.closed_at if last else None))
     count = await db.scalar(select(func.count(ShiftReport.id)).where(
         ShiftReport.restaurant_id == rid, ShiftReport.report_type == 'z_report'))
     open_shift = {'id': None, 'number': (count or 0) + 1, 'start': start, 'end': None, 'is_open': True,

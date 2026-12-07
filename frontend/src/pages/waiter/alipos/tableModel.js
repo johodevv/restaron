@@ -6,14 +6,19 @@ import { occupiedDuration } from '../../../utils/occupiedDuration.js';
 export const isBusy = table => Boolean(table.is_occupied) || tableStatus(table) === 'occupied';
 
 /** Мои / Все / Свободные as one list grouped by zone; a typed number searches every table. */
-export function tableScreen(tables, { scope = 'all', userId, now = Date.now(), query = '' } = {}) {
+export function tableScreen(tables, { scope = 'all', zone = '', userId, now = Date.now(), query = '' } = {}) {
   const view = tablePickerDirectory(tables, '', false, { scope, userId, now, query });
   const mine = scope === 'mine' && !view.searching ? view : tablePickerDirectory(tables, '', false, { scope: 'mine', userId, now });
+  // Keep all zones available when a scope is empty. A renamed/removed zone
+  // falls back to all zones; searching still finds numbers across every zone.
+  const chosen = view.zoneOptions.some(entry => entry.value === zone) ? zone : '';
   const groups = view.zoneOptions.map(({ value, label }) => ({
     value, label,
     items: view.matches.filter(table => value === NO_ZONE ? !tableZone(table) : tableZone(table) === value),
-  })).filter(group => group.items.length);
+  })).filter(group => group.items.length && (view.searching || !chosen || group.value === chosen));
   return {
+    zones: view.zoneOptions,
+    zone: chosen,
     groups,
     searching: view.searching,
     mineIds: new Set(mine.matches.map(table => table.id)),

@@ -25,6 +25,7 @@ import { PaymentsReportTab } from './PaymentsReportTab';
 import { WaiterKpiTab } from './WaiterKpiTab';
 import { RestaurantSettingsTab } from './RestaurantSettingsTab';
 import KitchenCancellationsTab from './KitchenCancellationsTab';
+import KitchenCancellationsReport from './reports/alipos/KitchenCancellationsReport';
 import { ReportPeriodProvider, ReportPeriodBar } from './reports/ReportPeriodContext';
 import ReportOverview from './reports/ReportOverview';
 import ReportWorkspace from './reports/ReportWorkspace';
@@ -79,12 +80,11 @@ import {
 import { appAlert, appConfirm, appPrompt } from '../../utils/appDialog';
 
 export const AdminDashboard = () => {
-  const { ui, getLocalizedName } = useLanguage();
+  const { ui, getCategoryName, getDishName } = useLanguage();
   const panelRef = useRef(null);
   const { user } = useAuth();
   const { activeThemes, setActiveThemes, allThemes } = useTheme();
   const { addEventListener, playChime } = useWebSocket();
-  const [kitchenCancellation, setKitchenCancellation] = useState(null);
   const [tab, setTab] = useState('pos'); // 'pos' | 'tables' | 'receipts' | 'staff' | 'debts' | 'overview' | ...
   useEffect(() => {
     if (tab === 'reviews') setTab('payments');
@@ -93,6 +93,7 @@ export const AdminDashboard = () => {
   const visibleTabRef = useRef(tab);
   visibleTabRef.current = tab;
   const [returnToTablesToken, setReturnToTablesToken] = useState(0);
+  const posLeaveGuardRef = useRef(null);
   // AliPoster report screens (S8) when the till design is on.
   const reports = useReportsState(user?.role);
   const aliposReports = reports.enabled && isReportTab(tab);
@@ -201,13 +202,20 @@ export const AdminDashboard = () => {
   const [dishIsFeatured, setDishIsFeatured] = useState(false);
   const [dishIsAvailable, setDishIsAvailable] = useState(true);
   const [dishShowOnCustomerMenu, setDishShowOnCustomerMenu] = useState(true);
+  const [dishShowInRecommendations, setDishShowInRecommendations] = useState(false);
+  const [savingRecommendationId, setSavingRecommendationId] = useState(null);
   const [savingDish, setSavingDish] = useState(false);
 
   const categoryDialogRef = useDialogFocus(showCategoryModal, () => setShowCategoryModal(false));
   const dishDialogRef = useDialogFocus(showDishModal, () => setShowDishModal(false));
   useNavigationOverlay('menu-category', showCategoryModal, setShowCategoryModal);
   useNavigationOverlay('menu-dish', showDishModal, setShowDishModal);
-  usePanelHistory(true, { tab }, state => setTab(state.tab), () => !savingDish && !staffActionLoading);
+  usePanelHistory(true, { tab }, state => {
+    const restore = () => setTab(state.tab);
+    if (tab === 'pos' && state.tab !== tab && posLeaveGuardRef.current) return posLeaveGuardRef.current(restore);
+    restore();
+    return true;
+  }, () => !savingDish && !staffActionLoading);
   const [printerSettings, setPrinterSettings] = useState(null);
   useEffect(() => {
     if (!showDishModal) return;
@@ -303,9 +311,7 @@ export const AdminDashboard = () => {
 
   useEffect(() => {
     const unsubscribe = addEventListener('*', (event) => {
-      if (event.type === 'kitchen_item_cancelled' && user?.role !== 'cashier') {
-        setKitchenCancellation(event);
-      } else if (event.type === 'call_waiter' || event.type === 'call_completed') {
+      if (event.type === 'call_waiter' || event.type === 'call_completed') {
         if (user?.role === 'cashier') return;
         if (visibleTabRef.current === 'overview') refreshOrdersAndTables();
       } else if (event.type === 'stop_list_updated') {
@@ -330,6 +336,7 @@ export const AdminDashboard = () => {
         event.type === 'order_updated' ||
         event.type === 'order_paid' ||
         event.type === 'order_cancelled' ||
+        event.type === 'kitchen_item_cancelled' ||
         event.type === 'kitchen_ticket' ||
         event.type === 'table_cleared' ||
         event.type === 'table_guest_arrived' ||
@@ -545,6 +552,23 @@ export const AdminDashboard = () => {
     }
   };
 
+  const handleToggleRecommendation = async (item) => {
+    if (savingRecommendationId !== null) return;
+    setSavingRecommendationId(item.id);
+    try {
+      const updated = await api.patch(`/menu/items/${item.id}`, {
+        show_in_recommendations: !item.show_in_recommendations,
+      });
+      setCategories(groups => groups.map(group => ({ ...group,
+        items: group.items.map(dish => dish.id === item.id ? { ...dish, ...updated } : dish),
+      })));
+    } catch (error) {
+      appAlert(ui(error.message || 'Tanlovni saqlab bo‘lmadi'));
+    } finally {
+      setSavingRecommendationId(null);
+    }
+  };
+
   const handleDeleteCategory = async (catId, catName) => {
     if (!await appConfirm(ui("\"{0}\" kategoriyasini o'chirishni xohlaysizmi? Ichidagi barcha taomlar ham o'chiriladi!", catName))) return;
     try {
@@ -575,6 +599,7 @@ export const AdminDashboard = () => {
     setDishIsFeatured(false);
     setDishIsAvailable(true);
     setDishShowOnCustomerMenu(true);
+    setDishShowInRecommendations(false);
     setShowDishModal(true);
   };
 
@@ -597,6 +622,7 @@ export const AdminDashboard = () => {
     setDishIsFeatured(Boolean(dish.is_featured));
     setDishIsAvailable(Boolean(dish.is_available));
     setDishShowOnCustomerMenu(dish.show_on_customer_menu !== false);
+    setDishShowInRecommendations(dish.show_in_recommendations === true);
     setShowDishModal(true);
   };
 
@@ -630,6 +656,7 @@ export const AdminDashboard = () => {
           is_featured: dishIsFeatured,
           is_available: dishIsAvailable,
           show_on_customer_menu: dishShowOnCustomerMenu,
+          show_in_recommendations: dishShowInRecommendations,
         });
         savedDishId = updated.id;
       } else {
@@ -651,6 +678,7 @@ export const AdminDashboard = () => {
           is_featured: dishIsFeatured,
           is_available: dishIsAvailable,
           show_on_customer_menu: dishShowOnCustomerMenu,
+          show_in_recommendations: dishShowInRecommendations,
         });
         savedDishId = created.id;
       }
@@ -783,17 +811,14 @@ export const AdminDashboard = () => {
   return (
     <ReportPeriodProvider active={isReportTab(tab)}><div className="staff-frame">
       <StaffRail tab={tab} onNavigate={next => {
-        if (next === 'pos') setReturnToTablesToken(value => value + 1);
-        setTab(next);
+        const navigate = () => {
+          if (next === 'pos') setReturnToTablesToken(value => value + 1);
+          setTab(next);
+        };
+        if (tab === 'pos' && next !== 'pos' && posLeaveGuardRef.current) posLeaveGuardRef.current(navigate);
+        else navigate();
       }} role={user?.role} onRefresh={loadAll} />
       <div ref={panelRef} className={`admin-shell mx-auto px-2 sm:px-4 animate-fade-in ${tab === 'tables' ? 'tables-admin-shell ' : ''}${tab === 'pos' ? 'w-full h-full min-h-0 flex flex-col gap-1 py-1' : isReportTab(tab) ? 'admin-reports-shell w-full h-full min-h-0 flex flex-col gap-3 py-2 overflow-hidden' : 'w-full py-2 pb-24 space-y-4'}`}>
-      {/* Printer statusi (navbat to'lib qolsa yoki printer ishlamasa ogohlantirish) */}
-      {kitchenCancellation && user?.role !== 'cashier' && <div role="alert" className="p-3 rounded-xl border border-amber-500 bg-amber-950 text-amber-100 flex flex-wrap items-center gap-3">
-        <p className="flex-1 text-sm"><strong>{kitchenCancellation.waiter_name}</strong>: {kitchenCancellation.dish_name} × {kitchenCancellation.cancelled_qty} {ui("bekor qilindi. Stol:")} {kitchenCancellation.table ?? 'stolsiz'}.</p>
-        <button type="button" className="min-h-[44px] px-3 rounded-lg border border-amber-500 font-bold" onClick={() => { setTab('kitchen_cancellations'); setKitchenCancellation(null); }}>{ui("Ko‘rish")}</button>
-        <button type="button" aria-label={ui("Xabarni yopish")} className="min-h-[44px] min-w-[44px]" onClick={() => setKitchenCancellation(null)}><X size={20} /></button>
-      </div>}
-
       {/* Connection details belong with restaurant configuration. */}
       {tab === 'settings' && lanInfo && (
         <details className="admin-connection-details"><summary>{ui("Ulanish manzili")}</summary>
@@ -854,8 +879,10 @@ export const AdminDashboard = () => {
         {aliposReports ? <AliposReportNav role={user?.role} tab={tab} onTab={setTab} reports={reports} />
           : <AdminSectionNavigation tab={tab} onNavigate={setTab} role={user?.role} />}
         <section className="admin-page-content" aria-label={ui("Tanlangan bo‘lim")}>
-        {isReportTab(tab) && !['receipts','debts'].includes(tab) && !aliposHome && <ReportPeriodBar overview={tab === 'overview'} />}
-      {tab === 'kitchen_cancellations' && user?.role !== 'cashier' && <KitchenCancellationsTab restaurantId={restaurantId} />}
+        {isReportTab(tab) && !['receipts','debts'].includes(tab) && !aliposHome && !(reports.enabled && tab === 'kitchen_cancellations') && <ReportPeriodBar overview={tab === 'overview'} />}
+      {tab === 'kitchen_cancellations' && user?.role !== 'cashier' && (reports.enabled
+        ? <KitchenCancellationsReport restaurantId={restaurantId} reports={reports} />
+        : <KitchenCancellationsTab restaurantId={restaurantId} />)}
       {/* TAB 1: OVERVIEW */}
       {tab === 'overview' && (
         <div className="space-y-6">
@@ -952,7 +979,7 @@ export const AdminDashboard = () => {
       {tab === 'pos' && (
         <div className="admin-pos-workspace w-full shrink-0 overflow-hidden">
           <React.Suspense fallback={<div className="p-12 text-center text-theme-muted"><div className="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />{ui("POS yuklanmoqda...")}</div>}>
-            <POSView showModeSwitch={true} canCheckout={true} restaurantId={restaurantId} returnToTablesToken={returnToTablesToken} />
+            <POSView showModeSwitch={true} canCheckout={true} restaurantId={restaurantId} returnToTablesToken={returnToTablesToken} leaveGuardRef={posLeaveGuardRef} />
           </React.Suspense>
         </div>
       )}
@@ -1014,7 +1041,7 @@ export const AdminDashboard = () => {
                       <span className="text-2xl p-2 rounded-xl bg-black/30 border border-theme-border/60">{cat.icon || '🍽️'}</span>
                       <div>
                         <h4 className="font-extrabold text-lg text-white flex items-center gap-2">
-                          <span>{getLocalizedName(cat)}</span>
+                          <span>{getCategoryName(cat)}</span>
                           <span className="text-xs text-theme-muted font-normal">
                             ({cat.items?.length || 0} {ui("ta taom)")}
                           </span>
@@ -1038,7 +1065,7 @@ export const AdminDashboard = () => {
                       </button>
 
                       <button
-                        aria-label={ui("Mijoz menyusida kategoriya: {0}", getLocalizedName(cat))}
+                        aria-label={ui("Mijoz menyusida kategoriya: {0}", getCategoryName(cat))}
                         aria-pressed={cat.show_on_landing !== false}
                         onClick={() => handleToggleLanding(cat)}
                         title={
@@ -1103,7 +1130,7 @@ export const AdminDashboard = () => {
                                 {imgSrc ? (
                                   <img
                                     src={imgSrc}
-                                    alt={getLocalizedName(item)}
+                                    alt={getDishName(item)}
                                     loading="lazy"
                                     decoding="async"
                                     className="w-16 h-16 rounded-xl object-cover border border-theme-border shrink-0 shadow"
@@ -1118,7 +1145,7 @@ export const AdminDashboard = () => {
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center justify-between gap-1">
                                     <h5 className="font-bold text-sm text-white truncate">
-                                      {getLocalizedName(item)}
+                                      {getDishName(item)}
                                     </h5>
                                     {item.is_featured && (
                                       <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
@@ -1202,11 +1229,18 @@ export const AdminDashboard = () => {
                               </button>
 
                               <button type="button"
-                                aria-label={ui("Mijoz menyusida taom: {0}", getLocalizedName(item))}
+                                aria-label={ui("Mijoz menyusida taom: {0}", getDishName(item))}
                                 aria-pressed={item.show_on_customer_menu !== false}
                                 onClick={() => handleToggleCustomerMenu(item)}
                                 className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${item.show_on_customer_menu !== false ? 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30' : 'bg-slate-700 text-slate-300 border-slate-600'}`}
                               >{item.show_on_customer_menu !== false ? ui('Mijoz menyusida') : ui('Mijoz menyusida yo‘q')}</button>
+                              <button type="button" disabled={savingRecommendationId !== null}
+                                aria-label={ui('Tavsiya etamizga qo‘shish: {0}', getDishName(item))}
+                                aria-pressed={item.show_in_recommendations === true}
+                                title={ui('Faqat mijoz menyusidagi “Tavsiya etamiz” kategoriyasi uchun')}
+                                onClick={() => handleToggleRecommendation(item)}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border disabled:opacity-50 ${item.show_in_recommendations ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'text-theme-muted border-theme-border'}`}
+                              >{item.show_in_recommendations ? '✓ ' : '+ '}{ui('Tavsiya etamiz')}</button>
                               <div className="flex items-center gap-1.5">
                                 <button
                                   onClick={() => handleOpenEditDish(item)}
@@ -1717,7 +1751,7 @@ export const AdminDashboard = () => {
                     <option value="">{ui("Tanlang")}</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.icon} {getLocalizedName(c)}
+                        {c.icon} {getCategoryName(c)}
                       </option>
                     ))}
                   </select>
@@ -1827,6 +1861,13 @@ export const AdminDashboard = () => {
                       className="rounded accent-theme-primary w-4 h-4" />
                     <span>{ui("Mijoz menyusida ko‘rsatilsin")}</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
+                    <input type="checkbox" checked={dishShowInRecommendations}
+                      onChange={event => setDishShowInRecommendations(event.target.checked)}
+                      className="rounded accent-theme-primary w-4 h-4" />
+                    <span>{ui('Mijoz menyusidagi “Tavsiya etamiz”ga qo‘shilsin')}</span>
+                  </label>
+                  <p className="w-full text-xs text-theme-muted">{ui('Belgilangan taom bosh sahifa va QR menyuda faqat “Tavsiya etamiz”da chiqadi. Yashirish va stop-list sozlamalari ham amal qiladi.')}</p>
                 </div>
               </div>
 

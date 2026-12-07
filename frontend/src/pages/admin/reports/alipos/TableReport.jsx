@@ -1,5 +1,7 @@
+import { useLanguage } from '../../../../context/LanguageContext';
 import React, { useEffect, useState } from 'react';
 import ReportOrdersDialog from '../ReportOrdersDialog';
+import { useReportPeriod } from '../ReportPeriodContext';
 import ReportSettings from './ReportSettings';
 import { PeriodPicker, Remarks, ReportActions, usePeriod, useRead } from './reportParts';
 import { SETTING_KINDS, cellText, footerItems, number, reportColumns, reportQuery, word } from './reportModel';
@@ -11,7 +13,9 @@ const NUMERIC = ['num', 'percent', 'ordertotal'];
 export default function TableReport({ kind, title, restaurantId, reports, ui }) {
   const { settings, setSettings, mode } = reports;
   const [offset, setOffset] = useState(0);
-  const [revision, setRevision] = useState(0);
+  const [localRevision, setRevision] = useState(0);
+  const { revision: liveRevision } = useReportPeriod();
+  const revision = `${liveRevision}:${localRevision}`;
   const period = usePeriod(kind, reports, restaurantId, revision);
   const { range, error: rangeError } = period;
   const query = range ? reportQuery(kind, restaurantId, range, settings) : '';
@@ -45,7 +49,7 @@ export default function TableReport({ kind, title, restaurantId, reports, ui }) 
           <thead><tr>{columns.map(([key, name, type, raw]) => <th key={key} className={NUMERIC.includes(type) ? 'apr-num' : ''}>{raw ? name : ui(name)}</th>)}
             {orders && <th>{ui('Amallar')}</th>}</tr></thead>
           <tbody>{rows.map((row, index) => <tr key={row.id ?? row.weekday ?? index} data-status={row.status}>
-            {columns.map(([key, , type]) => <td key={key} className={NUMERIC.includes(type) ? 'apr-num' : ''}><Cell type={type} row={row} field={key} ui={ui} /></td>)}
+            {columns.map(([key, , type]) => <td key={key} className={NUMERIC.includes(type) ? 'apr-num' : ''}><Cell type={type} row={row} field={key} ui={ui} location={['table', 'zone'].includes(key) || (['tables', 'zones'].includes(kind) && key === 'name')} category={key === 'category' || (kind === 'categories' && key === 'name')} dish={key === 'dish_name' || (['dishes', 'abc-xyz', 'weekday-dishes'].includes(kind) && key === 'name')} /></td>)}
             {orders && <td>{row.order_ids?.length > 0 && <button type="button" className="apr-link" onClick={() => setDetail(row.order_ids)}>
               {ui('Cheklar')} ({row.order_ids.length})</button>}</td>}
           </tr>)}</tbody>
@@ -68,7 +72,11 @@ export default function TableReport({ kind, title, restaurantId, reports, ui }) 
   </div>;
 }
 
-function Cell({ type, row, field, ui }) {
+function Cell({ type, row, field, ui, dish, category, location }) {
+  const { getDishName, getCategoryName, getLocationName } = useLanguage();
+  if (location) return getLocationName(row[field]) || '—';
+  if (category) return getCategoryName(row[field]) || '—';
+  if (dish) return getDishName(row[field]) || '—';
   if (type === 'ordertotal') {
     return row.status === 'cancelled' ? <s className="apr-struck">{number(row.cancelled_amount)}</s> : <b>{number(row.sales_amount)}</b>;
   }

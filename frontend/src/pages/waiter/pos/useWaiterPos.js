@@ -15,21 +15,21 @@ import { convertWeightedInput, weightedUpdatePayload } from '../../../utils/weig
 import { useAuth } from '../../../context/AuthContext';
 import { useWebSocket } from '../../../context/WebSocketContext';
 import { openCounterOrders } from '../../../utils/counterOrders';
-import confetti from 'canvas-confetti';
 import { usePosData } from './usePosData';
 import { useAccountFee } from './useAccountFee';
 import { useKitchenSend } from './useKitchenSend';
 import { appConfirm, appPrompt } from '../../../utils/appDialog';
 import { useTableTransfer } from './useTableTransfer';
+import { isOrderBackToMenu } from '../waiterNavigation';
 
 /**
  * Everything the waiter screen (and the admin till, POSView) knows and can do. Screens get the
  * returned object as `pos` and only call its actions. Each design (classic/, alipos/) is a view of it.
  */
-export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false, returnToTablesToken = 0 } = {}) {
+export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: propCanCheckout, restaurantId: propRestaurantId, onOrderViewChange, compactMenu = false, adminOrderNavigation = false, returnToTablesToken = 0, leaveGuardRef } = {}) {
   const ctx = {}; // filled at the end of every render; sub-hook actions read it when called
   const ui = useUiLabel();
-  const { lang, getLocalizedName } = useLanguage();
+  const { lang, getCategoryName, getDishName, getLocationName } = useLanguage();
   const label = text => posLabel(text, lang);
   const { user, isAdmin, isCashier, canCheckout: authCanCheckout } = useAuth();
   // The «Aloqa yo'q» bar is the app-wide ConnectionBanner (App.jsx).
@@ -67,7 +67,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   const [mobileTab, setMobileTab] = useState('menu');
 
   const { tables, setTables, categories, setCategories, selectedCatId, setSelectedCatId, calls, setCalls, readyOrders,
-    setReadyOrders, orders, setOrders, loading, loadError, loadInitialData, handleResolveCall, handleDeliverOrder,
+    setReadyOrders, orders, setOrders, loading, loadError, loadInitialData, handleResolveCall, handleDeliverOrder, syncSavedOrder,
   } = usePosData({ restaurantId, user, addEventListener, showToast });
   const [menuCategoriesOpen, setMenuCategoriesOpen] = useState(false);
   useNavigationOverlay('pos-menu-categories', isPrivileged && menuCategoriesOpen, setMenuCategoriesOpen);
@@ -125,6 +125,15 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   useEffect(() => { loadCancelReasons(); }, [loadCancelReasons]);
   // Dishes the kitchen had that were cut from the open bill: shown struck through, so a cut never just vanishes.
   const [cancelledItems, setCancelledItems] = useState([]);
+  const [dishChange, setDishChange] = useState(null);
+  const [leaveRequest, setLeaveRequest] = useState(null);
+  const leaveRequestRef = useRef(null);
+  const dishRemovalVisualRef = useRef(null);
+  useEffect(() => {
+    if (!dishChange) return undefined;
+    const timer = setTimeout(() => setDishChange(null), 5000);
+    return () => clearTimeout(timer);
+  }, [dishChange]);
   const cancelledOrderId = activeOrder?.id;
   const cancelledKey = `${activeOrder?.version ?? ''}:${activeOrder?.items?.length ?? 0}`;
   useEffect(() => {
@@ -216,17 +225,19 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
       if (!mountedRef.current) return;
       setMutationStatus({ pending, error, scope, firstItems: order ? [] : intents.filter(intent => intent.kind === 'add') });
       if (selectionKeyRef.current !== scope) return;
+      if (error) dishRemovalVisualRef.current?.releasePending();
       const next = order?.status === 'cancelled' ? null : order;
       activeOrderRef.current = next;
       setActiveOrder(next);
     },
     onConfirmed: (scope, order, intent) => {
       if (!mountedRef.current) return;
-      if (order?.table_id) {
-        const busy = order.status !== 'cancelled' && !order.is_paid;
-        setTables(previous => previous.map(table => table.id === order.table_id ? { ...table, status: busy ? 'occupied' : 'available', is_occupied: busy } : table));
-      }
+      syncSavedOrder(order);
       if (selectionKeyRef.current !== scope) return;
+      if (intent.kind === 'delta' && intent.delta < 0) {
+        dishRemovalVisualRef.current?.confirm(intent.itemId);
+        setDishChange({ scope, itemId: intent.itemId, name: intent.dishName, quantity: -intent.delta });
+      }
       if (intent.cancelledSent) setKitchenEditNotice({ scope, message: 'Taom kamaytirildi. Oshxonaga og‘zaki xabar bering.' });
       if (intent.kind === 'add' && intent.menu.is_weighted) openWeightModalIfNeeded(order, intent.menu.id);
       if (intent.kind === 'add' && order?.id && intent.context?.new_order) {
@@ -259,33 +270,19 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   // Checkout modal
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
 
-  const handleCheckoutPaid = (res) => {
+  const handleCheckoutPaid = () => {
     setCheckoutModalOpen(false);
-    if (res?.raw_text) {
-      setThermalReceiptText(res.raw_text);
-      setThermalPrintDocument(res.print_document || null);
-      setReceiptModalTitle(ui("Kassa Cheki #{0}", res?.order_id || activeOrder?.id || ''));
-      setReceiptModalOpen(true);
-    }
-    if (selectedTable && (!useAdminOrderModes || (orderType === 'table' && activeOrder?.table_id === selectedTable.id))) {
-      setTables((prev) =>
-        prev.map((t) =>
-          t.id === selectedTable.id
-            ? { ...t, is_occupied: false, status: 'available', active_order_id: null }
-            : t
-        )
-      );
-      setSelectedTable((prev) =>
-        prev ? { ...prev, is_occupied: false, status: 'available', active_order_id: null } : null
-      );
-    }
+    setReceiptModalOpen(false);
+    ++fetchVersionRef.current;
+    ++latestRequestIdRef.current;
+    activeOrderRef.current = null;
     setActiveOrder(null);
     if (useAdminOrderModes && orderType !== 'table') {
       setOrders(previous => previous.filter(order => order.id !== activeOrder?.id));
       setBrowsingCounterOrders(true);
     }
-    confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 } });
-    loadInitialData();
+    if (orderType === 'table') setBrowsingTables(true);
+    loadInitialData({ includeMenu: false, showLoading: false });
   };
 
   // Xprinter Thermal Receipt Modal
@@ -301,7 +298,40 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   const insideAdminOrder = useAdminOrderModes && activeTab === 'pos' &&
     (orderType === 'table' ? !browsingTables : !browsingCounterOrders);
   const orderListBackLabel = label(orderType === 'table' ? 'Stollarga qaytish' : 'Buyurtmalar ro‘yxati');
-  const selectAdminOrderMode = next => {
+  const closeLeaveRequest = () => { leaveRequestRef.current = null; setLeaveRequest(null); };
+  const guardOrderLeave = action => {
+    if (modeSwitchBusy || sendingToKitchen || mutationQueueRef.current.pending || leaveRequestRef.current) return false;
+    const inOrder = activeTab === 'pos' && (orderType === 'table' ? !browsingTablesRef.current : !browsingCounterOrders);
+    const order = activeOrderRef.current;
+    const ownItems = helpsAtTable(user, order) ? order?.items?.filter(item => item.added_by_user_id === user.id) : order?.items;
+    if (inOrder && order && !order.is_paid && unsentLineCount(ownItems) > 0) {
+      const request = { scope: selectionKeyRef.current, orderId: order.id, action };
+      leaveRequestRef.current = request; setLeaveRequest(request);
+      return false;
+    }
+    action();
+    return true;
+  };
+  const leaveWithoutSending = () => {
+    const request = leaveRequestRef.current;
+    closeLeaveRequest();
+    if (request?.scope === selectionKeyRef.current) request.action();
+  };
+  const sendBeforeLeaving = async () => {
+    const request = leaveRequestRef.current;
+    if (!request || sendingToKitchen || mutationQueueRef.current.pending) return;
+    const sent = await handleSendToKitchen(false);
+    if (sent && request.scope === selectionKeyRef.current && activeOrderRef.current?.id === request.orderId) {
+      closeLeaveRequest(); request.action();
+    }
+  };
+  useEffect(() => {
+    if (!leaveGuardRef) return;
+    leaveGuardRef.current = guardOrderLeave;
+    return () => { if (leaveGuardRef.current === guardOrderLeave) leaveGuardRef.current = null; };
+  }, [leaveGuardRef, guardOrderLeave]);
+  useEffect(() => { closeLeaveRequest(); }, [selectionKey]);
+  const selectAdminOrderMode = next => guardOrderLeave(() => {
     if (!useAdminOrderModes || mutationQueueRef.current.pending || modeSwitchBusy) return;
     setActiveTab('pos');
     setBrowsingTables(next === 'table');
@@ -324,7 +354,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     setMobileTab('menu');
     setShowTableBrowser(false); setShowOrderPicker(false); setCustomerDetailsOpen(false);
     setOrderType(next);
-  };
+  });
 
   useEffect(() => {
     if (returnToTablesToken > 0) selectAdminOrderMode('table');
@@ -377,7 +407,9 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     table: browsingTables ? null : selectedTable?.id || null,
     dialog: navigationDialog,
     item: navigationDialog === 'weight' ? weightModalItem?.id : navigationDialog === 'size' ? sizeModalItem?.id : null,
-  }, state => {
+  }, (state, current) => {
+    if (isOrderBackToMenu(current, state)) return guardOrderLeave(() => setBrowsingTables(true));
+    const restore = () => {
     if (state.table && selectedTable?.id !== state.table) {
       const table = tables.find(table => table.id === state.table);
       if (!table) { setBrowsingTables(true); return; }
@@ -397,7 +429,11 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     setWeightModalItem(state.dialog === 'weight' ? activeOrder?.items?.find(item => item.id === state.item) || null : null);
     const restored = state.dialog === 'size' && activeOrder?.items?.find(item => item.id === state.item);
     setSizeModalItem(restored ? { ...restored, orderId: activeOrder.id, version: activeOrder.version } : null);
-  }, () => !weightSaveLock.current && !savingSize && !transferLoading && !mutationQueueRef.current.pending);
+    };
+    if (!browsingTablesRef.current && (state.browsing || state.tab !== activeTab || (state.table && state.table !== selectedTable?.id))) return guardOrderLeave(restore);
+    restore();
+    return true;
+  }, () => !weightSaveLock.current && !savingSize && !savingFee && !sendingToKitchen && !transferLoading && !mutationQueueRef.current.pending);
 
   // Load active order for selected table (accepts table object or table id)
   const fetchTableActiveOrder = async (tblOrId) => {
@@ -600,20 +636,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
             return existing ? prev.map((o) => o.id === updated.id ? updated : o) : [...prev, updated];
           });
         }
-        if (eventTableId) {
-          setTables((prev) =>
-            prev.map((t) => {
-              if (t.id !== eventTableId) return t;
-              return {
-                ...t,
-                status: isCancelled ? 'available' : 'occupied',
-                is_occupied: !isCancelled,
-                ...(event.order && 'precheck_locked' in event.order
-                  ? { precheck_locked: event.order.precheck_locked, precheck_at: event.order.precheck_at } : {}),
-              };
-            })
-          );
-        }
+        // usePosData applies committed totals/versions directly to table cards.
         if (orderType === 'table' && selectedTable && eventTableId === selectedTable.id) {
           if (event.order) {
             if (isCancelled) {
@@ -774,7 +797,8 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
         chosen => handleQtyChange(item, delta, unsentOnly, chosen));
       return;
     }
-    queueIntent({ kind: 'delta', cancelledSent, isTakeaway: !!current.is_takeaway, guestNumber: current.guest_number || 1, note: current.special_note || null, itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly, reason: cancelledSent ? reason : null });
+    if (delta < 0) dishRemovalVisualRef.current?.hold(current.id);
+    queueIntent({ kind: 'delta', cancelledSent, dishName: getDishName(allItems.find(entry => entry.id === current.menu_item_id) || { name: current.menu_item_name }), isTakeaway: !!current.is_takeaway, guestNumber: current.guest_number || 1, note: current.special_note || null, itemId: current.id, menuId: current.menu_item_id, delta, unsentOnly, reason: cancelledSent ? reason : null });
   };
 
   // Delete item from order — Darhol ekrandan olib tashlaydi
@@ -793,7 +817,8 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     const orderId = activeOrder.id;
     const scope = selectionKey;
 
-    // 1. Darhol ekrandan o'chiramiz (0ms javob)
+    dishRemovalVisualRef.current?.hold(itemId);
+    // Update totals immediately; the visual copy stays until the server confirms.
     setActiveOrder((prev) => {
       if (!prev) return null;
       const filtered = (prev.items || []).filter((i) => i.id !== itemId);
@@ -831,11 +856,17 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
           }
           return updated;
         });
-      await orderQueueRef.current;
+      const saved = await orderQueueRef.current;
+      syncSavedOrder(saved);
+      if (selectionKeyRef.current === scope) {
+        dishRemovalVisualRef.current?.confirm(item.id);
+        setDishChange({ scope, itemId: item.id, name: getDishName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }), quantity: item.quantity });
+      }
       if (selectionKeyRef.current === scope && kitchenSentQuantity(item) > 0) {
         setKitchenEditNotice({ scope, message: 'Taom bekor qilindi. Oshxonaga og‘zaki xabar bering.' });
       }
     } catch (err) {
+      if (selectionKeyRef.current === scope) dishRemovalVisualRef.current?.releasePending();
       const errMsg = err?.message || "Taomni o'chirishda xatolik yuz berdi";
       if (typeof errMsg === 'string' && errMsg.toLowerCase().includes('topilmadi')) {
         return;
@@ -1148,22 +1179,29 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     }
     const scope = selectionKey;
     portionSaveLock.current = true;
+    if (quantity < sizeModalItem.quantity) dishRemovalVisualRef.current?.hold(id);
     setSavingSize(true);
     try {
       await orderQueueRef.current;
       const updated = await api.patch(`/orders/${orderId}/items/${id}/quantity`, {
         quantity, expected_version: version, expected_amount: amount, ...(reason || {}),
       });
+      syncSavedOrder(updated);
       if (selectionKeyRef.current === scope && activeOrderRef.current?.id === orderId) {
         const next = latestOrder(activeOrderRef.current, updated);
         activeOrderRef.current = next;
         setActiveOrder(next);
+        if (quantity < sizeModalItem.quantity) {
+          dishRemovalVisualRef.current?.confirm(sizeModalItem.id);
+          setDishChange({ scope, itemId: sizeModalItem.id, name: getDishName(allItems.find(entry => entry.id === sizeModalItem.menu_item_id) || { name: sizeModalItem.menu_item_name }), quantity: roundPortion(sizeModalItem.quantity - quantity) });
+        }
         if (quantity < kitchenSentQuantity(sizeModalItem)) {
           setKitchenEditNotice({ scope, message: 'Taom kamaytirildi. Oshxonaga og‘zaki xabar bering.' });
         }
         setSizeModalItem(null);
       }
     } catch (err) {
+      dishRemovalVisualRef.current?.releasePending();
       showToast(err.message || label('Xatolik'), 'urgent');
       if (err.status === 409 && selectionKeyRef.current === scope) {
         setSizeModalItem(null);
@@ -1295,14 +1333,18 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   const displayedItems = searchItemQuery.trim()
     ? allItems.filter(
       (i) =>
-        getLocalizedName(i).toLowerCase().includes(searchItemQuery.toLowerCase()) || (i.name && i.name.toLowerCase().includes(searchItemQuery.toLowerCase())) ||
+        getDishName(i).toLowerCase().includes(searchItemQuery.toLowerCase()) || (i.name && i.name.toLowerCase().includes(searchItemQuery.toLowerCase())) ||
         (i.name_cyrillic && i.name_cyrillic.toLowerCase().includes(searchItemQuery.toLowerCase()))
     )
     : activeCategory?.items
       ? activeCategory.items
       : allItems;
 
-  const openTable = async table => {
+  const openTable = async (table, leavingApproved = false) => {
+    if (!leavingApproved && !browsingTablesRef.current && table.id !== selectedTable?.id) {
+      guardOrderLeave(() => openTable(table, true));
+      return;
+    }
     if (mutationQueueRef.current.pending || openingTableLock.current) return;
     openingTableLock.current = true; setOpeningTableId(table.id);
     try {
@@ -1329,7 +1371,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
   };
 
   // Actions the screens call, so a screen never touches the queue, money or the kitchen itself.
-  const goToTables = () => { setActiveTab('pos'); setOrderType('table'); setBrowsingTables(true); };
+  const goToTables = () => guardOrderLeave(() => { setActiveTab('pos'); setOrderType('table'); setBrowsingTables(true); });
   const retryQueue = () => mutationQueueRef.current.retry();
   const discardQueue = () => {
     mutationQueueRef.current.discard();
@@ -1384,27 +1426,27 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     try { const fresh = await api.get(`/orders/${order.id}`); if (selectionKeyRef.current === scope && latestRequestIdRef.current === request) { setActiveOrder(fresh); setCustomerName(fresh.customer_name || ''); setCustomerPhone(fresh.customer_phone || ''); setDeliveryAddress(fresh.delivery_address || ''); setShowOrderPicker(false); } }
     catch (error) { showToast(error.message, 'urgent'); }
   };
-  const pickTableFromBrowser = table => {
+  const pickTableFromBrowser = table => guardOrderLeave(() => {
     if (useAdminOrderModes && mutationQueueRef.current.pending) return;
     latestRequestIdRef.current += 1; selectionKeyRef.current = `table:${table.id}`;
     setActiveOrder(null); setSelectedTable(table); setShowTableBrowser(false); setMobileTab('menu');
     if (selectedTable?.id === table.id) fetchTableActiveOrder(table);
-  };
+  });
   const setWeightInput = (field, value) => {
     const values = convertWeightedInput(weightModalItem, field, value);
     setWeightEditedField(field); setPriceValue(values.price); setWeightValue(values.weight);
   };
 
   Object.assign(ctx, { 
-    activeOrder, activeOrderRef, browsingTablesRef, feeSaveLock, fetchTableActiveOrder, fetchVersionRef, label,
+    activeOrder, activeOrderRef, browsingTablesRef, feeSaveLock, fetchTableActiveOrder, fetchVersionRef, label, getLocationName,
     latestRequestIdRef, loadInitialData, modeSwitchBusy, mountedRef, mutationQueueRef, orderQueueRef, orderType,
     playChime, restaurantId, selectedTable, selectionKey, selectionKeyRef, sendingToKitchen, setActiveOrder,
-    setBrowsingTables, setOrderLoading, setOrders, setSelectedTable, setTables, showToast, soundEnabled, tables,
-    ui, useAdminOrderModes, user, waiterMenuTools,
+    setBrowsingTables, setOrderLoading, setOrders, setSelectedTable, setTables, setKitchenEditNotice, showToast, soundEnabled, tables,
+    ui, useAdminOrderModes, user, waiterMenuTools, kitchenNote, setKitchenNote,
    });
   return { 
     activeCategory, activeOrder, activeTab, allItems, browsingCounterOrders, browsingTables, calls, canCheckout,
-    cancelReasons, cancelledItems, cancelRequest, closeCancelReason, confirmCancelReason, loadCancelReasons,
+    cancelReasons, cancelledItems, dishRemovalVisualRef, dishChange: dishChange?.scope === selectionKey ? dishChange : null, cancelRequest, closeCancelReason, confirmCancelReason, loadCancelReasons,
     canPrintPrecheck, dishComments, dishCommentsFor, loadDishComments, unsentDishCount,
     setTakeawayMode, takeawayMode, toggleItemTakeaway,
     activeGuest, addGuest, guestCount, guestTab, moveItemGuest, pickGuest,
@@ -1416,7 +1458,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     categories, changeOrderType, checkoutModalOpen, compactMenu, connected, createCounterOrder,
     customerDetailsOpen, customerDialogRef, customerName, customerPhone, deliveryAddress, discardQueue,
     displayedItems, draftDeliveryFee, editQuantity, feeEditor, feeError, feeMode, feeValue, freshCount,
-    getLocalizedName, goToTables, handleAddItem, handleCheckoutPaid, handleDeleteItem, handleDeliverOrder,
+    getCategoryName, getDishName, getLocationName, goToTables, guardOrderLeave, leaveRequest, closeLeaveRequest, leaveWithoutSending, sendBeforeLeaving, handleAddItem, handleCheckoutPaid, handleDeleteItem, handleDeliverOrder,
     cancelPrecheck, cancellingPrecheck, handleMergeAccounts, handlePrintBill, handleQtyChange, handleResolveCall, handleSaveNotes, handleSavePortion,
     handleSaveWeight, handleSendToKitchen, handleTransferTable, helping, insideAdminOrder, isPriced, isPrivileged,
     kitchenEditNotice, kitchenNote, kitchenNoteModalOpen, kitchenSendSuccess, label, loadError, loadInitialData,
@@ -1426,7 +1468,7 @@ export function useWaiterPos({ showModeSwitch: propShowModeSwitch, canCheckout: 
     orders, pickCounterOrder, pickTableFromBrowser, priceValue, printingBill, readyOrders, receiptChoice,
     receiptModalOpen, receiptModalTitle, reloadActiveOrder, restaurantId, retryQueue, saveAccountFee, savingFee,
     savingSize, savingWeight, searchItemQuery, selectAdminOrderMode, selectCategory, selectedTable, selectedZone,
-    selectionKey, sendingToKitchen, setActiveTab, setBrowsingTables, setCheckoutModalOpen, setCustomerDetailsOpen,
+    selectionKey, sendingToKitchen, setActiveTab: next => guardOrderLeave(() => setActiveTab(next)), setBrowsingTables, setCheckoutModalOpen, setCustomerDetailsOpen,
     setCustomerName, setCustomerPhone, setDeliveryAddress, setFeeEditor, setFeeMode, setFeeValue, setKitchenNote,
     setKitchenNoteModalOpen, setMenuCategoriesOpen, setMergePreview, setMobileTab, setOrderSearch,
     setReceiptChoice, setReceiptModalOpen, setSearchItemQuery, setSelectedZone, setShowOccupiedTables,

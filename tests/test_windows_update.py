@@ -222,7 +222,8 @@ class RepositoryFixture(unittest.TestCase):
         parent_env = {
             **os.environ,
             'SQLITE_DB_PATH': str(self.db), 'BACKUP_DIR': str(self.root/'backups'),
-            'BACKUP_EXTRA_DIR': str(self.base/'external-backups')
+            'BACKUP_EXTRA_DIR': str(self.base/'external-backups'),
+            'REDIS_URL': 'redis://127.0.0.1:19999/0', 'SERVER_WORKERS': '4'
         }
         # Whole-environment restoration on Windows can drop empty Git config values.
         with patch.object(os, 'environ', parent_env), patch.object(update.subprocess, 'Popen') as launch, patch.object(update, 'health', return_value=True), \
@@ -237,6 +238,12 @@ class RepositoryFixture(unittest.TestCase):
                 self.assertEqual(env['SYNC_DATABASE_URL'], 'sqlite:///' + probe.as_posix())
                 self.assertEqual(env['BACKUP_DIR'], str(instance.work / 'smoke-backups'))
                 self.assertEqual(env['BACKUP_EXTRA_DIR'], '')
+                self.assertEqual(env['REDIS_URL'], '')
+                self.assertEqual(env['SERVER_WORKERS'], '1')
+                self.assertEqual(env['PRINTER_STATUS_POLL_SECONDS'], '0')
+                runner = (instance.work / 'smoke_runner.py').read_text(encoding='utf-8')
+                self.assertIn('maintenance.maintenance_loop = no_loop', runner)
+                self.assertIn('automatic_shifts.automatic_shift_loop = no_loop', runner)
 
     def exercise_apply(self, failure=None):
         instance = self.updater()

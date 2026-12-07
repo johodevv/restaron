@@ -36,6 +36,21 @@ test('card colour: пречек orange, mine in the accent, another waiter soft'
   assert.deepEqual(tableWaiterNames(tables[1], now), []);
 });
 
+test('zone filters combine with mine/free, retain navigation, and search across zones', () => {
+  const room = tableScreen(tables, { zone: 'Диван', scope: 'mine', userId: 7, now });
+  assert.deepEqual(room.groups.flatMap(group => group.items.map(item => item.id)), [1, 4]);
+  assert.deepEqual(room.zones.map(entry => [entry.value, entry.count]), [['Диван', 4], ['Зал', 1], ['__nozone__', 1]]);
+  assert.equal(room.zone, 'Диван');
+  const empty = tableScreen(tables, { zone: 'Зал', scope: 'available', userId: 7, now });
+  assert.deepEqual(empty.groups, []);
+  assert.equal(empty.zones.length, 3);
+  assert.deepEqual(tableScreen(tables, { zone: '__nozone__', now }).groups[0].items.map(item => item.id), [6]);
+  assert.equal(tableScreen(tables, { zone: 'removed', now }).zone, '');
+  const search = tableScreen(tables, { zone: 'Диван', scope: 'mine', userId: 7, query: '5', now });
+  assert.deepEqual(search.groups.flatMap(group => group.items.map(item => item.id)), [5]);
+  assert.equal(search.zone, 'Диван'); // closing search returns to the chosen zone
+});
+
 test('«Смена» adds up the open bills of my tables', () => {
   assert.deepEqual(shiftSummary(tables, 7, now), { openTotal: 368200, mine: 2, occupied: 3, total: 6 });
 });

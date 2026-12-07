@@ -5,15 +5,18 @@ import { useWebSocket } from '../../context/WebSocketContext';
 import {useReportPeriod} from './reports/ReportPeriodContext';
 
 const pageSize = 100;
-export default function KitchenCancellationsTab({ restaurantId }) {
+export default function KitchenCancellationsTab({ restaurantId, reportPeriod, onRefresh }) {
   const ui = useUiLabel();
   const { addEventListener } = useWebSocket();
-  const period=useReportPeriod();
+  const sharedPeriod=useReportPeriod();
+  const period=reportPeriod || sharedPeriod;
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const refresh = () => onRefresh ? onRefresh() : setRevision(value => value + 1);
   useEffect(() => {
+    if (period.shared && !period.range) { setRows([]); setLoading(false); setError(''); return; }
     let disposed = false;
     setLoading(true); setError('');
     async function load() {
@@ -36,13 +39,14 @@ export default function KitchenCancellationsTab({ restaurantId }) {
     setRows([]);
     load();
     return () => { disposed = true; };
-  }, [restaurantId, period.shared, revision, period.range.from,period.range.to,period.revision]);
+  }, [restaurantId, period.shared, revision, period.range?.from,period.range?.to,period.revision]);
   useEffect(() => {
-    const refresh = () => setRevision(value => value + 1);
+    const refresh = () => onRefresh ? onRefresh() : setRevision(value => value + 1);
     const unsubscribe = addEventListener('kitchen_item_cancelled', refresh);
     window.addEventListener('restaron:ws-open', refresh);
     return () => { unsubscribe(); window.removeEventListener('restaron:ws-open', refresh); };
-  }, [addEventListener]);
+  }, [addEventListener, onRefresh]);
+  if (period.shared && !period.range) return null;
   const days = new Map();
   for (const row of rows) {
     const day = new Date(row.created_at).toLocaleDateString('uz-UZ', {timeZone:'Asia/Tashkent'});
@@ -56,7 +60,7 @@ export default function KitchenCancellationsTab({ restaurantId }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-bold">{ui("Taom bekor qilishlar")}</h2>
         <p className="text-sm text-slate-400">{ui("Ofitsiantlar oshxonaga yuborilgan taomni o‘chirgan yoki kamaytirgan holatlar.")}</p></div>
-      <button type="button" onClick={() => setRevision(value => value + 1)} className="min-h-[44px] px-4 rounded-xl border border-slate-600">{ui("Yangilash")}</button>
+      <button type="button" onClick={refresh} className="min-h-[44px] px-4 rounded-xl border border-slate-600">{ui("Yangilash")}</button>
     </div>
     {error && <p role="alert" className="text-red-300">{ui(error)}</p>}
     {loading && <p role="status">{ui("Yuklanmoqda...")}</p>}

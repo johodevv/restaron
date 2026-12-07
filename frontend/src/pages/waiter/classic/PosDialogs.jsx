@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 
 import PortionPriceDialog from '../../../components/PortionPriceDialog';
 import { createPortal } from 'react-dom';
@@ -14,6 +15,7 @@ import CancelReasonDialog from './CancelReasonDialog';
 
 /** Every dialog of the order screen; each one opens from pos state. */
 export default function PosDialogs({ pos }) {
+  const { getLocationName } = useLanguage();
   const { activeOrder, canCheckout, checkoutModalOpen, customerDetailsOpen, customerDialogRef, customerName, customerPhone, deliveryAddress, handleCheckoutPaid, handleSaveNotes, handleSavePortion, kitchenNote, kitchenNoteModalOpen, label, loading, mutationStatus, orderPickerRef, orderSearch, orderType, orders, pickCounterOrder, pickTableFromBrowser, receiptChoice, receiptModalOpen, receiptModalTitle, restaurantId, savingSize, selectedTable, selectedZone, setCheckoutModalOpen, setCustomerDetailsOpen, setCustomerName, setCustomerPhone, setDeliveryAddress, setKitchenNote, setKitchenNoteModalOpen, setOrderSearch, setReceiptChoice, setReceiptModalOpen, setSelectedZone, setShowOccupiedTables, setShowOrderPicker, setShowTableBrowser, setSizeModalItem, showOccupiedTables, showOrderPicker, showTableBrowser, showToast, sizeModalItem, startCounterOrderDraft, tableCardActions, tablePickerRef, tables, thermalPrintDocument, thermalReceiptText, useAdminOrderModes } = pos;
   return (
     <>
@@ -102,7 +104,7 @@ export default function PosDialogs({ pos }) {
           isOpen={checkoutModalOpen}
           onClose={() => setCheckoutModalOpen(false)}
           order={activeOrder}
-          tableLabel={selectedTable ? tableDisplayName(selectedTable, label) : label('Stol buyurtmasi')}
+          tableLabel={selectedTable ? tableDisplayName(selectedTable, label, getLocationName) : label('Stol buyurtmasi')}
           onPaid={handleCheckoutPaid}
         />
       )}

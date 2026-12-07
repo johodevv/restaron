@@ -1,17 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import { useLanguage } from '../../../context/LanguageContext';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Lock, Search, X } from 'lucide-react';
-import { tableDisplayName } from '../../../utils/tableDirectory';
+import { NO_ZONE, tableDisplayName } from '../../../utils/tableDirectory';
 import { ConnectionButton, IconButton, ModeButton, Pills, useNow } from './AliposFrame';
 import { dayMonth, durationText, isBusy, money, tableKind, tableScreen, tableWaiterNames } from './tableModel';
 
 /** Stollar: Мои / Все / Свободные, grouped by zone. Tapping a table opens its bill, or the menu if it is free. */
-export default function TablesScreen({ pos, mode, onToggleMode, asList }) {
+export default function TablesScreen({ pos, mode, onToggleMode, asList, zone = '', onZone }) {
+  const { getLocationName } = useLanguage();
   const { calls, label, loading, mutationStatus, openTable, openingTableId, readyOrders, setActiveTab, setMobileTab, setTableScope, tableScope, tables, ui, user } = pos;
   const now = useNow();
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  const scrollRef = useRef(null);
   const scope = tableScope === 'mine' || tableScope === 'available' ? tableScope : 'all';
-  const screen = useMemo(() => tableScreen(tables, { scope, userId: user?.id, now, query }), [tables, scope, user?.id, now, query]);
+  const screen = useMemo(() => tableScreen(tables, { scope, zone, userId: user?.id, now, query }), [tables, scope, zone, user?.id, now, query]);
+  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [zone, scope, query]);
   const name = user?.full_name ? label(user.full_name) : user?.username || label('Ofitsiant');
   const notices = calls.length + readyOrders.length;
   const closeSearch = () => { setSearching(false); setQuery(''); };
@@ -45,9 +49,15 @@ export default function TablesScreen({ pos, mode, onToggleMode, asList }) {
       { value: 'all', text: label('Hammasi'), count: screen.counts.all },
       { value: 'available', text: label('Bo‘shlar'), count: screen.counts.available },
     ]} />
-    <div className="ap-scroll" data-testid="ap-tables">
-      {screen.groups.map(group => <section key={group.value} aria-label={label(group.label)}>
-        <h2 className="ap-zone">{label(group.label)}</h2>
+    {!screen.searching && screen.zones.length > 0 && <Pills className="ap-pills ap-pills--zones" label={label('Zonalar')}
+      data-testid="table-zone-filters" value={screen.zone} onChange={onZone} items={[
+        { value: '', text: label('Barcha zonalar'), count: screen.counts.all },
+        ...screen.zones.map(entry => ({ value: entry.value,
+          text: entry.value === NO_ZONE ? label(entry.label) : getLocationName(entry.label), count: entry.count })),
+      ]} />}
+    <div ref={scrollRef} className="ap-scroll" data-testid="ap-tables">
+      {screen.groups.map(group => <section key={group.value} aria-label={getLocationName(group.label)}>
+        <h2 className="ap-zone">{getLocationName(group.label)}</h2>
         <div className={asList ? 'ap-list' : 'ap-grid'}>
           {group.items.map(table => <TableCard key={table.id} table={table} kind={tableKind(table, screen.mineIds)} now={now} label={label}
             userId={user?.id} opening={openingTableId === table.id} disabled={mutationStatus.pending > 0 || openingTableId != null} onOpen={open} />)}
@@ -59,6 +69,7 @@ export default function TablesScreen({ pos, mode, onToggleMode, asList }) {
 }
 
 function TableCard({ table, kind, now, label, userId, opening, disabled, onOpen }) {
+  const { getLocationName } = useLanguage();
   const busy = isBusy(table);
   const names = tableWaiterNames(table, now);
   const who = busy && table.assigned_waiter_id === userId ? label('Mening stolim')
@@ -67,7 +78,7 @@ function TableCard({ table, kind, now, label, userId, opening, disabled, onOpen 
   return <button type="button" className={`ap-table ap-table--${kind}`} data-table-id={table.id} data-kind={kind}
     disabled={kind === 'maintenance' || disabled} onClick={() => onOpen(table)}>
     <span className="ap-table-top">
-      <b>{tableDisplayName(table, label)}</b>
+      <b>{tableDisplayName(table, label, getLocationName)}</b>
       {busy && table.open_orders_count > 1 && <span className="ap-badge" data-testid="table-orders-count">{label('{0} ta buyurtma').replace('{0}', table.open_orders_count)}</span>}
     </span>
     {busy ? <>

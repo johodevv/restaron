@@ -38,8 +38,8 @@ export const BookingModal = ({
   appearance = 'default',
 }) => {
   const ui = useUiLabel();
-  const { lang } = useLanguage();
-  const displayName = table => tableDisplayName(table, text => posLabel(text, lang));
+  const { lang, getLocationName } = useLanguage();
+  const displayName = table => tableDisplayName(table, text => posLabel(text, lang), getLocationName);
   const [selectedTableId, setSelectedTableId] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');

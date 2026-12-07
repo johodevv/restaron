@@ -10,6 +10,25 @@ from app.models.audit_log import AuditLog
 pytestmark = pytest.mark.anyio
 
 
+async def test_archive_keeps_three_year_old_receipts_accessible_without_date_filters(env):
+    rid, req, _ = env
+    stamps = [datetime(2023, 12, 7, tzinfo=timezone.utc), datetime(2026, 12, 6, tzinfo=timezone.utc)]
+    async with AsyncSessionLocal() as db:
+        for i, stamp in enumerate(stamps):
+            db.add(ReceiptArchive(restaurant_id=rid, receipt_number=f'KEPT-{i}', raw_text=f'Unchanged {i}',
+                receipt_type='final_bill', payment_method='cash', created_at=stamp))
+        await db.commit()
+    response = await req('GET', f'/receipts/?restaurant_id={rid}')
+    assert response.status_code == 200, response.text
+    assert [row['receipt_number'] for row in response.json()] == ['KEPT-1', 'KEPT-0']
+    old = response.json()[1]
+    detail = await req('GET', f"/receipts/{old['id']}")
+    assert detail.status_code == 200
+    assert detail.json()['raw_text'] == 'Unchanged 0'
+    filtered = await req('GET', f'/receipts/?restaurant_id={rid}&from_day=2023-12-07&to_day=2023-12-07')
+    assert [row['receipt_number'] for row in filtered.json()] == ['KEPT-0']
+
+
 async def test_archive_days_use_tashkent_midnight_and_inclusive_end_day(env):
     rid, req, _ = env
     async with AsyncSessionLocal() as db:

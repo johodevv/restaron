@@ -2,7 +2,7 @@
 from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass, asdict
-from time import perf_counter
+from time import perf_counter, time
 from uuid import uuid4
 from sqlalchemy import event
 from sqlalchemy.pool import AsyncAdaptedQueuePool
@@ -124,6 +124,9 @@ class RequestTimingMiddleware:
                 row = record(message['status'])
                 headers = list(message.get('headers', []))
                 headers.append((b'x-request-id', request_id.encode()))
+                # Explicit origin time: a proxy's Date header can use a different
+                # clock. Staff timers must share the clock that created orders.
+                headers.append((b'x-restaron-time', str(round(time() * 1000)).encode()))
                 if self.detailed_headers and row:
                     values = ', '.join(f'{key};dur={row[key]:.3f}' for key in
                         ('elapsed_ms', 'sql_ms', 'gate_ms', 'gate_hold_ms', 'connection_ms', 'transaction_ms', 'session_ms', 'commit_ms', 'tenant_lock_ms'))

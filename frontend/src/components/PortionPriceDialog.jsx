@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
 import { X } from 'lucide-react';
 import { portionPrice, portionText } from '../utils/portionPrice';
 import { isGramsEntry, isMassUnit, kilogramText } from '../utils/weightedItem';
 
 export default function PortionPriceDialog({ item, label, saving, onSave, onClose }) {
+  const { getDishName } = useLanguage();
   const [field, setField] = useState('quantity');
   const [input, setInput] = useState(portionText(item.quantity));
   // Dishes sold by the kilogram accept grams too: "1450" is 1.450 kg.
@@ -20,7 +22,7 @@ export default function PortionPriceDialog({ item, label, saving, onSave, onClos
         className="scrollable-dialog bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl"
         onSubmit={event => { event.preventDefault(); if (result && !saving) onSave(result); }}>
         <div className="flex items-center justify-between">
-          <div><h3 id="portion-title" className="font-black text-white">{item.menu_item_name}</h3>
+          <div><h3 id="portion-title" className="font-black text-white">{getDishName(item.menu_item_name)}</h3>
             <p className="text-sm text-slate-400">{label('Narxi')}: {item.unit_price.toLocaleString()} {label('so‘m')}</p></div>
           <button type="button" aria-label={label('Yopish')} disabled={saving} onClick={onClose} className="p-3"><X size={20}/></button>
         </div>

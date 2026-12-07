@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppDialogHost from './components/AppDialog';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './context/LanguageContext';
 // Local @fontsource offline fonts
@@ -35,15 +35,20 @@ document.addEventListener('contextmenu', event => {
 });
 registerServiceWorker();
 
+function AccountLanguageProvider({ children }) {
+  const { user } = useAuth();
+  return <LanguageProvider user={user}>{children}</LanguageProvider>;
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
       <AuthProvider>
         <ThemeProvider>
-          <LanguageProvider>
+          <AccountLanguageProvider>
             <App />
             <AppDialogHost />
-          </LanguageProvider>
+          </AccountLanguageProvider>
         </ThemeProvider>
       </AuthProvider>
     </ErrorBoundary>

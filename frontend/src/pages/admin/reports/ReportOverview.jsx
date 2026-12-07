@@ -1,3 +1,4 @@
+import { visibleReportWarnings } from './reportWarnings';
 import { ChevronRight, ArrowLeft } from 'lucide-react';
 import SalesTimeline from './SalesTimeline';
 import { useUiLabel } from '../../../context/LanguageContext';
@@ -106,9 +107,9 @@ export default function ReportOverview({restaurantId,canSave}) {
     <button type="button" className="flex items-center gap-2 min-h-[44px] font-semibold" onClick={()=>showReport('summary')}>
       {ui('Saqlangan hisobotlar va yuklab olish')} <ChevronRight size={18}/>
     </button>
-    {data.current.warnings.length>0 && <details className="text-sm text-theme-muted">
-      <summary className="cursor-pointer">{ui('Ma’lumot to‘liqligi haqida (')}{data.current.warnings.length})</summary>
-      {data.current.warnings.map(w=><p key={w} className="mt-1">{ui(w)}</p>)}
+    {visibleReportWarnings(data.current.warnings).length>0 && <details className="text-sm text-theme-muted">
+      <summary className="cursor-pointer">{ui('Ma’lumot to‘liqligi haqida (')}{visibleReportWarnings(data.current.warnings).length})</summary>
+      {visibleReportWarnings(data.current.warnings).map(w=><p key={w} className="mt-1">{ui(w)}</p>)}
     </details>}
     {ids && <ReportOrdersDialog ids={ids} onClose={()=>setIds(null)}/>}
   </section></>;

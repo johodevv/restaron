@@ -4,6 +4,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.core.timeutil import uz_day_bounds_utc
+from app.core.shift_clock import shift_start
 from sqlalchemy.orm import selectinload
 from app.core.transactions import lock_rows
 from app.models.receipt import ReceiptArchive, ShiftReport
@@ -18,7 +19,7 @@ class ShiftReportService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def create_shift_report(self, payload: ShiftReportCreate, current_user: User=None):
+    async def create_shift_report(self, payload: ShiftReportCreate, current_user: User=None, *, automatic=False, now=None):
         """
         X-Report: Joriy smenadagi oraliq hisobot
         Z-Report: Kunlik kassani yopish va Z-hisobot chekini chiqarish
@@ -59,9 +60,8 @@ class ShiftReportService:
             .order_by(ShiftReport.created_at.desc())
         )
         prev_shift = last_z.scalars().first()
-        start_today_utc, _ = uz_day_bounds_utc()
-        opened_at = prev_shift.closed_at if prev_shift else start_today_utc
-        now_dt = datetime.now(timezone.utc)
+        now_dt = now or datetime.now(timezone.utc)
+        opened_at = shift_start(restaurant, prev_shift.closed_at if prev_shift else None, now_dt)
 
         # Smena soni
         shift_count_res = await db.execute(
@@ -140,6 +140,7 @@ class ShiftReportService:
                 Order.status == OrderStatus.PAID,
                 Order.is_paid == True,
                 func.coalesce(Order.closed_at, Order.created_at) >= opened_at,
+                func.coalesce(Order.closed_at, Order.created_at) < now_dt,
             )
         )
         orders = orders_res.scalars().all()
@@ -147,7 +148,7 @@ class ShiftReportService:
         total_orders = len(orders)
         from app.core.deposits import extra_cash_in_range
         deposit_cash, debt_collections = await extra_cash_in_range(db, restaurant_id, opened_at, now_dt)
-        if close_shift and prev_shift and not orders and not deposit_cash and not debt_collections:
+        if close_shift and not automatic and prev_shift and not orders and not deposit_cash and not debt_collections:
             raise HTTPException(409, "Oxirgi Z-hisobotdan keyin yangi pul harakati yo'q")
         total_sales = 0.0
         total_cash = deposit_cash + debt_collections
@@ -285,8 +286,9 @@ class ShiftReportService:
 
         # Smena yopilganda (Z-Report) kassir harakatini Audit Logga qayd qilish
         if close_shift:
+            restaurant.cash_shift_opened_at = now_dt
             from app.core.audit import log_audit_event
-            await log_audit_event(
+            audit_entry = await log_audit_event(
                 db=db,
                 user=current_user,
                 action="shift_closed",
@@ -303,8 +305,11 @@ class ShiftReportService:
                     "total_debt": total_debt,
                     "force_closed": bool(getattr(payload, "force_close", False)),
                     "unpaid_open_orders_count": open_orders_count,
+                    "automatic": automatic,
                 },
             )
+            if audit_entry is None:
+                raise HTTPException(500, 'Smena auditini saqlash amalga oshmadi; smena yopilmadi.')
 
         res = ShiftReportResponse.model_validate(shift_report)
         res.raw_text = raw_text
@@ -361,9 +366,8 @@ class ShiftReportService:
             .order_by(ShiftReport.created_at.desc())
         )
         prev_shift = last_z.scalars().first()
-        start_today_utc, _ = uz_day_bounds_utc()
-        opened_at = prev_shift.closed_at if prev_shift else start_today_utc
         now_dt = datetime.now(timezone.utc)
+        opened_at = shift_start(restaurant, prev_shift.closed_at if prev_shift else None, now_dt)
 
         # Joriy smena raqami
         shift_count_res = await db.execute(

@@ -136,11 +136,16 @@ def test_menu_visibility_migration_preserves_legacy_names_prices_and_categories(
                 'SELECT show_on_customer_menu FROM menu_items WHERE id=2 AND show_on_customer_menu=TRUE').scalar() == 1
             connection.exec_driver_sql('DELETE FROM menu_items WHERE id=2')
             connection.exec_driver_sql('ALTER TABLE menu_items DROP COLUMN show_on_customer_menu')
+            connection.exec_driver_sql('ALTER TABLE menu_items DROP COLUMN show_in_recommendations')
             _sync_schema_migrations(connection)
             _sync_schema_migrations(connection)
             assert connection.exec_driver_sql(
                 'SELECT name, price, show_on_customer_menu FROM menu_items').one() == ('Existing dish', 17000, 1)
             assert connection.exec_driver_sql('SELECT show_on_landing FROM categories').scalar() == 0
+            assert connection.exec_driver_sql('SELECT show_in_recommendations FROM menu_items').scalar() == 0
+            connection.exec_driver_sql('UPDATE menu_items SET show_in_recommendations=TRUE WHERE id=1')
+            _sync_schema_migrations(connection)
+            assert connection.exec_driver_sql('SELECT show_in_recommendations FROM menu_items').scalar() == 1
             assert connection.exec_driver_sql('PRAGMA integrity_check').scalar() == 'ok'
             assert not connection.exec_driver_sql('PRAGMA foreign_key_check').all()
     finally:

@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import React, { useEffect, useRef, useState } from 'react';
 import { Circle, CircleDot, Delete } from 'lucide-react';
 import { kitchenSentQuantity } from '../../../utils/kitchenPermissions';
@@ -31,7 +32,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
 
 /** A weighed dish: the sum or the weight is typed on the keypad, the other is worked out. */
 function WeightSheet({ pos }) {
-  const { activeOrder, handleSaveWeight, label, priceValue, savingWeight, setWeightInput, setWeightModalItem, toggleItemTakeaway, weightDialogRef, weightModalItem: item, weightValue } = pos;
+  const { activeOrder, getDishName, handleSaveWeight, label, priceValue, savingWeight, setWeightInput, setWeightModalItem, toggleItemTakeaway, weightDialogRef, weightModalItem: item, weightValue } = pos;
   // «С собой» can still change while the kitchen does not have the dish.
   const saved = activeOrder?.items?.find(line => line.id === item.id);
   const canMark = saved && !String(saved.id).startsWith('pending:') && kitchenSentQuantity(saved) === 0 && !activeOrder.precheck_locked;
@@ -41,7 +42,7 @@ function WeightSheet({ pos }) {
   const value = field === 'price' ? priceValue : weightValue;
   const type = next => { replace.current = false; setWeightInput(field, next); };
   const close = () => { if (!savingWeight) setWeightModalItem(null); };
-  return <Sheet dialogRef={weightDialogRef} title={item.menu_item_name || label('Taom')} sub={`1 ${unit}: ${money(item.unit_price)} ${label('so‘m')}`} onClose={close} data-testid="ap-weight">
+  return <Sheet dialogRef={weightDialogRef} title={getDishName(item.menu_item_name) || label('Taom')} sub={`1 ${unit}: ${money(item.unit_price)} ${label('so‘m')}`} onClose={close} data-testid="ap-weight">
     {canMark && <TakeawaySwitch label={label} on={Boolean(saved.is_takeaway)} disabled={savingWeight} onToggle={() => toggleItemTakeaway(saved)} />}
     <div className="ap-seg">
       <button type="button" aria-pressed={field === 'price'} disabled={savingWeight} onClick={() => { replace.current = true; setField('price'); }}>{label('Summa')}</button>
@@ -73,7 +74,7 @@ function PortionSheet({ pos }) {
   const { handleSavePortion, label, savingSize, setSizeModalItem, sizeModalItem: item } = pos;
   const [value, setValue] = useState({ field: 'quantity', input: portionText(item.quantity) });
   const result = pickPortion(item, item.unit_price, value.field, value.input, 500);
-  return <Sheet title={item.menu_item_name} sub={`${money(item.unit_price)} ${label('so‘m')}`} closeLabel={label('Yopish')} onClose={() => { if (!savingSize) setSizeModalItem(null); }} data-testid="ap-portion">
+  return <Sheet title={pos.getDishName(item.menu_item_name)} sub={`${money(item.unit_price)} ${label('so‘m')}`} closeLabel={label('Yopish')} onClose={() => { if (!savingSize) setSizeModalItem(null); }} data-testid="ap-portion">
     <QuantityPicker item={item} price={item.unit_price} value={value} onChange={setValue} max={500} disabled={savingSize} label={label} />
     <button type="button" className="ap-btn ap-btn--pri" data-testid="ap-portion-save" disabled={!result || savingSize} onClick={() => handleSavePortion({ quantity: result.quantity, amount: result.amount })}>
       {label(savingSize ? 'Saqlanmoqda...' : 'Saqlash')}
@@ -93,13 +94,14 @@ function NoteSheet({ pos }) {
 
 /** Move the bill to a free table, or add it to the bill of a busy one after seeing the new total. */
 function TransferSheet({ pos }) {
+  const { getLocationName } = useLanguage();
   const { handleMergeAccounts, handleTransferTable, label, mergePreview, selectedTable, setMergePreview, setTransferModalOpen, tables, transferDialogRef, transferLoading } = pos;
   const [targetId, setTargetId] = useState(null);
   const targets = tables.filter(table => table.id !== selectedTable.id && table.status !== 'maintenance');
   const target = targets.find(table => table.id === targetId);
   const close = () => { if (!transferLoading) setTransferModalOpen(false); };
   const row = (text, value) => <p className="ap-sum"><span>{label(text)}</span><b>{value}</b></p>;
-  return <Sheet dialogRef={transferDialogRef} title={label('{0}ni ko‘chirish').replace('{0}', tableDisplayName(selectedTable, label))} onClose={close} closeLabel={label('Yopish')} data-testid="ap-transfer">
+  return <Sheet dialogRef={transferDialogRef} title={label('{0}ni ko‘chirish').replace('{0}', tableDisplayName(selectedTable, label, getLocationName))} onClose={close} closeLabel={label('Yopish')} data-testid="ap-transfer">
     {mergePreview ? <>
       <p className="ap-merge">{mergePreview.source_label} → {mergePreview.target_label}</p>
       <p className="ap-note ap-note--top">{label('Qabul qiluvchi stolning xizmat foizi va ofitsianti qo‘llanadi.')}</p>
@@ -115,7 +117,7 @@ function TransferSheet({ pos }) {
       <TableTargets tables={targets} targetId={targetId} onPick={setTargetId} disabled={transferLoading} label={label} />
       <button type="button" className="ap-btn ap-btn--pri" data-testid="ap-transfer-go" disabled={!target || transferLoading} onClick={() => handleTransferTable(target.id)}>
         {transferLoading ? label('Saqlanmoqda...') : !target ? label('Stol tanlang')
-          : label(isBusy(target) ? 'Hisobga qo‘shish: {0}' : 'Ko‘chirish: {0}').replace('{0}', tableDisplayName(target, label))}
+          : label(isBusy(target) ? 'Hisobga qo‘shish: {0}' : 'Ko‘chirish: {0}').replace('{0}', tableDisplayName(target, label, getLocationName))}
       </button>
     </>}
   </Sheet>;
@@ -123,7 +125,7 @@ function TransferSheet({ pos }) {
 
 /** A dish the kitchen already has is being reduced or removed: why? */
 function CancelSheet({ pos }) {
-  const { allItems, cancelReasons, cancelRequest: { item, cutQuantity, amount }, closeCancelReason, confirmCancelReason, getLocalizedName, label, loadCancelReasons } = pos;
+  const { allItems, cancelReasons, cancelRequest: { item, cutQuantity, amount }, closeCancelReason, confirmCancelReason, getDishName, label, loadCancelReasons } = pos;
   const [chosenId, setChosenId] = useState(null);
   const [comment, setComment] = useState('');
   const commentRef = useRef(null);
@@ -134,7 +136,7 @@ function CancelSheet({ pos }) {
   useEffect(() => {
     if (chosenId && commentRef.current) commentRef.current.scrollIntoView({ block: 'nearest' });
   }, [chosenId]);
-  const name = getLocalizedName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || label('Taom');
+  const name = getDishName(allItems.find(entry => entry.id === item.menu_item_id) || { name: item.menu_item_name }) || label('Taom');
   const sum = amount > 0 ? ` · ${money(amount)}` : '';
   return <Sheet title={label('Taomni bekor qilish')} sub={`${name} · ${portionText(cutQuantity)}×${amount > 0 ? `${sum} ${label('so‘m')}` : ''}`}
     onClose={closeCancelReason} closeLabel={label('Yopish')} data-testid="cancel-reason-dialog">

@@ -179,6 +179,8 @@ def _sync_schema_migrations(sync_conn):
     from app.core.usernames import migrate_username_keys
     migrate_username_keys(sync_conn)
     migrations = {
+        # Additive; rollback can leave the unused nullable anchor in place.
+        "restaurants": [("cash_shift_opened_at", "TIMESTAMP")],
         "idempotency_keys": [("request_hash", "VARCHAR(64)")],
         "shift_reports": [("counted_cash", "FLOAT"), ("opening_cash", "FLOAT"), ("other_cash_in", "FLOAT"),
                           ("other_cash_out", "FLOAT"), ("expected_cash", "FLOAT"), ("cash_difference", "FLOAT"),
@@ -297,6 +299,9 @@ def _sync_schema_migrations(sync_conn):
         ],
         "menu_items": [
             ("show_on_customer_menu", "BOOLEAN NOT NULL DEFAULT TRUE"),
+            # Additive migration: old dishes keep their customer categories.
+            # Rollback: leave this unused column in place when rolling code back.
+            ("show_in_recommendations", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
             ("is_stop_list", "BOOLEAN DEFAULT 0"),
             ("name_cyrillic", "VARCHAR(200)"),

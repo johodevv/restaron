@@ -39,10 +39,10 @@ export default function ClassicWaiterView({ pos, design = 'classic' }) {
       {/* ─── Yuqori panel ──────────────────────────────────────────── */}
       {!insideAdminOrder && (isPrivileged || activeTab !== 'pos') && <WaiterTopBar pos={pos} />}
 
-      {mutationStatus.pending > 0 && <div role={mutationStatus.error ? 'alert' : 'status'} className={`px-3 py-2 text-xs flex flex-wrap items-center gap-2 ${mutationStatus.error ? 'shrink-0 bg-red-950 text-red-200' : 'absolute bottom-16 left-3 z-30 pointer-events-none rounded-lg shadow-lg bg-slate-800 text-slate-200'}`}>
-        <span className="flex-1">{label(mutationStatus.error ? 'Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.' : 'Saqlanmoqda...')}{mutationStatus.error?.message && ` ${label(mutationStatus.error.message)}`}</span>
-        {mutationStatus.error && <><button type="button" className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold" onClick={retryQueue}>{label('Qayta urinish')}</button>
-          <button type="button" className="min-h-[44px] px-3 underline" onClick={discardQueue}>{label('Navbatni bekor qilish')}</button></>}
+      {mutationStatus.error && <div role="alert" className="px-3 py-2 text-xs flex flex-wrap items-center gap-2 shrink-0 bg-red-950 text-red-200">
+        <span className="flex-1">{label('Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.')}{mutationStatus.error.message && ` ${label(mutationStatus.error.message)}`}</span>
+        <button type="button" className="min-h-[44px] px-3 rounded-lg bg-emerald-700 font-bold" onClick={retryQueue}>{label('Qayta urinish')}</button>
+        <button type="button" className="min-h-[44px] px-3 underline" onClick={discardQueue}>{label('Navbatni bekor qilish')}</button>
       </div>}
       {orderReadError && !browsingTables && <div role="alert" className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 bg-red-950 text-red-200 text-xs">
         <span>{label('Hisob yuklanmadi. Taom qo‘shishdan oldin qayta urining.')}</span>

@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import React, { useState } from 'react';
 import { Circle, CircleDot } from 'lucide-react';
 import { useNavigationOverlay } from '../../../hooks/useNavigationOverlay';
@@ -8,6 +9,7 @@ import { cardAmount } from './tillModel';
 
 /** «Отменить заказ»: the whole bill of one table, with a reason from the admin's list. */
 export function TillCancelDialog({ pos, table, onClose }) {
+  const { getLocationName } = useLanguage();
   const { cancelReasons, cancellingOrderId, cancelTableOrder, label, loadCancelReasons } = pos;
   const [chosenId, setChosenId] = useState(null);
   const [comment, setComment] = useState('');
@@ -19,7 +21,7 @@ export function TillCancelDialog({ pos, table, onClose }) {
     // The window stays open if the server refuses (a cashier cannot cancel a bill the kitchen has).
     if (await cancelTableOrder(table, { reason_id: chosen.id, reason_comment: comment.trim() || null })) onClose();
   };
-  return <Sheet center title={label('Buyurtmani bekor qilish')} sub={`${tableDisplayName(table, label)} · ${money(cardAmount(table))} ${label('so‘m')}`}
+  return <Sheet center title={label('Buyurtmani bekor qilish')} sub={`${tableDisplayName(table, label, getLocationName)} · ${money(cardAmount(table))} ${label('so‘m')}`}
     onClose={onClose} closeLabel={label('Yopish')} data-testid="till-cancel-dialog">
     {cancelReasons.length === 0 && <>
       <p className="ap-notice ap-bad">{label('Sabablar ro‘yxati yuklanmadi.')}</p>
@@ -39,21 +41,6 @@ export function TillCancelDialog({ pos, table, onClose }) {
     <div className="ap-two">
       <button type="button" className="ap-btn ap-btn--soft" onClick={onClose}>{label('Orqaga')}</button>
       <button type="button" className="ap-btn ap-btn--danger" data-testid="till-cancel-confirm" disabled={!ready} onClick={confirm}>{label('Buyurtmani bekor qilish')}</button>
-    </div>
-  </Sheet>;
-}
-
-/** The card's ✓ closes the bill as paid in cash at once, so it asks first. */
-export function TillCashDialog({ pos, table, onClose }) {
-  const { label, tableCardActions } = pos;
-  useNavigationOverlay('till-cash', true, open => { if (!open) onClose(); });
-  return <Sheet center title={label('Naqd to‘landi — yopish')} sub={tableDisplayName(table, label)} onClose={onClose} closeLabel={label('Yopish')} data-testid="till-cash-dialog">
-    <p className="till-amount" data-testid="till-cash-amount">{money(cardAmount(table))} {label('so‘m')}</p>
-    <p className="ap-notice">{label('Hisob naqd to‘lov bilan yopiladi.')}</p>
-    <div className="ap-two">
-      <button type="button" className="ap-btn ap-btn--soft" onClick={onClose}>{label('Orqaga')}</button>
-      <button type="button" className="ap-btn ap-btn--pri" data-testid="till-cash-confirm" disabled={tableCardActions?.busyTableId != null}
-        onClick={() => { onClose(); tableCardActions.onCheckout(table); }}>{label('Naqd yopish')}</button>
     </div>
   </Sheet>;
 }

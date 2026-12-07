@@ -9,6 +9,7 @@ export function tashkentDate(now = new Date()) {
 }
 
 export function reportDateRange(preset, now = new Date()) {
+  if (preset === 'all') return { start: '', end: '' };
   const today = tashkentDate(now);
   if (preset === 'today') return { start: today, end: today };
   if (preset === 'this_month') return { start: `${today.slice(0, 8)}01`, end: today };

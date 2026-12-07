@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import React from 'react';
 import { Check, ChevronLeft } from 'lucide-react';
 import { tableDisplayName } from '../../../utils/tableDirectory';
@@ -6,13 +7,14 @@ import { agoText, guestCallNote } from './tableModel';
 
 /** Guests calling a waiter and dishes the kitchen has finished. */
 export default function NotificationsScreen({ pos }) {
-  const { activeTab, allItems, calls, getLocalizedName, handleDeliverOrder, handleResolveCall, label, readyOrders, setActiveTab, ui, user } = pos;
+  const { getLocationName } = useLanguage();
+  const { activeTab, allItems, calls, getDishName, handleDeliverOrder, handleResolveCall, label, readyOrders, setActiveTab, ui, user } = pos;
   const now = useNow();
   const tab = activeTab === 'ready' || user?.role === 'cashier' ? 'ready' : 'calls';
-  const tableName = row => row.table_number != null ? tableDisplayName({ room: row.room, number: row.table_number }, label)
+  const tableName = row => row.table_number != null ? tableDisplayName({ room: row.room, number: row.table_number }, label, getLocationName)
     : `${label('Stol #')}${row.table_id ?? ''}`;
   const dishes = order => (order.items || []).map(item =>
-    `${getLocalizedName(allItems.find(dish => dish.id === item.menu_item_id) || { name: item.menu_item_name }) || ui('Taom')} × ${item.quantity}`).join(', ');
+    `${getDishName(allItems.find(dish => dish.id === item.menu_item_id) || { name: item.menu_item_name }) || ui('Taom')} × ${item.quantity}`).join(', ');
 
   return <>
     <header className="ap-head">

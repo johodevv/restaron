@@ -59,8 +59,8 @@ function Dialog({ title, onClose, children, wide = false }) {
 
 export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanInfo, loading, error, ordersRevision, onQrBaseUrlChange, onRefresh, onCheckout, onPrintBill, onBook }) {
   const ui = useUiLabel();
-  const { lang } = useLanguage();
-  const displayName = table => tableDisplayName(table, text => posLabel(text, lang));
+  const { lang, getLocationName } = useLanguage();
+  const displayName = table => tableDisplayName(table, text => posLabel(text, lang), getLocationName);
   const [query, setQuery] = useState('');
   const [zone, setZone] = useState('');
   const [status, setStatus] = useState('');
@@ -191,8 +191,8 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
       <aside className="table-zone-sidebar">
         <h3 className="table-zone-heading">{ui("Zonalar")}</h3>
         <nav aria-label={ui("Zonalar")} className="table-zone-list">
-          {[{ value: '', label: 'Barcha zonalar', count: directory.active.length }, ...directory.zoneOptions].map(option => <button key={option.value} type="button" aria-label={ui("Zonani tanlash: {0}", ui(option.label))} aria-pressed={zone === option.value} onClick={() => chooseZone(option.value)} className="table-zone-button">
-            <MapPin size={18} aria-hidden="true"/><span className="min-w-0 flex-1"><span className="block font-semibold break-words">{ui(option.label)}</span><span className="table-zone-hint">{option.value ? zoneAvailability.get(option.value) || 0 : [...zoneAvailability.values()].reduce((sum, count) => sum + count, 0)} {ui("ta bo‘sh")}</span></span><span className="table-zone-count">{option.count}</span>
+          {[{ value: '', label: 'Barcha zonalar', count: directory.active.length }, ...directory.zoneOptions].map(option => <button key={option.value} type="button" aria-label={ui("Zonani tanlash: {0}", getLocationName(option.label))} aria-pressed={zone === option.value} onClick={() => chooseZone(option.value)} className="table-zone-button">
+            <MapPin size={18} aria-hidden="true"/><span className="min-w-0 flex-1"><span className="block font-semibold break-words">{getLocationName(option.label)}</span><span className="table-zone-hint">{option.value ? zoneAvailability.get(option.value) || 0 : [...zoneAvailability.values()].reduce((sum, count) => sum + count, 0)} {ui("ta bo‘sh")}</span></span><span className="table-zone-count">{option.count}</span>
           </button>)}
         </nav>
       </aside>
@@ -210,8 +210,8 @@ export default function TablesTab({ tables, zones, restaurantId, qrBaseUrl, lanI
 
     <p className={loading && !tables.length ? 'text-sm text-slate-400' : 'sr-only'} role="status" aria-live="polite">{loading && !tables.length ? ui('Stollar yuklanmoqda…') : ui("{0} ta stol ko‘rsatilmoqda · Raqam bo‘yicha tartiblangan", directory.matches.length)}</p>
     {!loading && !error && directory.groups.length === 0 && <div className="text-center py-12 border border-dashed border-slate-600 rounded-2xl"><Search className="mx-auto text-slate-400 mb-3"/><h3 className="font-semibold text-slate-100">{ui("Stol topilmadi")}</h3><p className="text-sm text-slate-400 mt-1">{ui("Boshqa raqam kiriting yoki filtrlarni tozalang.")}</p><button className={`${button} mt-4`} onClick={() => { setQuery(''); setStatus(''); }}>{ui("Shu zonadagi barcha stollar")}</button></div>}
-    {directory.groups.map(group => <section key={group.value} aria-label={ui(group.label)} className="space-y-3">
-      {!zone && <h3 className="flex items-center gap-2 text-sm font-bold text-slate-100"><MapPin size={16} className="text-slate-400"/>{ui(group.label)}<span className="text-xs font-normal text-slate-400">{group.items.length} {ui("ta stol")}</span></h3>}
+    {directory.groups.map(group => <section key={group.value} aria-label={getLocationName(group.label)} className="space-y-3">
+      {!zone && <h3 className="flex items-center gap-2 text-sm font-bold text-slate-100"><MapPin size={16} className="text-slate-400"/>{getLocationName(group.label)}<span className="text-xs font-normal text-slate-400">{group.items.length} {ui("ta stol")}</span></h3>}
       <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
         {group.items.map(table => { const info = statusInfo(table); const state = tableStatus(table); return <article key={table.id} data-testid={`table-card-${table.id}`} data-status={state} className="table-card min-w-0 flex flex-col rounded-2xl border overflow-hidden">
           <button className="w-full text-left px-3.5 pt-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-primary" onClick={() => { setNotice(null); setSelectedId(table.id); }} aria-label={ui("{0}, {1}. Amallarni ochish", displayName(table), ui(info.label))}>

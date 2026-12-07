@@ -1,4 +1,5 @@
 [
+  ["Kecha", "Вчера", "Yesterday"],
   ["Chek 15 soniyadan beri navbatda. Printer holatini tekshiring.","Чек в очереди уже 15 секунд. Проверьте принтер.","The receipt has been queued for 15 seconds. Check the printer."],
   ["Qurilma oflayn. Wi-Fi yoki mobil internetni tekshiring.", "Устройство вне сети. Проверьте Wi‑Fi или мобильный интернет.", "This device is offline. Check Wi-Fi or mobile data."],
   ["Server belgilangan vaqtda javob bermadi.", "Сервер не ответил вовремя.", "The server did not respond in time."],
@@ -1788,5 +1789,14 @@
   ["Filtr uchun davrning ikkala chegarasi kerak", "Для фильтра нужны обе границы периода", "The filter needs both ends of the period"],
   ["Smena topilmadi", "Смена не найдена", "Shift not found"],
   ["Bu smenaning ochilgan vaqti qayd etilmagan", "Время открытия этой смены не записано", "This shift has no recorded opening time"],
-["Kassaga tushgan naqd (avans va qarz to‘lovlari bilan): {0}", "Получено наличными (с авансами и оплатой долгов): {0}", "Cash received (with deposits and debt payments): {0}"]
+["Kassaga tushgan naqd (avans va qarz to‘lovlari bilan): {0}", "Получено наличными (с авансами и оплатой долгов): {0}", "Cash received (with deposits and debt payments): {0}"],
+  ["Yangi taom yo‘q. Chek avval oshxonaga yuborilgan.", "Новых блюд нет. Чек уже отправлен на кухню.", "No new dishes. The ticket was already sent to the kitchen."],
+  ["Oshxonaga yuborilmagan taomlar bor. Oshxonaga yuborilsinmi?", "Есть блюда, не отправленные на кухню. Отправить их?", "Some dishes have not been sent to the kitchen. Send them now?"],
+  ["Tavsiya etamiz", "Рекомендуем", "We recommend"],
+  ["Tavsiya etamizga qo‘shish: {0}", "Добавить в рекомендации: {0}", "Add to recommendations: {0}"],
+  ["Faqat mijoz menyusidagi “Tavsiya etamiz” kategoriyasi uchun", "Только для раздела «Рекомендуем» в меню клиента", "Only for the customer's We recommend category"],
+  ["Mijoz menyusidagi “Tavsiya etamiz”ga qo‘shilsin", "Показывать в разделе «Рекомендуем» для клиентов", "Show in We recommend for customers"],
+  ["Tavsiya etamiz tanlovi bo‘sh bo‘lmasligi kerak", "Выбор рекомендаций не может быть пустым", "Recommendation selection cannot be empty"],
+  ["Tanlovni saqlab bo‘lmadi", "Не удалось сохранить выбор", "Could not save the selection"],
+  ["Belgilangan taom bosh sahifa va QR menyuda faqat “Tavsiya etamiz”da chiqadi. Yashirish va stop-list sozlamalari ham amal qiladi.", "Выбранное блюдо на главной странице и в QR-меню будет только в разделе «Рекомендуем». Настройки видимости и стоп-лист также действуют.", "The selected dish appears only in We recommend on the home page and QR menu. Visibility and stop-list settings still apply."]
 ]

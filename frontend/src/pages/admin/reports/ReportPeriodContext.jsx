@@ -26,12 +26,12 @@ export function ReportPeriodProvider({children, active}) {
       timer = setTimeout(() => { timer = null; refresh(); }, 1100);
     };
     update();
-    const unsubscribe = addEventListener('order_paid', update);
+    const unsubscribers = ['order_paid', 'shift_closed'].map(type => addEventListener(type, update));
     window.addEventListener('restaron:ws-open', update);
     document.addEventListener('visibilitychange', update);
     const poll = !connected && setInterval(update, 15000);
     return () => {
-      unsubscribe(); clearTimeout(timer); clearInterval(poll);
+      unsubscribers.forEach(unsubscribe => unsubscribe()); clearTimeout(timer); clearInterval(poll);
       window.removeEventListener('restaron:ws-open', update);
       document.removeEventListener('visibilitychange', update);
     };

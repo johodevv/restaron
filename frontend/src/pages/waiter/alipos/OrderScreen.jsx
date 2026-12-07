@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import DishChangeNotice from '../../../components/DishChangeNotice';
+import { useDishRemovalAnimation } from '../../../hooks/useDishRemovalAnimation';
 import { ArrowRightLeft, ChevronDown, ChevronLeft, CupSoda, FilePlus2, Info, Lock, MessageSquare, Minus, MoreHorizontal, Pencil, Plus, Printer, Receipt, Scale, Send, ShoppingBag, Trash2, UserRoundPlus, UtensilsCrossed, X } from 'lucide-react';
 import { useNavigationOverlay } from '../../../hooks/useNavigationOverlay';
 import { canDecreaseOrderItem, canDeleteOrderItem, kitchenSentQuantity } from '../../../utils/kitchenPermissions';
@@ -18,7 +20,8 @@ const useWindow = name => {
 
 /** The order of a table: bills and guests, new and sent dishes, «+ Меню», «На кухню (n)», «⋯» and «Рассчитать». */
 export default function OrderScreen({ pos, title, onExit }) {
-  const { activeOrder, addGuest, allItems, cancelRequest, freshCount, getLocalizedName, guestCount, guestTab, handleSendToKitchen, helping, isPriced, kitchenEditNotice, kitchenNote, kitchenSendSuccess, label, mutationStatus, newOrderMode, orderLoading, orderType, pickGuest, selectionKey, sendingToKitchen, setKitchenNoteModalOpen, setMobileTab, tableOrders, ui, user } = pos;
+  const removal = useDishRemovalAnimation(pos.dishChange, pos.selectionKey, pos.dishRemovalVisualRef);
+  const { activeOrder, addGuest, allItems, cancelRequest, freshCount, getDishName, guestCount, guestTab, handleSendToKitchen, helping, isPriced, kitchenEditNotice, kitchenNote, kitchenSendSuccess, label, mutationStatus, newOrderMode, orderLoading, orderType, pickGuest, selectionKey, sendingToKitchen, setKitchenNoteModalOpen, setMobileTab, tableOrders, ui, user } = pos;
   const [lineId, setLineId] = useState(null);
   const [more, setMore] = useWindow('ap-more');
   const [bill, setBill] = useWindow('ap-bill');
@@ -35,7 +38,7 @@ export default function OrderScreen({ pos, title, onExit }) {
   const line = items.find(item => item.id === lineId);
   const unpriced = items.filter(item => item.is_weighted && !isPriced(item)).length;
   const menuItem = item => allItems.find(entry => entry.id === item.menu_item_id);
-  const nameOf = item => getLocalizedName(menuItem(item) || { name: item.menu_item_name }) || ui('Taom');
+  const nameOf = item => getDishName(menuItem(item) || { name: item.menu_item_name }) || ui('Taom');
   const totals = guestTotals(items);
   const groups = guestView(items, guestCount, guestTab);
   const sumText = value => value > 0 ? money(value) : null;
@@ -73,10 +76,11 @@ export default function OrderScreen({ pos, title, onExit }) {
       <MessageSquare size={16} aria-hidden="true" /><span className={kitchenNote ? 'ap-comment--filled' : ''}>{kitchenNote || label('Buyurtmaga izoh')}</span>
     </button>}
 
-    <div className="ap-scroll" role="region" aria-label={label('Buyurtma taomlari')} data-testid="ap-order">
+    <div {...removal} className="ap-scroll" role="region" aria-label={label('Buyurtma taomlari')} data-testid="ap-order">
+      <DishChangeNotice pos={pos} />
       {orderLoading ? <p className="ap-empty">{label('Yuklanmoqda...')}</p>
         : pending.length ? pending.map((intent, index) => <div key={index} className="ap-line">
-          <span className="ap-line-main"><span className="ap-grow"><b>{getLocalizedName(intent.menu)}</b><em>{label(mutationStatus.error ? 'Xatolik' : 'Saqlanmoqda...')}</em></span></span>
+          <span className="ap-line-main"><span className="ap-grow"><b>{getDishName(intent.menu)}</b><em>{label(mutationStatus.error ? 'Xatolik' : 'Saqlanmoqda...')}</em></span></span>
           <span className="ap-q">{portionText(intent.quantity)}×</span>
         </div>)
           : !items.length ? <p className="ap-empty">{label("Ushbu stolda hali zakaz yo'q")}</p>
@@ -120,7 +124,7 @@ function Line({ item, pos, name, drink, locked, onOpen }) {
   const last = fresh <= 1 && sent === 0;
   const state = fresh === 0 ? [label('Oshxonada'), item.item_time].filter(Boolean).join(' · ')
     : sent > 0 ? label('{0} oshxonada · {1} yangi').replace('{0}', portionText(sent)).replace('{1}', portionText(fresh)) : label('Yangi');
-  return <div className="ap-line" data-testid="ap-line" data-state={fresh === 0 ? 'sent' : 'new'}>
+  return <div className="ap-line" data-testid="ap-line" data-order-item-id={item.id} data-state={fresh === 0 ? 'sent' : 'new'}>
     <button type="button" className="ap-line-main" onClick={onOpen}>
       {fresh === 0 ? <span className="ap-q">{portionText(item.quantity)}×</span> : <span className="ap-thumb"><Icon size={18} aria-hidden="true" /></span>}
       <span className="ap-grow">
@@ -181,7 +185,7 @@ function MoreSheet({ pos, onClose, onBill, onMove }) {
     {atTable && !helping && guestsWithDishes(activeOrder.items).length > 1 && <Action icon={UserRoundPlus} text={label('Mehmonni boshqa stolga ko‘chirish')} data-testid="ap-more-guest" disabled={busy || locked} onClick={() => onMove('guest')} />}
     {!helping && <Action icon={MessageSquare} text={label('Buyurtmaga izoh')} disabled={locked} onClick={then(() => setKitchenNoteModalOpen(true))} />}
     <Action icon={Printer} text={label('Пречек chiqarish')} note={label('Chop etilgandan keyin hisob qulflanadi')} onClick={onBill} />
-    {!helping && freshCount === 0 && <Action icon={Send} text={label('Begunokni qayta chiqarish')} disabled={busy || !activeOrder.items?.length} onClick={then(() => handleSendToKitchen(false))} />}
+    {!helping && freshCount === 0 && <Action icon={Send} text={label('Begunokni qayta chiqarish')} disabled={busy || !activeOrder.items?.length} onClick={then(() => handleSendToKitchen(true))} />}
   </Sheet>;
 }
 

@@ -26,7 +26,7 @@ export const Navbar = ({
 
   const { user, logout } = useAuth();
   const { connected } = useWebSocket();
-  const { lang } = useLanguage();
+  const { lang, getLocationName } = useLanguage();
   const label = text => posLabel(text, lang);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const hasAdminNavigation = user?.role === 'admin' || user?.role === 'cashier';
@@ -60,7 +60,7 @@ export const Navbar = ({
               {tableInfo ? (
                 <div className="text-[11px] text-amber-400 font-bold flex items-center gap-1 whitespace-nowrap">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  {tableDisplayName(tableInfo, label)}
+                  {tableDisplayName(tableInfo, label, getLocationName)}
                   <span className="hidden sm:inline text-[9px] text-theme-muted font-normal underline ml-1">← {label('Boshqa stol')}</span>
                 </div>
               ) : (

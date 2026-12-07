@@ -13,9 +13,9 @@ const closed = pos => Boolean(pos.activeOrder?.precheck_locked) || pos.orderLoad
 
 /** The middle of the till order screen: category tiles → dishes. */
 export default function TillMenu({ pos, state, onState, photos, onTogglePhotos }) {
-  const { activeGuest, activeOrder, categories, getLocalizedName, guestCount, label, setTakeawayMode, takeawayMode, ui } = pos;
+  const { activeGuest, activeOrder, categories, getCategoryName, getDishName, guestCount, label, setTakeawayMode, takeawayMode, ui } = pos;
   const { categoryId, featured, searching, query } = state;
-  const view = menuView(categories, { filter: featured ? 'featured' : 'all', categoryId, query: searching ? query : '', nameOf: getLocalizedName });
+  const view = menuView(categories, { filter: featured ? 'featured' : 'all', categoryId, query: searching ? query : '', nameOf: getDishName });
   const shown = view.mode === 'categories' ? view.tiles : view.dishes;
   const home = () => onState(TILL_MENU_START);
 
@@ -28,7 +28,7 @@ export default function TillMenu({ pos, state, onState, photos, onTogglePhotos }
         ? <label className="till-search till-grow"><input type="search" autoFocus value={query} onChange={event => onState({ query: event.target.value })}
           placeholder={label('Taom qidirish...')} aria-label={label('Taom qidirish...')} />
           {query && <button type="button" aria-label={label('Qidiruvni tozalash')} onClick={() => onState({ query: '' })}><X size={16} aria-hidden="true" /></button>}</label>
-        : <span className="ap-crumb">{label('Menyu')}{view.category ? ` / ${getLocalizedName(view.category)}` : featured ? ` / ${label('Sevimlilar')}` : ''}{guestCount > 1 ? ` · ${ui('Mehmon {0}', activeGuest)}` : ''}</span>}
+        : <span className="ap-crumb">{label('Menyu')}{view.category ? ` / ${getCategoryName(view.category)}` : featured ? ` / ${label('Sevimlilar')}` : ''}{guestCount > 1 ? ` · ${ui('Mehmon {0}', activeGuest)}` : ''}</span>}
       {takeawayMode && <button type="button" className="ap-toggle" aria-pressed="true" data-testid="till-takeaway-mode" onClick={() => setTakeawayMode(false)}>
         <ShoppingBag size={15} aria-hidden="true" />{label('Olib ketish')}<X size={14} aria-hidden="true" />
       </button>}
@@ -43,7 +43,7 @@ export default function TillMenu({ pos, state, onState, photos, onTogglePhotos }
         {view.mode === 'categories' ? view.tiles.map(({ category, count, image }, index) =>
           <button key={category.id} type="button" className={`till-cat till-cat--${categoryTone(index)}`} data-category-id={category.id} onClick={() => onState({ categoryId: category.id })}>
             {photos && image && <img src={image} alt="" loading="lazy" decoding="async" />}
-            <b>{getLocalizedName(category)}</b><em>{label('{0} ta taom').replace('{0}', count)}</em>
+            <b>{getCategoryName(category)}</b><em>{label('{0} ta taom').replace('{0}', count)}</em>
           </button>)
           : view.dishes.map(item => <Dish key={item.id} item={item} pos={pos} photos={photos} />)}
       </div>
@@ -53,13 +53,13 @@ export default function TillMenu({ pos, state, onState, photos, onTogglePhotos }
 }
 
 function Dish({ item, pos, photos }) {
-  const { activeOrder, getLocalizedName, handleAddItem, label } = pos;
+  const { activeOrder, getCategoryName, getDishName, handleAddItem, label } = pos;
   const count = menuQuantity(activeOrder?.items, item.id).fresh;
   const stop = isStopped(item);
   const Icon = isDrink(item) ? CupSoda : UtensilsCrossed;
   return <button type="button" className={`ap-dish ${stop ? 'ap-dish--stop' : ''}`} data-dish-id={item.id} disabled={stop || closed(pos)} onClick={() => handleAddItem(item)}>
     {photos && <span className="ap-picture">{item.image_url ? <img src={item.image_url} alt="" loading="lazy" decoding="async" /> : <Icon size={28} aria-hidden="true" />}</span>}
-    <b>{getLocalizedName(item)}</b>
+    <b>{getDishName(item)}</b>
     <em>{money(item.price)}{item.is_weighted ? ` / ${item.unit || label('kg')}` : ''}</em>
     {stop && <span className="ap-tag ap-tag--stop">{label('Stop')}</span>}
     {count > 0 && <span className="ap-count" data-testid={`menu-count-${item.id}`}>{portionText(count)}</span>}
@@ -68,12 +68,12 @@ function Dish({ item, pos, photos }) {
 
 /** «Избранное»: the dishes the admin marked, one tap away. */
 export function TillFavorites({ pos }) {
-  const { favoriteItems, getLocalizedName, handleAddItem, label } = pos;
+  const { favoriteItems, getCategoryName, getDishName, handleAddItem, label } = pos;
   return <aside className="till-fav" aria-label={label('Sevimlilar')} data-testid="till-favorites">
     <h2>{label('Sevimlilar')}</h2>
     <div className="till-favlist">
       {favoriteItems.map(item => <button key={item.id} type="button" data-dish-id={item.id} disabled={isStopped(item) || closed(pos)} onClick={() => handleAddItem(item)}>
-        <b>{getLocalizedName(item)}</b><em>{money(item.price)}{item.is_weighted ? ` / ${item.unit || label('kg')}` : ''}</em>
+        <b>{getDishName(item)}</b><em>{money(item.price)}{item.is_weighted ? ` / ${item.unit || label('kg')}` : ''}</em>
       </button>)}
       {!favoriteItems.length && <p className="ap-note">{label('Admin «Tavsiya etiladi» deb belgilagan taomlar shu yerda turadi.')}</p>}
     </div>

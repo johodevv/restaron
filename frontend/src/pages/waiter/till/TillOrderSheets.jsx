@@ -109,7 +109,7 @@ function CommentSheet({ pos, item, onClose }) {
   const parts = noteParts(note);
   const tooLong = note.trim().length > DISH_NOTE_MAX;
   const save = async () => { setSaving(true); const saved = await editItemNote(item, note); setSaving(false); if (saved) onClose(); };
-  return <Sheet center title={label('Taomga izoh (oshxona ko‘radi)')} sub={item.menu_item_name} closeLabel={closeText(pos)} onClose={onClose} data-testid="till-comment">
+  return <Sheet center title={label('Taomga izoh (oshxona ko‘radi)')} sub={pos.getDishName(item.menu_item_name)} closeLabel={closeText(pos)} onClose={onClose} data-testid="till-comment">
     {comments.length > 0 && <div className="ap-chips" role="group" aria-label={label('Taomga izoh (oshxona ko‘radi)')}>
       {/* Shown as the admin wrote them: this exact text goes to the kitchen. */}
       {comments.map(comment => <button key={comment.id} type="button" aria-pressed={parts.includes(comment.text)} data-comment-id={comment.id}
@@ -124,7 +124,7 @@ function CommentSheet({ pos, item, onClose }) {
 
 function LineGuestSheet({ pos, item, onClose }) {
   const { guestCount, label, moveItemGuest, ui } = pos;
-  return <Sheet center title={label('Boshqa mehmonga o‘tkazish')} sub={item.menu_item_name} closeLabel={closeText(pos)} onClose={onClose} data-testid="till-line-guest">
+  return <Sheet center title={label('Boshqa mehmonga o‘tkazish')} sub={pos.getDishName(item.menu_item_name)} closeLabel={closeText(pos)} onClose={onClose} data-testid="till-line-guest">
     <div className="ap-chips" role="group" aria-label={label('Mehmonlar')}>
       {Array.from({ length: guestCount }, (_, index) => index + 1).map(guest => <button key={guest} type="button" data-guest={guest}
         aria-pressed={(item.guest_number || 1) === guest} disabled={(item.guest_number || 1) === guest} onClick={() => { onClose(); moveItemGuest(item, guest); }}>{ui('Mehmon {0}', guest)}</button>)}

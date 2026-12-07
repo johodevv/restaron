@@ -12,6 +12,7 @@ from app.services.menu_support import (
     check_image_upload,
     save_upload_file,
 )
+from app.services.customer_menu import group_customer_recommendations
 
 
 class MenuService:
@@ -27,10 +28,11 @@ class MenuService:
         return CategoryResponse.model_validate(category)
 
     async def list_categories(self, restaurant_id: int, customer_only=False):
+        if customer_only:
+            return [CategoryResponse.model_validate(category)
+                    for category in await self.get_customer_menu(restaurant_id)]
         db = self.db
         query=select(Category)
-        if customer_only:
-            query=query.where(Category.show_on_landing==True)
         result = await db.execute(
             query
             .where(Category.restaurant_id == restaurant_id, Category.is_active == True)
@@ -39,12 +41,18 @@ class MenuService:
         return [CategoryResponse.model_validate(c) for c in result.scalars().all()]
 
     async def get_category_with_items(self, category_id: int, customer_only=False):
+        if customer_only and category_id < 0:
+            groups = await self.get_customer_menu(-category_id)
+            group = next((category for category in groups if category.id == category_id), None)
+            if group is None:
+                raise HTTPException(status_code=404, detail="Kategoriya topilmadi")
+            return group
         db = self.db
         query=select(Category)
         condition=MenuItem.is_deleted==False
         if customer_only:
             query=query.where(Category.show_on_landing==True,Category.is_active==True)
-            condition=condition & (MenuItem.is_available==True) & (MenuItem.is_stop_list==False) & (MenuItem.show_on_customer_menu==True)
+            condition=condition & (MenuItem.is_available==True) & (MenuItem.is_stop_list==False) & (MenuItem.show_on_customer_menu==True) & (MenuItem.show_in_recommendations==False)
         result = await db.execute(
             query
             .options(selectinload(Category.items), with_loader_criteria(MenuItem, condition))
@@ -62,7 +70,7 @@ class MenuService:
             select(Category)
             .options(selectinload(Category.items), with_loader_criteria(MenuItem, MenuItem.is_deleted == False))
             .where(Category.restaurant_id == restaurant_id, Category.is_active == True)
-            .order_by(Category.sort_order)
+            .order_by(Category.sort_order, Category.id)
         )
         return [CategoryWithItems.model_validate(c) for c in result.scalars().all()]
 
@@ -79,8 +87,9 @@ class MenuService:
             .execution_options(populate_existing=True)
             .order_by(Category.sort_order, Category.id)
         )
-        return [CategoryWithItems.model_validate(category)
-                for category in result.scalars().all() if category.items]
+        categories = [CategoryWithItems.model_validate(category)
+                      for category in result.scalars().all() if category.items]
+        return group_customer_recommendations(categories, restaurant_id)
 
     async def update_category(self, category_id: int, payload: CategoryUpdate, current_user: User=None):
         db = self.db
@@ -162,6 +171,8 @@ class MenuService:
         data = payload.model_dump(exclude_unset=True)
         if 'show_on_customer_menu' in data and data['show_on_customer_menu'] is None:
             raise HTTPException(422, "Mijoz menyusida ko‘rsatish tanlovi bo‘sh bo‘lmasligi kerak")
+        if 'show_in_recommendations' in data and data['show_in_recommendations'] is None:
+            raise HTTPException(422, "Tavsiya etamiz tanlovi bo‘sh bo‘lmasligi kerak")
         if 'price' in data and data['price'] is None:
             raise HTTPException(422, "Taom narxi bo'sh bo'lishi mumkin emas")
         if 'kitchen_station' in data:

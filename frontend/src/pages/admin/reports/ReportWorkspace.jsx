@@ -1,4 +1,5 @@
-import { useUiLabel } from '../../../context/LanguageContext';
+import { visibleReportWarnings } from './reportWarnings';
+import { useUiLabel, useLanguage } from '../../../context/LanguageContext';
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../../utils/api';
 import PeriodFilter from './PeriodFilter';
@@ -46,7 +47,11 @@ const defaultSort = kind => kind === 'dishes' ? '-quantity' : '-sales_amount';
 
 export default function ReportWorkspace({ restaurantId, canSave, initialKind, fixedKind }) {
   const ui = useUiLabel();
-  const formattedCell = (key, value) => formatReportCell(key, value, ui);
+  const { getDishName, getCategoryName, getLocationName } = useLanguage();
+  const formattedCell = (key, value) => ['table', 'zone'].includes(key) || (key === 'name' && ['tables', 'zones'].includes(kind)) ? getLocationName(value)
+    : key === 'category' || (key === 'name' && kind === 'categories') ? getCategoryName(value)
+    : key === 'dish_name' || (key === 'name' && ['dishes', 'abc-xyz', 'weekday-dishes'].includes(kind))
+      ? getDishName(value) : formatReportCell(key, value, ui);
   const period=useReportPeriod();
   const [catalog,setCatalog] = useState([]);
   const [kind,setKind] = useState(fixedKind||initialKind||period.reportKind||'summary');
@@ -146,7 +151,7 @@ export default function ReportWorkspace({ restaurantId, canSave, initialKind, fi
     {data && <>
       <h2 className="text-xl font-bold">{ui(data.title)}{snapshot?ui(" · Saqlangan nusxa #{0}", snapshot):''}</h2>
       <p className="text-sm text-theme-muted">{formattedCell('time',data.period.from_at)} — {formattedCell('time',data.period.to_at)} {ui("· Toshkent vaqti ·")} {ui(({complete:'Ma’lumotlar mavjud',partial:'Tarix qisman',not_recorded:'Ma’lumot kiritilmagan',not_used:'Hozir ishlatilmaydi'})[data.data_status])}</p>
-      {data.warnings.length>0&&<details className="p-3 border border-amber-500/40 rounded-lg"><summary className="cursor-pointer">{ui("Ma’lumot to‘liqligi haqida (")}{data.warnings.length})</summary>{data.warnings.map(warning=><p key={warning} className="mt-2 text-sm text-amber-200">{ui(warning)}</p>)}</details>}
+      {visibleReportWarnings(data.warnings).length>0&&<details className="p-3 border border-amber-500/40 rounded-lg"><summary className="cursor-pointer">{ui("Ma’lumot to‘liqligi haqida (")}{visibleReportWarnings(data.warnings).length})</summary>{visibleReportWarnings(data.warnings).map(warning=><p key={warning} className="mt-2 text-sm text-amber-200">{ui(warning)}</p>)}</details>}
       {data.totals && <dl className="flex gap-6 flex-wrap">{Object.entries(data.totals).map(([key,value])=><div key={key}><dt className="text-sm text-theme-muted">{key==='sales_amount'&&['dishes','categories'].includes(data.report_type)?ui('Yopilgan hisoblar jami'):ui(titles[key])||key}</dt><dd className="font-bold">{formattedCell(key,value)}</dd></div>)}</dl>}
       {!data.rows.length ? <p>{ui("Tanlangan davrda qayd etilgan ma’lumot yo‘q.")}</p> : <div className="overflow-x-auto rounded border border-theme-border"><table className="w-full text-sm"><thead><tr>{columns.map(key=><th className="text-left p-3 border-b" key={key}>{ui(titles[key])||key}</th>)}<th>{ui("Buyurtma / amal")}</th></tr></thead><tbody>
         {visibleRows.map((row,index)=><tr key={row.id||index}>{columns.map(key=><td className="p-3 border-b align-top" key={key}>{formattedCell(key,row[key])}</td>)}<td className="p-3">{row.order_ids?.length>0&&<button className="min-h-[44px] px-2 underline" onClick={()=>setDetail(row.order_ids)}>{ui("Cheklar (")}{row.order_ids.length})</button>}{data.report_type==='shifts'&&!snapshot&&row.is_closed&&row.name?.startsWith('z_report')&&row.counted_cash==null&&<button className="min-h-[44px] px-2 underline" onClick={()=>setCashShift(row)}>{ui("Kassani sanash")}</button>}</td></tr>)}

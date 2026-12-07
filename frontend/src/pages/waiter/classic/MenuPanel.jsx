@@ -6,7 +6,7 @@ import { Search, X, Image as ImageIcon, ShoppingCart } from 'lucide-react';
 
 /** Menu: search, categories and dish tiles; a tap adds the dish to the bill. */
 export default function MenuPanel({ pos }) {
-  const { ui, activeCategory, activeOrder, categories, compactMenu, displayedItems, freshCount, getLocalizedName, handleAddItem, label, menuCategoriesOpen, mobileTab, mutationStatus, orderLoading, orderReadError, searchItemQuery, selectCategory, sendingToKitchen, setMenuCategoriesOpen, setMobileTab, setSearchItemQuery, waiterMenuTools } = pos;
+  const { ui, activeCategory, activeOrder, categories, compactMenu, displayedItems, freshCount, getCategoryName, getDishName, handleAddItem, label, menuCategoriesOpen, mobileTab, mutationStatus, orderLoading, orderReadError, searchItemQuery, selectCategory, sendingToKitchen, setMenuCategoriesOpen, setMobileTab, setSearchItemQuery, waiterMenuTools } = pos;
   return (
           <div
             className={`pos-menu-pane flex-1 flex flex-col bg-slate-950 overflow-hidden h-full min-h-0 ${
@@ -53,7 +53,7 @@ export default function MenuPanel({ pos }) {
               {/* Category buttons list */}
               <MenuCategories categories={categories} selectedId={searchItemQuery.trim() ? null : activeCategory?.id}
                 open={menuCategoriesOpen} onOpenChange={setMenuCategoriesOpen}
-                getName={getLocalizedName} label={label} onSelect={selectCategory} />
+                getName={getCategoryName} label={label} onSelect={selectCategory} />
             </div>
 
             {/* Dishes Grid — Katta rasmli, chiroyli va tushunarli menyu kartalari */}
@@ -68,7 +68,7 @@ export default function MenuPanel({ pos }) {
                       key={item.id}
                       role="button"
                       tabIndex={unavailable ? -1 : 0}
-                      aria-label={getLocalizedName(item)}
+                      aria-label={getDishName(item)}
                       aria-disabled={unavailable}
                       onClick={() => handleAddItem(item)}
                       onKeyDown={event => { if (event.target === event.currentTarget && !unavailable && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleAddItem(item); } }}
@@ -81,7 +81,7 @@ export default function MenuPanel({ pos }) {
                         {item.image_url ? (
                           <img
                             src={item.image_url}
-                            alt={getLocalizedName(item)}
+                            alt={getDishName(item)}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             loading="lazy"
                             decoding="async"
@@ -104,7 +104,7 @@ export default function MenuPanel({ pos }) {
 
                       {/* Title: Tushunarli va aniq sarlavha */}
                       <h4 className="text-sm sm:text-base font-extrabold text-white group-hover:text-emerald-300 transition-colors line-clamp-2 leading-tight">
-                        {getLocalizedName(item)}
+                        {getDishName(item)}
                       </h4>
 
                       {/* Price Badge and Plus button: Kattaroq, aniq ko'rinuvchi narx */}

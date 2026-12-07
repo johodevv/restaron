@@ -3,6 +3,7 @@ RESTARON_TEST_REDIS (a Redis on this computer; the test empties that Redis datab
 import asyncio
 import json
 import os
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -23,7 +24,11 @@ DOWN = 'redis://127.0.0.1:1/0'  # nothing listens here
 @pytest.fixture
 async def redis_on(monkeypatch):
     url = os.environ['RESTARON_TEST_REDIS']
-    assert url.startswith('redis://127.0.0.1') or url.startswith('redis://localhost')
+    # Password-protected loopback Redis is valid too. Check the parsed host,
+    # and never include the credential-bearing URL in an assertion failure.
+    parsed = urlsplit(url)
+    if parsed.scheme != 'redis' or parsed.hostname not in ('127.0.0.1', 'localhost', '::1'):
+        raise RuntimeError('Test Redis must use a local loopback server')
     monkeypatch.setattr(settings, 'REDIS_URL', url)
     monkeypatch.setattr(cluster, '_redis', None)
     import app.core.cluster_events  # noqa: F401

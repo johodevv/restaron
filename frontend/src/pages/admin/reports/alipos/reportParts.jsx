@@ -1,9 +1,10 @@
+import { visibleReportWarnings } from '../reportWarnings';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, FileSpreadsheet, FileText } from 'lucide-react';
 import api from '../../../../utils/api';
 import { customPeriod } from '../periods';
 import { downloadReport } from '../downloadReport';
-import { defaultDates, pickShift, shiftOption, shiftRange } from './reportModel';
+import { defaultDates, quickReportDates, pickShift, shiftOption, shiftRange, reportPeriodMode } from './reportModel';
 
 /** One request; a newer one cancels it, so a slow old answer never replaces the new one. */
 export function useRead(endpoint, revision = 0) {
@@ -56,26 +57,29 @@ export function DateRange({ dates, onApply, ui }) {
  * `range` is null until the period can be read; the open shift's end is fixed per refresh, so it does not reload by itself.
  */
 export function usePeriod(kind, reports, restaurantId, revision) {
-  const { period, shift, dates: chosen } = reports;
+  const { shift, dates: chosen } = reports;
+  const period = reportPeriodMode(kind, reports.period);
+  const selection = { mode: period, periodOnly: reportPeriodMode(kind, 'shift') === 'filter' };
   const shifts = useRead(`/stats/report-shifts?restaurant_id=${restaurantId}`, revision);
   const picked = period === 'shift' ? pickShift(shifts.data, shift) : null;
   const now = useMemo(() => Date.now(), [revision, shift, period]);
   const applied = appliedRange(kind, chosen);
-  if (period !== 'shift') return { shifts, picked, dates: applied.dates, range: applied.range, error: applied.error };
+  if (period !== 'shift') return { ...selection, shifts, picked, dates: applied.dates, range: applied.range, error: applied.error };
   const missing = shifts.data && !picked ? 'Smena topilmadi' : picked && !picked.opened_at ? 'Bu smenaning ochilgan vaqti qayd etilmagan' : '';
-  return { shifts, picked, dates: applied.dates, range: picked ? shiftRange(picked, now) : null, error: missing };
+  return { ...selection, shifts, picked, dates: applied.dates, range: picked ? shiftRange(picked, now) : null, error: missing };
 }
 
 /** The AliPoster period row: the two switches, the shift list and «Yangilash»; «Davr bo‘yicha» adds the dates. */
 export function PeriodPicker({ reports, period, ui, onRefresh }) {
   const { shifts, dates } = period;
+  const mode = period.mode || reports.period;
   return <>
     <div className="apr-row">
       <div className="apr-switch" role="group" aria-label={ui('Hisobot davri')}>
-        {[['shift', 'Smenalar bo‘yicha'], ['filter', 'Davr bo‘yicha']].map(([key, name]) =>
-          <button key={key} type="button" aria-pressed={reports.period === key} data-testid={`apr-mode-${key}`} onClick={() => reports.setPeriod(key)}>{ui(name)}</button>)}
+        {(period.periodOnly ? [['filter', 'Davr bo‘yicha']] : [['shift', 'Smenalar bo‘yicha'], ['filter', 'Davr bo‘yicha']]).map(([key, name]) =>
+          <button key={key} type="button" aria-pressed={mode === key} data-testid={`apr-mode-${key}`} onClick={() => reports.setPeriod(key)}>{ui(name)}</button>)}
       </div>
-      {reports.period === 'shift' && <>
+      {mode === 'shift' && <>
         <label className="apr-field"><span>{ui('Smena')}</span>
           <select value={reports.shift} data-testid="apr-shift" onChange={event => reports.setShift(event.target.value)}>
             {!shifts.data && <option value="">{ui('Yuklanmoqda...')}</option>}
@@ -84,7 +88,14 @@ export function PeriodPicker({ reports, period, ui, onRefresh }) {
         <button type="button" className="apr-btn" onClick={onRefresh} data-testid="apr-refresh">{ui('Yangilash')}</button>
       </>}
     </div>
-    {reports.period === 'filter' && <DateRange dates={dates} ui={ui} onApply={next => { reports.setDates(next); onRefresh(); }} />}
+    {mode === 'filter' && <>
+      <div className="apr-row" role="group" aria-label={ui('Hisobot davri')}>
+        {[['today', 'Bugun'], ['yesterday', 'Kecha'], ['7d', 'Oxirgi 7 kun'], ['this_month', 'Shu oy']].map(([key, name]) =>
+          <button key={key} type="button" className="apr-btn" data-testid={`apr-date-${key}`}
+            onClick={() => { reports.setDates(quickReportDates(key)); onRefresh(); }}>{ui(name)}</button>)}
+      </div>
+      <DateRange dates={dates} ui={ui} onApply={next => { reports.setDates(next); onRefresh(); }} />
+    </>}
     {shifts.error && <p role="alert" className="apr-error">{ui(shifts.error)}</p>}
   </>;
 }
@@ -123,7 +134,8 @@ export function ReportActions({ printEndpoint, exportEndpoint, fileName, disable
 }
 
 /** What the server says is missing or approximate (yellow) and how it counted (grey). */
-export function Remarks({ warnings = [], notes = [], ui }) {
+export function Remarks({ warnings: rawWarnings = [], notes = [], ui }) {
+  const warnings = visibleReportWarnings(rawWarnings);
   if (!warnings.length && !notes.length) return null;
   return <div className="apr-remarks">
     {warnings.length > 0 && <details className="apr-warn" open={warnings.length < 3}>

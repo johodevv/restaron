@@ -32,7 +32,7 @@ export function useTableTransfer(ctx, { activeOrder, selectedTable }) {
       const target = tables.find(table => table.id === targetTableId);
       if (swapMode) {
         const preview = await api.get(`/tables/${selectedTable.id}/swap-preview/${targetTableId}`);
-        setMergePreview({ ...preview, action: 'swap', source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label) });
+        setMergePreview({ ...preview, action: 'swap', source_label: tableDisplayName(selectedTable, label, ctx.getLocationName), target_label: tableDisplayName(target, label, ctx.getLocationName) });
         return;
       }
       // Never decide from a stale table tile: the destination may have an account.
@@ -40,7 +40,7 @@ export function useTableTransfer(ctx, { activeOrder, selectedTable }) {
       if (destinationOrders?.length) {
         setTables(previous => previous.map(table => table.id === targetTableId ? { ...table, status: 'occupied', is_occupied: true } : table));
         const preview = await api.get(`/tables/${selectedTable.id}/merge-preview/${targetTableId}`);
-        setMergePreview({ ...preview, source_label: tableDisplayName(selectedTable, label), target_label: tableDisplayName(target, label), key: crypto.randomUUID?.() || `merge_${Date.now()}` });
+        setMergePreview({ ...preview, source_label: tableDisplayName(selectedTable, label, ctx.getLocationName), target_label: tableDisplayName(target, label, ctx.getLocationName), key: crypto.randomUUID?.() || `merge_${Date.now()}` });
         return;
       }
       const snapshot = transferSnapshotRef.current;

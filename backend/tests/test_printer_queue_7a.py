@@ -187,7 +187,7 @@ async def test_job_execution_failure_backoff_and_alert():
 
 
 @pytest.mark.anyio
-async def test_startup_cleanup():
+async def test_startup_cleanup(monkeypatch):
     async with AsyncSessionLocal() as session:
         # 1. 'printing' holatida qolib ketgan ish
         stuck_job = PrintJob(
@@ -228,9 +228,19 @@ async def test_startup_cleanup():
 
     # Oldingi worker bo'lsa to'xtatamiz va yangidan ishga tushiramiz
     await stop_printer_worker()
+    from app.core import printer_queue
+    recovered = asyncio.Event()
+    recover = printer_queue._recover_queue_on_startup
+    async def observe_recovery():
+        await recover()
+        recovered.set()
+    monkeypatch.setattr(printer_queue, '_recover_queue_on_startup', observe_recovery)
     start_printer_worker()
-    await asyncio.sleep(0.15)
-    await stop_printer_worker()
+    try:
+        # Startup performs real database I/O; 150 ms is not a completion signal.
+        await asyncio.wait_for(recovered.wait(), timeout=10)
+    finally:
+        await stop_printer_worker()
 
     async with AsyncSessionLocal() as session:
         j_stuck = await session.get(PrintJob, stuck_id)

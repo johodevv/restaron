@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import React, { useState } from 'react';
 import { Circle, CircleDot, FilePlus2, Lock } from 'lucide-react';
 import { tableDirectory, tableDisplayName } from '../../../utils/tableDirectory';
@@ -7,13 +8,14 @@ import { isBusy, money } from './tableModel';
 
 /** Tables to pick from, by zone; a busy one is marked. */
 export function TableTargets({ tables, targetId, onPick, disabled, label }) {
+  const { getLocationName } = useLanguage();
   return <div className="ap-targets">
     {tableDirectory(tables, []).groups.map(group => <section key={group.value}>
-      <h3 className="ap-zone">{label(group.label)}</h3>
+      <h3 className="ap-zone">{getLocationName(group.label)}</h3>
       <div className="ap-grid3">
         {group.items.map(table => <button key={table.id} type="button" className={`ap-target ${isBusy(table) ? 'ap-target--busy' : ''}`} data-table-id={table.id}
           aria-pressed={targetId === table.id} disabled={disabled} onClick={() => onPick(table.id)}>
-          {tableDisplayName(table, label)}{isBusy(table) && <em>{label('Band')}</em>}
+          {tableDisplayName(table, label, getLocationName)}{isBusy(table) && <em>{label('Band')}</em>}
         </button>)}
       </div>
     </section>)}
@@ -53,6 +55,7 @@ export function OrdersSheet({ pos, onClose }) {
  * does not apply: several bills on it, or only a guest leaving.
  */
 export function MoveSheet({ pos, wholeOrder, onClose }) {
+  const { getLocationName } = useLanguage();
   const { activeOrder, guestTab, label, moveOrderToTable, mutationStatus, selectedTable, sendingToKitchen, tables, ui } = pos;
   const guests = guestsWithDishes(activeOrder.items);
   const [guest, setGuest] = useState(() => !wholeOrder && guests.includes(guestTab) ? guestTab : null);
@@ -62,14 +65,14 @@ export function MoveSheet({ pos, wholeOrder, onClose }) {
   const busy = Boolean(activeOrder.precheck_locked) || sendingToKitchen || mutationStatus.pending > 0;
   const chosen = wholeOrder || guests.includes(guest);
   const title = wholeOrder ? label('Buyurtmani boshqa stolga') : label('Mehmonni boshqa stolga ko‘chirish');
-  return <Sheet title={title} sub={`${tableDisplayName(selectedTable, label)} · ${activeOrder.order_number}`} onClose={onClose} closeLabel={label('Yopish')} data-testid="ap-move">
+  return <Sheet title={title} sub={`${tableDisplayName(selectedTable, label, getLocationName)} · ${activeOrder.order_number}`} onClose={onClose} closeLabel={label('Yopish')} data-testid="ap-move">
     {!wholeOrder && <div className="ap-chips" role="group" aria-label={label('Mehmonlar')}>
       {guests.map(number => <button key={number} type="button" aria-pressed={guest === number} data-guest={number} onClick={() => setGuest(number)}>{ui('Mehmon {0}', number)}</button>)}
     </div>}
     <TableTargets tables={targets} targetId={targetId} onPick={setTargetId} disabled={busy} label={label} />
     <button type="button" className="ap-btn ap-btn--pri" data-testid="ap-move-go" disabled={!chosen || !target || busy}
       onClick={() => { onClose(); moveOrderToTable(target.id, wholeOrder ? null : guest); }}>
-      {!chosen ? label('Mehmonni tanlang') : !target ? label('Stol tanlang') : label('Ko‘chirish: {0}').replace('{0}', tableDisplayName(target, label))}
+      {!chosen ? label('Mehmonni tanlang') : !target ? label('Stol tanlang') : label('Ko‘chirish: {0}').replace('{0}', tableDisplayName(target, label, getLocationName))}
     </button>
   </Sheet>;
 }

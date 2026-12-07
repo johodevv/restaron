@@ -29,8 +29,8 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
   const [search, setSearch] = useState('');
   const [receiptType, setReceiptType] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
-  const [dateMode, setDateMode] = useState('today');
-  const [{ start: fromDay, end: toDay }, setRange] = useState(() => reportDateRange('today'));
+  const [dateMode, setDateMode] = useState('all');
+  const [{ start: fromDay, end: toDay }, setRange] = useState(() => reportDateRange('all'));
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
@@ -218,6 +218,7 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
             <input type="date" aria-label={ui("Tugash sanasi")} value={toDay} onChange={e => selectDates('custom', { start: fromDay, end: e.target.value })} className="block min-h-[44px] rounded-xl px-3 bg-theme-surface border border-theme-border text-white" />
           </label>
           <button type="button" aria-pressed={dateMode === 'today'} onClick={() => selectDates('today', reportDateRange('today'))} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">{ui("Bugun")}</button>
+          <button type="button" aria-pressed={dateMode === 'yesterday'} onClick={() => selectDates('yesterday', reportDateRange('yesterday'))} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">{ui("Kecha")}</button>
           <button type="button" aria-pressed={dateMode === 'all'} onClick={() => selectDates('all', { start: '', end: '' })} className="min-h-[44px] px-3 text-xs aria-pressed:text-theme-primary">{ui("Barcha kunlar")}</button>
           </>
           {/* Receipt Type Filter */}
@@ -264,8 +265,8 @@ export const ReceiptsArchiveTab = ({ restaurantId }) => {
           >
             {ui("Izlash")}
           </button>
-          {(search || submittedSearch || receiptType || paymentMethod || dateMode !== 'today') && <button type="button"
-            onClick={() => { setSearch(''); setSubmittedSearch(''); setReceiptType(''); setPaymentMethod(''); selectDates('today', reportDateRange('today')); }}
+          {(search || submittedSearch || receiptType || paymentMethod || dateMode !== 'all') && <button type="button"
+            onClick={() => { setSearch(''); setSubmittedSearch(''); setReceiptType(''); setPaymentMethod(''); selectDates('all', reportDateRange('all')); }}
             className="underline text-xs">{ui("Filtrlarni tozalash")}</button>}
         </form>
       </div>

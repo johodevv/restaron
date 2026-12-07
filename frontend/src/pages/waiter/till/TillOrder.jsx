@@ -1,3 +1,4 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, CreditCard, MoreHorizontal, Plus, Send } from 'lucide-react';
 import { useNavigationOverlay } from '../../../hooks/useNavigationOverlay';
@@ -16,6 +17,7 @@ import { restDue } from './tillOrderModel';
  * right and «Назад / + Гость / Ещё / На кухню / Оплатить» below. «Оплатить» opens the unchanged payment window.
  */
 export default function TillOrder({ pos }) {
+  const { getLocationName } = useLanguage();
   const { activeOrder, addGuest, canCheckout, freshCount, guestCount, handleSendToKitchen, kitchenEditNotice, kitchenSendSuccess, label, mobileTab, modeSwitchBusy, mutationStatus, openCheckout, orderType, selectAdminOrderMode, selectedTable, selectionKey, sendingToKitchen, setMobileTab } = pos;
   const [photos, togglePhotos] = useMenuPhotos();
   const [menu, setMenu] = useState(TILL_MENU_START);
@@ -29,7 +31,7 @@ export default function TillOrder({ pos }) {
   useNavigationOverlay('till-exit', leaving, setLeaving);
   const selected = activeOrder?.items?.find(item => item.id === lineId) || null;
   const locked = Boolean(activeOrder?.precheck_locked);
-  const title = selectedTable ? tableDisplayName(selectedTable, label) : label('Stol buyurtmasi');
+  const title = selectedTable ? tableDisplayName(selectedTable, label, getLocationName) : label('Stol buyurtmasi');
   const view = mobileTab === 'cart' ? 'order' : 'menu';
 
   // Back to the hall, or to the takeaway/delivery list this order came from.

@@ -1,7 +1,8 @@
 
 import { createRefreshScheduler } from '../../../utils/refreshScheduler';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import api from '../../../utils/api';
+import { tableFromSavedOrder } from '../../../utils/tableOrderSync';
 import confetti from 'canvas-confetti';
 
 /**
@@ -9,7 +10,17 @@ import confetti from 'canvas-confetti';
  * one coalesced read on start, on reconnect/visibility/online and every 30 s (see useWaiterPos).
  */
 export function usePosData({ restaurantId, user, addEventListener, showToast }) {
-  const [tables, setTables] = useState([]);
+  const [tables, setTableState] = useState([]);
+  const tablesRef = useRef([]);
+  const setTables = useCallback(update => {
+    const next = typeof update === 'function' ? update(tablesRef.current) : update;
+    tablesRef.current = next;
+    setTableState(next);
+  }, []);
+  const tableReads = useRef(new Map());
+  const tableRevisions = useRef(new Map());
+  const savedOrders = useRef(new Map());
+  const revision = useRef(0);
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
   const [calls, setCalls] = useState([]);
@@ -20,6 +31,50 @@ export function usePosData({ restaurantId, user, addEventListener, showToast }) 
   const [loadError, setLoadError] = useState(null);
   const initialLoadRef = useRef({ menu: true, visible: true });
   const initialRefreshRef = useRef(null);
+
+  const refreshTable = useCallback(id => {
+    if (!tableReads.current.has(id)) {
+      const refresh = createRefreshScheduler(async () => {
+        const started = tableRevisions.current.get(id);
+        const fresh = await api.get(`/tables/${id}`);
+        if (refresh.disposed) return;
+        if (started !== tableRevisions.current.get(id)) { refresh.schedule(); return; }
+        setTables(current => current.map(table => table.id === id ? { ...table, ...fresh } : table));
+      }, { delay: 60 });
+      tableReads.current.set(id, refresh);
+    }
+    tableReads.current.get(id).schedule();
+  }, [setTables]);
+
+  const syncSavedOrder = useCallback(order => {
+    if (!order?.table_id) return;
+    const previous = savedOrders.current.get(order.id);
+    if (previous && Number(previous.version || 0) >= Number(order.version || 0)) return;
+    savedOrders.current.set(order.id, order);
+    if (savedOrders.current.size > 1000) savedOrders.current.delete(savedOrders.current.keys().next().value);
+    tableRevisions.current.set(order.table_id, ++revision.current);
+    const table = tablesRef.current.find(value => value.id === order.table_id);
+    const updated = table && tableFromSavedOrder(table, order);
+    if (updated) setTables(current => current.map(value => value.id === table.id ? updated : value));
+    else refreshTable(order.table_id);
+  }, [refreshTable, setTables]);
+
+  useEffect(() => {
+    const stop = addEventListener?.('*', event => {
+      if (['order_updated', 'new_order', 'order_paid', 'order_cancelled'].includes(event.type)) {
+        if (event.order) syncSavedOrder(event.order);
+        else if (event.table_id) {
+          tableRevisions.current.set(event.table_id, ++revision.current);
+          refreshTable(event.table_id);
+        }
+      }
+    });
+    return () => {
+      stop?.();
+      tableReads.current.forEach(refresh => refresh.dispose());
+      tableReads.current.clear(); savedOrders.current.clear(); tableRevisions.current.clear();
+    };
+  }, [restaurantId, addEventListener, refreshTable, syncSavedOrder]);
 
   // Har 30 soniyada stol bandlik vaqtini qayta hisoblash (jonli daqiqa oshishi)
   useEffect(() => {
@@ -40,13 +95,21 @@ export function usePosData({ restaurantId, user, addEventListener, showToast }) 
       const pending = initialLoadRef.current;
       initialLoadRef.current = { menu: false, visible: false };
       if (pending.visible) { setLoading(true); setLoadError(null); }
+      const started = revision.current;
       try {
         const [snapshot, menuData] = await Promise.all([
           api.get(`/pos/state?restaurant_id=${restaurantId}`),
           pending.menu ? api.get(`/menu/full/${restaurantId}`) : Promise.resolve(null),
         ]);
         if (refresh.disposed) return;
-        setTables(snapshot.tables || []);
+        setTables(current => (snapshot.tables || []).map(fresh => {
+          const newer = (tableRevisions.current.get(fresh.id) || 0) > started;
+          const existing = current.find(table => table.id === fresh.id);
+          if (newer && existing) return existing;
+          const order = savedOrders.current.get(fresh.active_order_id);
+          return order && Number(order.version || 0) > Number(fresh.active_order_version || 0)
+            ? tableFromSavedOrder(fresh, order) || fresh : fresh;
+        }));
         setOrders(snapshot.orders || []);
         setReadyOrders(snapshot.ready_orders || []);
         setCalls(snapshot.calls || []);
@@ -124,6 +187,6 @@ export function usePosData({ restaurantId, user, addEventListener, showToast }) 
   return {
     tables, setTables, categories, setCategories, selectedCatId, setSelectedCatId, calls, setCalls,
     readyOrders, setReadyOrders, orders, setOrders, loading, loadError, loadInitialData,
-    handleResolveCall, handleDeliverOrder,
+    handleResolveCall, handleDeliverOrder, syncSavedOrder,
   };
 }

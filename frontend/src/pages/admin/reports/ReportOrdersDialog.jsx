@@ -1,4 +1,4 @@
-import { useUiLabel } from '../../../context/LanguageContext';
+import { useUiLabel, useLanguage } from '../../../context/LanguageContext';
 import React,{useEffect,useState} from 'react';
 import {createPortal} from 'react-dom';
 import api from '../../../utils/api';
@@ -7,6 +7,7 @@ import {reportNumber} from './periods';
 
 export default function ReportOrdersDialog({ids,onClose}) {
   const ui = useUiLabel();
+  const { getDishName } = useLanguage();
   const [index,setIndex]=useState(0),[order,setOrder]=useState(null),[error,setError]=useState('');
   const ref=useDialogFocus(true,onClose);
   useEffect(()=>{
@@ -22,7 +23,7 @@ export default function ReportOrdersDialog({ids,onClose}) {
       {!ids.length&&<p>{ui("Bu ko‘rsatkichka bog‘langan buyurtma yo‘q.")}</p>}
       {ids.length>0&&!order&&!error&&<p role="status">{ui("Buyurtma yuklanmoqda...")}</p>}
       {order&&<><dl className="grid grid-cols-2 gap-3 text-sm">{[['Buyurtma',order.order_number],['Xodim',order.employee],['Stol',order.table],['Yopilgan vaqt',order.closed_at?new Date(order.closed_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}):'Ochiq hisob']].map(([title,value])=><div key={title}><dt className="text-slate-400">{ui(title)}</dt><dd>{value||ui('Qayd etilmagan')}</dd></div>)}</dl>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left p-2">{ui("Taom")}</th><th>{ui("Soni")}</th><th>{ui("Summa")}</th></tr></thead><tbody>{order.items.map((item,i)=><tr key={i} className="border-t border-slate-700"><td className="p-2">{item.name||ui('Qayd etilmagan')}</td><td className="text-center">{item.quantity}{item.is_weighted&&item.weight?' × '+item.weight+' '+item.unit:''}</td><td className="text-right">{reportNumber(item.total_price)}</td></tr>)}</tbody></table></div><p className="text-lg font-bold text-right">{ui("Jami:")} {reportNumber(order.total)} {ui("so‘m")}</p>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left p-2">{ui("Taom")}</th><th>{ui("Soni")}</th><th>{ui("Summa")}</th></tr></thead><tbody>{order.items.map((item,i)=><tr key={i} className="border-t border-slate-700"><td className="p-2">{getDishName(item.name)||ui('Qayd etilmagan')}</td><td className="text-center">{item.quantity}{item.is_weighted&&item.weight?' × '+item.weight+' '+item.unit:''}</td><td className="text-right">{reportNumber(item.total_price)}</td></tr>)}</tbody></table></div><p className="text-lg font-bold text-right">{ui("Jami:")} {reportNumber(order.total)} {ui("so‘m")}</p>
       </>}
     </section>
   </div>,document.body);

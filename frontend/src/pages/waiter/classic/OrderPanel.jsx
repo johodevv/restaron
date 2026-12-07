@@ -1,5 +1,8 @@
+import { useLanguage } from '../../../context/LanguageContext';
 import { roundPortion } from '../../../utils/portionPrice';
 import React from 'react';
+import DishChangeNotice from '../../../components/DishChangeNotice';
+import { useDishRemovalAnimation } from '../../../hooks/useDishRemovalAnimation';
 import { canDeleteOrderItem, canDecreaseOrderItem, kitchenSentQuantity } from '../../../utils/kitchenPermissions';
 import { counterOrderLabels } from '../../../utils/counterOrders';
 import { tableDisplayName } from '../../../utils/tableDirectory';
@@ -7,7 +10,9 @@ import { Trash2, Send, CreditCard, MessageSquare, Receipt, User, ArrowRightLeft,
 
 /** The open bill: lines, quantities, totals, «Buyurtmani tasdiqlash» (kitchen) and payment. */
 export default function OrderPanel({ pos }) {
-  const { cancelledItems = [], cancelPrecheck, cancellingPrecheck, activeOrder, allItems, canCheckout, changeOrderType, customerName, draftDeliveryFee, editQuantity, feeEditor, feeError, feeMode, feeValue, freshCount, getLocalizedName, handleDeleteItem, handlePrintBill, handleQtyChange, handleSendToKitchen, helping, insideAdminOrder, isPriced, isPrivileged, kitchenEditNotice, kitchenNote, kitchenSendSuccess, label, modeSwitchBusy, mutationStatus, openAccountFee, openCheckout, openPortion, openTransfer, openWeightEditor, orderListBackLabel, orderLoading, orderType, printingBill, saveAccountFee, savingFee, selectAdminOrderMode, selectedTable, selectionKey, sendingToKitchen, setBrowsingTables, setCustomerDetailsOpen, setFeeEditor, setFeeMode, setFeeValue, setKitchenNoteModalOpen, setShowOrderPicker, setShowTableBrowser, showModeSwitch, ui, useAdminOrderModes, user } = pos;
+  const { getLocationName } = useLanguage();
+  const removal = useDishRemovalAnimation(pos.dishChange, pos.selectionKey, pos.dishRemovalVisualRef);
+  const { cancelPrecheck, cancellingPrecheck, activeOrder, allItems, canCheckout, changeOrderType, customerName, draftDeliveryFee, editQuantity, feeEditor, feeError, feeMode, feeValue, freshCount, getDishName, goToTables, handleDeleteItem, handlePrintBill, handleQtyChange, handleSendToKitchen, helping, insideAdminOrder, isPriced, isPrivileged, kitchenEditNotice, kitchenNote, kitchenSendSuccess, label, modeSwitchBusy, mutationStatus, openAccountFee, openCheckout, openPortion, openTransfer, openWeightEditor, orderListBackLabel, orderLoading, orderType, printingBill, saveAccountFee, savingFee, selectAdminOrderMode, selectedTable, selectionKey, sendingToKitchen, setBrowsingTables, setCustomerDetailsOpen, setFeeEditor, setFeeMode, setFeeValue, setKitchenNoteModalOpen, setShowOrderPicker, setShowTableBrowser, showModeSwitch, ui, useAdminOrderModes, user } = pos;
   return (
             <div
               data-testid="pos-order-pane"
@@ -15,12 +20,12 @@ export default function OrderPanel({ pos }) {
             >
             <div data-testid="pos-order-toolbar" className="flex items-center gap-1 px-2 py-1.5 shrink-0 border-b border-slate-700 bg-slate-950">
               {insideAdminOrder && <button type="button" aria-label={orderListBackLabel} title={orderListBackLabel} disabled={modeSwitchBusy} onClick={() => selectAdminOrderMode(orderType)} className="hidden lg:flex min-w-[44px] min-h-[44px] rounded-lg bg-slate-800 items-center justify-center disabled:opacity-50"><ArrowLeft size={20} /></button>}
-              {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={() => setBrowsingTables(true)} className="hidden lg:flex min-w-[44px] min-h-[44px] items-center justify-center rounded-lg bg-slate-800 disabled:opacity-40"><ArrowLeft size={20} /></button>}
+              {!isPrivileged && <button type="button" aria-label={label('Stollarga qaytish')} disabled={mutationStatus.pending > 0} onClick={goToTables} className="hidden lg:flex min-w-[44px] min-h-[44px] items-center justify-center rounded-lg bg-slate-800 disabled:opacity-40"><ArrowLeft size={20} /></button>}
               {!useAdminOrderModes && showModeSwitch && canCheckout && <select aria-label={label('Buyurtma turi')} value={orderType} onChange={event => changeOrderType(event.target.value)} className="w-[100px] min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 px-1 text-xs font-bold shrink-0">
                 <option value="table">{label('Stolda')}</option><option value="takeaway" lang="ru">{counterOrderLabels.takeaway}</option><option value="delivery" lang="ru">{counterOrderLabels.delivery}</option>
               </select>}
               <button data-testid="pos-select-order" aria-label={label(orderType === 'table' ? 'Stol tanlash' : 'Buyurtma tanlash')} aria-haspopup={orderType === 'table' || !useAdminOrderModes ? 'dialog' : undefined} onClick={() => orderType === 'table' ? setShowTableBrowser(true) : useAdminOrderModes ? selectAdminOrderMode(orderType) : setShowOrderPicker(true)} className="flex-1 min-w-0 min-h-[44px] px-2 text-left rounded-lg hover:bg-slate-800">
-                <strong className="block truncate text-base">{orderType === 'table' ? tableDisplayName(selectedTable, label) : activeOrder?.order_number || label('+ Yangi zakaz')} <span className="text-slate-400">⌄</span></strong>
+                <strong className="block truncate text-base">{orderType === 'table' ? tableDisplayName(selectedTable, label, getLocationName) : activeOrder?.order_number || label('+ Yangi zakaz')} <span className="text-slate-400">⌄</span></strong>
                 <span className="block text-[11px] text-slate-400 truncate">{orderType === 'table' ? label(selectedTable?.is_occupied || selectedTable?.status === 'occupied' ? 'Band' : "Bo'sh") : customerName || label('Buyurtmalar ro‘yxati')}</span>
               </button>
               {orderType !== 'table' && <button aria-label={label('Mijoz ma’lumotlari')} title={label('Mijoz ma’lumotlari')} onClick={() => setCustomerDetailsOpen(true)} className="w-10 min-h-[44px] shrink-0 flex items-center justify-center rounded-lg text-cyan-300 hover:bg-slate-800"><User size={19} /></button>}
@@ -47,7 +52,8 @@ export default function OrderPanel({ pos }) {
                 {activeOrder.integrity_warning}
               </p>
             )}
-            <div role="region" aria-label={label('Buyurtma taomlari')} data-testid="pos-order-items" className="flex-1 overflow-y-auto custom-scrollbar overflow-x-hidden min-h-0 overscroll-contain">
+            <div {...removal} role="region" aria-label={label('Buyurtma taomlari')} data-testid="pos-order-items" className="flex-1 overflow-y-auto custom-scrollbar overflow-x-hidden min-h-0 overscroll-contain">
+              <DishChangeNotice pos={pos} />
               <div className="pos-line-grid pos-line-header sticky top-0 z-[1] text-xs sm:text-sm font-bold text-slate-300 bg-slate-950 px-3 sm:px-4 py-2 border-b border-slate-800 uppercase tracking-wider">
                 <span>{label("Taom nomi")}</span>
                 <span className="text-center">{label("Soni")}</span>
@@ -61,7 +67,7 @@ export default function OrderPanel({ pos }) {
                 <div aria-live="polite" className="divide-y divide-slate-800/60">
                   {mutationStatus.firstItems.map((intent, index) => (
                     <div key={index} className="pos-line-grid items-center px-3 py-2">
-                      <span className="font-bold">{getLocalizedName(intent.menu)}</span>
+                      <span className="font-bold">{getDishName(intent.menu)}</span>
                       <span className="text-center">{intent.quantity}</span>
                       <span className="text-xs text-slate-400">{label(mutationStatus.error ? 'Xatolik' : 'Saqlanmoqda...')}</span>
                     </div>
@@ -77,12 +83,25 @@ export default function OrderPanel({ pos }) {
                   {activeOrder.items.map((it) => (
                     <div
                       key={it.id}
-                      className="pos-line-grid items-center px-3 py-1.5 hover:bg-slate-800/50 transition-colors"
+                      data-order-item-id={it.id}
+                      role="group"
+                      tabIndex={mutationStatus.pending > 0 || sendingToKitchen ? -1 : 0}
+                      aria-label={`${getDishName(it.menu_item_name) || label('Taom')} · ${label('Miqdor')}`}
+                      onClick={event => {
+                        if (event.target.closest('button, input, select, textarea, a') || mutationStatus.pending > 0 || sendingToKitchen) return;
+                        if (it.is_weighted) openWeightEditor(it); else openPortion(it);
+                      }}
+                      onKeyDown={event => {
+                        if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key) || mutationStatus.pending > 0 || sendingToKitchen) return;
+                        event.preventDefault();
+                        if (it.is_weighted) openWeightEditor(it); else openPortion(it);
+                      }}
+                      className="pos-line-grid items-center px-3 py-1.5 hover:bg-slate-800/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
                     >
                       {/* Name & time */}
                       <div className="pos-line-name min-w-0">
                         <p className="font-extrabold text-white text-sm sm:text-base leading-tight line-clamp-2">
-                          {getLocalizedName(allItems.find(item => item.id === it.menu_item_id) || {name: it.menu_item_name}) || ui('Taom')}
+                          {getDishName(allItems.find(item => item.id === it.menu_item_id) || {name: it.menu_item_name}) || ui('Taom')}
                         </p>
                       </div>
                       <div className="pos-line-details min-w-0">
@@ -187,22 +206,7 @@ export default function OrderPanel({ pos }) {
                   ))}
                 </div>
               )}
-              {/* Cut dishes stay visible, struck through (owner, 2026-12-06) */}
-              {cancelledItems.length > 0 && (
-                <ul data-testid="cancelled-items" aria-label={label('Bekor qilingan taomlar')} className="border-t border-slate-800 px-3 py-1.5 space-y-1">
-                  {cancelledItems.map(row => (
-                    <li key={row.id} className="flex items-baseline gap-2 text-xs text-slate-400">
-                      <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-red-500/15 text-red-400">{label('Bekor qilindi')}</span>
-                      <span className="min-w-0 flex-1 truncate line-through">
-                        {row.dish_name} × {row.quantity}{row.amount ? ` · ${Number(row.amount).toLocaleString('uz-UZ')}` : ''}
-                      </span>
-                      <span className="shrink-0 font-mono">
-                        {[row.at ? new Date(row.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '', row.by].filter(Boolean).join(' · ')}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+
             </div>
 
             <div data-testid="pos-order-footer" className={`${canCheckout ? 'pos-payment-footer ' : ''}px-3 py-2 bg-slate-950 border-t border-slate-700 shrink-0 space-y-2 max-h-[60dvh] overflow-y-auto overscroll-contain`}>

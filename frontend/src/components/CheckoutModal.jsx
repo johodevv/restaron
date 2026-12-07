@@ -1,4 +1,4 @@
-import { useUiLabel } from '../context/LanguageContext';
+import { useUiLabel, useLanguage } from '../context/LanguageContext';
 import React, { useState, useEffect } from 'react';
 import { CreditCard, X, Printer, Banknote, Sparkles, AlertCircle, Percent } from 'lucide-react';
 import api from '../utils/api';
@@ -27,6 +27,7 @@ const PAYMENT_METHODS = [
 
 export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) => {
   const ui = useUiLabel();
+  const { getDishName } = useLanguage();
   const { addNotification } = useWebSocket() || {};
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [cashReceived, setCashReceived] = useState('');
@@ -185,7 +186,7 @@ export const CheckoutModal = ({ isOpen, onClose, order, tableLabel, onPaid }) =>
             <h4 className="font-bold text-base mb-3">{tableLabel || ui('Buyurtma')}</h4>
             <ul className="space-y-3">
               {(order.items || []).map(item => <li key={item.id} className="border-b border-slate-700 pb-3">
-                <p className="font-semibold break-words">{item.menu_item_name || item.menu_item?.name || ui('Taom')}</p>
+                <p className="font-semibold break-words">{getDishName(item.menu_item_name || item.menu_item?.name) || ui('Taom')}</p>
                 <div className="flex flex-wrap justify-between gap-2 text-sm mt-1 text-slate-300"><span>{item.quantity} × {Number(item.unit_price || 0).toLocaleString('uz-UZ')}</span><strong>{Number(item.total_price || 0).toLocaleString('uz-UZ')}</strong></div>
                 {item.is_weighted && item.weight && <p className="text-sm text-slate-400 mt-1">{item.weight} {ui("kg")}</p>}
               </li>)}

@@ -2,17 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { shouldReturnToTables } from '../src/pages/waiter/waiterNavigation.js';
+import { shouldReturnToTables, isOrderBackToMenu } from '../src/pages/waiter/waiterNavigation.js';
+
+test('Back from a bare order exits towards tables, while a sheet or menu Back remains local', () => {
+  const cart = { tab: 'pos', browsing: false, mobile: 'cart', table: 39, overlay: null, dialog: null };
+  const menu = { ...cart, mobile: 'menu', overlay: 'old-category' };
+  assert.equal(isOrderBackToMenu(cart, menu), true);
+  assert.equal(isOrderBackToMenu({ ...cart, overlay: 'bill' }, menu), false);
+  assert.equal(isOrderBackToMenu({ ...cart, dialog: 'note' }, menu), false);
+  assert.equal(isOrderBackToMenu(menu, { ...menu, overlay: null }), false);
+  assert.equal(isOrderBackToMenu(cart, { ...menu, table: 1 }), false);
+});
 import { readTillDesign, readWaiterDesign, TILL_DESIGN_KEY, WAITER_DESIGN_KEY } from '../src/pages/waiter/waiterDesign.js';
 
-test('after «На кухню» only a waiter at a table whose order reached the kitchen goes back to the tables', () => {
+test('after «На кухню» staff returns to tables only when the server accepts a kitchen ticket', () => {
   const sent = { role: 'waiter', orderType: 'table', ticketCount: 1 };
   assert.equal(shouldReturnToTables(sent), true);
   assert.equal(shouldReturnToTables({ ...sent, ticketCount: 0 }), false, 'saved but no ticket: stay and look');
   assert.equal(shouldReturnToTables({ ...sent, nothingNew: true }), false, 'nothing new: stay');
   assert.equal(shouldReturnToTables({ ...sent, orderType: 'takeaway' }), false);
-  for (const role of ['admin', 'cashier', 'developer']) assert.equal(shouldReturnToTables({ ...sent, role }), false, role);
-  assert.equal(shouldReturnToTables({ ...sent, adminModes: true }), false, 'the admin till never jumps');
+  for (const role of ['admin', 'cashier', 'developer']) assert.equal(shouldReturnToTables({ ...sent, role }), true, role);
+  assert.equal(shouldReturnToTables({ ...sent, adminModes: true }), true, 'the admin till also returns to its tables');
+  assert.equal(shouldReturnToTables({ ...sent, role: 'chef' }), false);
 });
 
 function memory(initial = {}) {
@@ -46,7 +57,8 @@ test('the admin till shows the AliPos design on every device; its own switch is 
   assert.equal(readTillDesign({ search: '', storage: memory({ restaron_till_design: 'classic' }) }), 'alipos');
   assert.equal(readTillDesign({ search: '?till=alipos', storage }), 'alipos');
   const dashboard = readFileSync(new URL('../src/pages/waiter/WaiterDashboard.jsx', import.meta.url), 'utf8');
-  assert.match(dashboard, /pos\.isPrivileged\) return till === 'alipos' \? <AliposTillView/);
+  assert.match(dashboard, /pos\.isPrivileged\s*\? till === 'alipos' \? <AliposTillView/);
+  assert.match(dashboard, /<UnsentOrderExit pos=\{pos\} \/>/);
 });
 
 test('waiter screens never talk to the server themselves: every request goes through pos/useWaiterPos', () => {

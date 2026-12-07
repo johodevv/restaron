@@ -23,6 +23,7 @@ class Restaurant(Base):
     phone = Column(String(20), nullable=True)
     email = Column(String(100), nullable=True)
     is_active = Column(Boolean, default=True)
+    cash_shift_opened_at = Column(UTCDateTime(), nullable=True)
 
     # Developer komissiyasi
     commission_percent = Column(Float, default=5.0)

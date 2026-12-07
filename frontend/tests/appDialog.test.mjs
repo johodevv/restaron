@@ -24,7 +24,8 @@ test('D5: the dialog host is mounted once and the risky confirms are awaited', (
   // A slow answer must not cancel the precheck of a table the waiter has since left.
   assert.match(pos, /activeOrderRef\.current\?\.id !== order\.id/);
   assert.match(read('pages/waiter/alipos/alipos.css'), /\.app-dialog-host \.ap-veil \{ z-index: 200; \}/);
-  assert.match(read('pages/waiter/pos/useKitchenSend.js'), /yes && mountedRef\.current && activeOrderRef\.current\?\.id === orderId/);
+  // An empty kitchen send gives inline feedback; it must never prompt to print again.
+  assert.doesNotMatch(read('pages/waiter/pos/useKitchenSend.js'), /appConfirm/);
 });
 
 test('D5: requests wait for the host, keep their order and resolve with the answer', async () => {

@@ -12,10 +12,10 @@ import { money } from './tableModel';
 
 /** «Меню»: category tiles → dishes; a tap opens the dish window, «Готово» goes to the order. */
 export default function MenuScreen({ pos, title, state, onState, photos, onTogglePhotos, onBack }) {
-  const { activeGuest, activeOrder, categories, freshCount, getLocalizedName, guestCount, handleAddItem, label, mutationStatus, orderLoading, orderReadError, sendingToKitchen, selectionKey, setMobileTab, setTakeawayMode, takeawayMode, ui } = pos;
+  const { activeGuest, activeOrder, categories, freshCount, getCategoryName, getDishName, guestCount, handleAddItem, label, mutationStatus, orderLoading, orderReadError, sendingToKitchen, selectionKey, setMobileTab, setTakeawayMode, takeawayMode, ui } = pos;
   const { filter, categoryId, searching, query } = state;
   const [dishId, setDishId] = useState(null);
-  const view = menuView(categories, { filter, categoryId, query: searching ? query : '', nameOf: getLocalizedName });
+  const view = menuView(categories, { filter, categoryId, query: searching ? query : '', nameOf: getDishName });
   const insideCategory = Boolean(view.category);
   useNavigationOverlay('ap-category', insideCategory, open => { if (!open) onState({ categoryId: null }); });
   useNavigationOverlay('ap-dish', dishId != null, open => { if (!open) setDishId(null); });
@@ -47,7 +47,7 @@ export default function MenuScreen({ pos, title, state, onState, photos, onToggl
       <IconButton label={label('Kategoriyalarga qaytish')} disabled={!insideCategory} onClick={() => onState({ categoryId: null })}><ChevronLeft size={18} aria-hidden="true" /></IconButton>
       <IconButton label={label('Taom qidirish...')} aria-pressed={searching} onClick={() => onState({ searching: !searching, query: '' })}><Search size={18} aria-hidden="true" /></IconButton>
       <IconButton label={label('Menyu boshi')} onClick={() => onState({ filter: 'all', categoryId: null, searching: false, query: '' })}><Home size={18} aria-hidden="true" /></IconButton>
-      <span className="ap-crumb">{label('Menyu')}{view.category ? ` / ${getLocalizedName(view.category)}` : ''}</span>
+      <span className="ap-crumb">{label('Menyu')}{view.category ? ` / ${getCategoryName(view.category)}` : ''}</span>
       <IconButton label={label('Menyuda rasmlar')} aria-pressed={photos} onClick={onTogglePhotos}><ImageIcon size={18} aria-hidden="true" /></IconButton>
     </div>
     {searching && <div className="ap-search">
@@ -61,14 +61,14 @@ export default function MenuScreen({ pos, title, state, onState, photos, onToggl
         {view.mode === 'categories' ? view.tiles.map(({ category, count, image }) =>
           <button key={category.id} type="button" className="ap-cat" data-category-id={category.id} onClick={() => onState({ categoryId: category.id })}>
             <Picture src={photos ? image : null} drink={(category.items || []).every(isDrink)} />
-            <b>{getLocalizedName(category)}</b><em>{label('{0} ta taom').replace('{0}', count)}</em>
+            <b>{getCategoryName(category)}</b><em>{label('{0} ta taom').replace('{0}', count)}</em>
           </button>)
           : view.dishes.map(item => {
             const count = menuQuantity(activeOrder?.items, item.id).fresh;
             const stop = isStopped(item);
             return <button key={item.id} type="button" className={`ap-dish ${stop ? 'ap-dish--stop' : ''}`} data-dish-id={item.id} disabled={stop || unavailable} onClick={() => tap(item)}>
               <Picture src={photos ? item.image_url : null} drink={isDrink(item)} />
-              <b>{getLocalizedName(item)}</b>
+              <b>{getDishName(item)}</b>
               <em>{money(item.price)}{item.is_weighted ? ` / ${item.unit || label('kg')}` : ''}</em>
               {stop && <span className="ap-tag ap-tag--stop">{label('Stop')}</span>}
               {count > 0 && <span className="ap-count" data-testid={`menu-count-${item.id}`}>{portionText(count)}</span>}
@@ -93,7 +93,7 @@ function Picture({ src, drink }) {
 }
 
 function DishSheet({ dish, pos, photos, disabled, onClose }) {
-  const { dishCommentsFor, getLocalizedName, handleAddItem, label, loadDishComments, takeawayMode } = pos;
+  const { dishCommentsFor, getCategoryName, getDishName, handleAddItem, label, loadDishComments, takeawayMode } = pos;
   const [value, setValue] = useState({ field: 'quantity', input: '1' });
   // The menu's switch is the starting point; this dish alone can differ.
   const [takeaway, setTakeaway] = useState(takeawayMode);
@@ -112,7 +112,7 @@ function DishSheet({ dish, pos, photos, disabled, onClose }) {
     onClose();
     handleAddItem(dish, result.quantity, takeaway, null, note);
   };
-  return <Sheet title={getLocalizedName(dish)} sub={`${money(dish.price)} ${label('so‘m')}`} onClose={onClose} closeLabel={label('Yopish')} data-testid="ap-dish-sheet">
+  return <Sheet title={getDishName(dish)} sub={`${money(dish.price)} ${label('so‘m')}`} onClose={onClose} closeLabel={label('Yopish')} data-testid="ap-dish-sheet">
     {photos && dish.image_url && <img className="ap-sheet-photo" src={dish.image_url} alt="" />}
     <QuantityPicker item={dish} price={dish.price} value={value} onChange={setValue} label={label} />
     <TakeawaySwitch label={label} on={takeaway} onToggle={() => setTakeaway(on => !on)} />

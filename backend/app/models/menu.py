@@ -4,7 +4,7 @@ Menyu: Kategoriyalar va Taomlar modellari
 """
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime,
-    Text, ForeignKey, func, true
+    Text, ForeignKey, func, true, false
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -37,7 +37,8 @@ class Category(Base):
 
     # Relationships
     restaurant = relationship("Restaurant", back_populates="categories")
-    items = relationship("MenuItem", back_populates="category", cascade="all, delete-orphan")
+    items = relationship("MenuItem", back_populates="category", cascade="all, delete-orphan",
+                         order_by=lambda: (MenuItem.sort_order, MenuItem.id))
 
     def __repr__(self):
         return f"<Category {self.name}>"
@@ -74,6 +75,8 @@ class MenuItem(Base):
     is_featured = Column(Boolean, default=False)      # Eng mashhur
     show_price = Column(Boolean, default=True)        # Narxni ko'rsatish (admin sozlamasi)
     show_on_customer_menu = Column(Boolean, default=True, server_default=true(), nullable=False)
+    # Customer-only collection; never changes the kitchen/staff category.
+    show_in_recommendations = Column(Boolean, default=False, server_default=false(), nullable=False)
 
     # Taom ma'lumotlari
     prep_time_minutes = Column(Integer, default=15)   # Tayyorlash vaqti (minut)

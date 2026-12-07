@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { AlertCircle, CheckCircle2, Clock, LayoutGrid, Moon, Sun, Wifi, WifiOff } from 'lucide-react';
 import { useTheme } from '../../../context/ThemeContext';
 import { useConnectionStatus, checkConnectionNow } from '../../../hooks/useConnectionStatus';
@@ -72,24 +72,15 @@ export function StatusBanners({ pos }) {
       <span>{label('Hisob yuklanmadi. Taom qo‘shishdan oldin qayta urining.')}</span>
       <button type="button" onClick={reloadActiveOrder}>{label('Qayta urinish')}</button>
     </div>}
-    {mutationStatus.pending > 0 && <div className={mutationStatus.error ? 'ap-alert' : 'ap-saving'} role={mutationStatus.error ? 'alert' : 'status'}>
-      <span>{label(mutationStatus.error ? 'Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.' : 'Saqlanmoqda...')}{mutationStatus.error?.message && ` ${label(mutationStatus.error.message)}`}</span>
-      {mutationStatus.error && <>
+    {mutationStatus.error && <div className="ap-alert" role="alert">
+      <span>{label('Saqlash tasdiqlanmadi. Bajarilmagan amallar navbatda.')}{mutationStatus.error.message && ` ${label(mutationStatus.error.message)}`}</span>
+      <>
         <button type="button" onClick={retryQueue}>{label('Qayta urinish')}</button>
         <button type="button" onClick={discardQueue}>{label('Navbatni bekor qilish')}</button>
-      </>}
+      </>
     </div>}
   </>;
 }
 
-/** The clock the cards count minutes from. */
-export function useNow(ms = 30000) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const update = () => setNow(Date.now());
-    const timer = setInterval(update, ms);
-    document.addEventListener('visibilitychange', update);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', update); };
-  }, [ms]);
-  return now;
-}
+/** The same clock as the server timestamps, regardless of the device's clock. */
+export { useServerNow as useNow } from '../../../hooks/useServerNow';

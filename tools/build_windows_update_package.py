@@ -46,7 +46,7 @@ loyiha kuzatib turgan GitHub tarmogidan dasturni yuklaydi.
 Menyu yangi kod bilan baza nusxasida solishtiriladi; xato chiqsa toxtaydi.
 Taomlar, kategoriyalar, rasmlar, xodimlar, cheklar va sozlamalar eski
 kompyuterdagi bazadan olinadi. Bu paketda dasturchining bazasi YOQ.
-Cheklar arxivi Bugun filtri bilan ochiladi; eski cheklar saqlanadi.
+Cheklar arxivi Barcha kunlar filtri bilan ochiladi; eski cheklar saqlanadi.
 
 Muvaffaqiyatli yangilash Windows yoqilganda serverni avtomatik boshlash
 vazifasini ornatadi. Kompyuter uyqu rejimida yoki ochiq elektrsiz bolsa,

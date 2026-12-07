@@ -4,7 +4,7 @@ import { CheckCircle2, Check } from 'lucide-react';
 
 /** Dishes the kitchen has finished. */
 export default function ReadyScreen({ pos }) {
-  const { allItems, getLocalizedName, handleDeliverOrder, label, readyOrders, setActiveTab, ui } = pos;
+  const { allItems, getDishName, handleDeliverOrder, label, readyOrders, setActiveTab, ui } = pos;
   return (
         <div className="max-w-4xl mx-auto p-6 flex-1 min-h-0 overflow-y-auto w-full">
           <div className="flex items-center justify-between mb-4">
@@ -40,7 +40,7 @@ export default function ReadyScreen({ pos }) {
                     <div className="mt-2 text-sm text-slate-300">
                       {(ord.items || []).map((it) => (
                         <span key={it.id} className="mr-3 font-medium">
-                          {getLocalizedName(allItems.find(item => item.id === it.menu_item_id) || {name: it.menu_item_name}) || ui('Taom')}{label("x")}{it.quantity}
+                          {getDishName(allItems.find(item => item.id === it.menu_item_id) || {name: it.menu_item_name}) || ui('Taom')}{label("x")}{it.quantity}
                         </span>
                       ))}
                     </div>

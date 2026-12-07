@@ -43,6 +43,8 @@ export const otherKey = item => item.view || `tab:${item.tab}`;
 
 const DAY = 86400000;
 const LONG = ['weekdays', 'weekday-dishes', 'abc-xyz', 'shifts'];
+export const PERIOD_ONLY_REPORTS = ['days', 'weekdays', 'weekday-dishes', 'abc-xyz', 'shifts'];
+export const reportPeriodMode = (kind, requested) => PERIOD_ONLY_REPORTS.includes(kind) ? 'filter' : requested;
 const inputValue = date => new Date(date.getTime() + 5 * 3600000).toISOString().slice(0, 16);
 
 /** «От / До» as the date fields show them (Tashkent time): today, or the last 30 days for the analyses. */
@@ -51,6 +53,17 @@ export function defaultDates(kind, now = new Date()) {
   const start = new Date(today);
   const from = LONG.includes(kind) ? new Date(start.getTime() - 29 * DAY) : start;
   return { from: inputValue(from), to: inputValue(new Date(start.getTime() + DAY)) };
+}
+
+/** Calendar days, including the entire last day, in the restaurant's time zone. */
+export function quickReportDates(preset, now = new Date()) {
+  const today = defaultDates('final', now);
+  const shift = (value, days) => new Date(Date.parse(value + ':00Z') + days * DAY).toISOString().slice(0, 16);
+  if (preset === 'today') return today;
+  if (preset === 'yesterday') return { from: shift(today.from, -1), to: today.from };
+  if (preset === '7d') return { from: shift(today.from, -6), to: today.to };
+  if (preset === 'this_month') return { from: today.from.slice(0, 8) + '01T00:00', to: today.to };
+  throw new RangeError('Noma’lum davr');
 }
 
 const SORTS = { orders: '-name', payments: '-name', days: 'name', dishes: '-quantity', 'weekday-dishes': '-quantity', shifts: '-name' };
