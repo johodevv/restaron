@@ -378,7 +378,13 @@ try {
     try {
         [IO.File]::WriteAllText($pwFile, $adminPassword)
         $init = Invoke-Native (Join-Path $pgBin 'initdb.exe') @('-D', $dataDir, '-U', 'postgres', "--pwfile=$pwFile",
-            '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C')
+            '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C') -Environment @{ LC_MESSAGES = 'C'; LANG = 'C' }
+        if ($init.Code -ne 0 -and $init.Output -match '(?i)0xC0000005') {
+            Say 'PostgreSQL jarayoni Windows ichida 0xC0000005 bilan qulagan. Sababi hali tasdiqlanmagan.'
+            Say 'RESTARON_BAZA_DIAGNOSTIKA.bat Windows xatolaridagi modul va Visual C++ versiyasini oqiydi.'
+            Say 'PostgreSQL 13 ni ochirmang, antivirusni ochirmang va data papkasini ochirmang.'
+            Say 'Rasmiy Visual C++ x64: https://aka.ms/vc14/vc_redist.x64.exe (yangilash/Repair; avtomatik bajarilmaydi).'
+        }
         Assert-Native $init 'initdb'
     } finally {
         if (Test-Path -LiteralPath $pwFile) { Remove-Item -LiteralPath $pwFile -Force }
