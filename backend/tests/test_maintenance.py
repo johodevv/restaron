@@ -74,4 +74,7 @@ async def test_health_separates_readiness_from_printer_degradation(env):
         status=(await client.get('/health')).json()
         assert status['ready'] is True and status['status']=='degraded_printer'
         assert status['printer_queue']['paused']==1
+        from app.core.database import engine
+        assert status['database']['engine'] == engine.url.get_backend_name()
+        assert set(status['database']) == {'engine', 'status', 'latency_ms'}
         assert (await client.get('/health/live')).json()=={'status':'alive'}

@@ -8,7 +8,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('RESTARON_YANGILASH.bat', 'tools/windows_update.py', 'tools/windows_update.ps1', 'tools/windows_release_target.py',
-         'tools/windows_autostart.py', 'tools/preupdate_backup.py', 'backend/tools/recovery_bundle.py')
+         'tools/windows_autostart.py', 'tools/preupdate_backup.py', 'backend/tools/recovery_bundle.py',
+         'RESTARON_TOLIQ_ORNATISH.bat', 'tools/windows_full_install.ps1', 'tools/windows_install_verify.py',
+         'tools/build_windows_update_package.py', 'tools/windows_package_start.ps1')
 
 
 def build(destination):
@@ -76,6 +78,10 @@ PostgreSQL/Redis alohida port va papkalarda ornatiladi. Eski fayllar
 ochirilmaydi. Ornatish va tekshiruv tugagach, mavjud SQLite bazasi
 PostgreSQL ga solishtirib kochiriladi. Xatoda kochirish davom etmaydi.
 Oddiy 1_YANGILASH.bat bazani PostgreSQL ga almashtirmaydi.
+Yangilashdan keyin loyiha papkasidagi RESTARON_TOLIQ_ORNATISH.bat ham
+shu xavfsiz oqimdan foydalanadi: audit branch, alohida yangilash nusxasi,
+keyin PostgreSQL/Redis va oxirida lokal serverning haqiqiy baza turi
+tekshiriladi. Faqat .env yozuviga qarab TAYYOR deb chiqarmaydi.
 
 Paket Windows PowerShell 5.1 uchun tayyorlangan; boshqa kompyuterdagi
 haqiqiy Windows 10, printer va domen natijasi hali tekshirilmagan.

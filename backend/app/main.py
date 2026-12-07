@@ -329,7 +329,7 @@ async def health():
     - Kod versiyasi va vaqt
     """
     from starlette.responses import JSONResponse
-    from app.core.database import async_session_factory
+    from app.core.database import async_session_factory, engine
     from app.core.disk_utils import get_free_disk_mb
 
     db_status = "connected"
@@ -377,6 +377,7 @@ async def health():
         "oldest_print_age_seconds": round(oldest_print_age, 1),
         "backup": current_backup,
         "database": {
+            "engine": engine.url.get_backend_name(),
             "status": db_status,
             "latency_ms": db_latency_ms,
         },

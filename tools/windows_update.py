@@ -444,7 +444,11 @@ def wait_health(url, timeout=90):
 
 @contextmanager
 def update_lock(root):
-    with (root / 'update.server.lock').open('a+b') as handle:
+    try:
+        handle = (root / 'update.server.lock').open('a+b')
+    except OSError as exc:
+        raise UpdateError('Yangilash/toliq ornatish lock fayli band yoki ruxsat yoq; ikkinchi nusxa boshlanmadi.') from exc
+    with handle:
         if handle.tell() == 0:
             handle.write(b'0'); handle.flush()
         handle.seek(0)

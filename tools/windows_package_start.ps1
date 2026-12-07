@@ -7,7 +7,9 @@ $env:PSModulePath = (Join-Path $PSHOME 'Modules') + ';' + $env:PSModulePath
 $transcribing = $false
 try {
     $allowed = @('RESTARON_YANGILASH.bat', 'tools/windows_update.py', 'tools/windows_update.ps1', 'tools/windows_release_target.py',
-        'tools/windows_autostart.py', 'tools/preupdate_backup.py', 'backend/tools/recovery_bundle.py')
+        'tools/windows_autostart.py', 'tools/preupdate_backup.py', 'backend/tools/recovery_bundle.py',
+        'RESTARON_TOLIQ_ORNATISH.bat', 'tools/windows_full_install.ps1', 'tools/windows_install_verify.py',
+        'tools/build_windows_update_package.py', 'tools/windows_package_start.ps1')
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json
     if ($manifest.minimum_commit -notmatch '^[0-9a-f]{40}$') { throw 'Paket versiyasi tasdiqlanmadi. ZIP ni qayta yuklang.' }
     if (@($manifest.files.PSObject.Properties).Count -ne $allowed.Count) { throw 'Paket tarkibi mos emas.' }
@@ -85,15 +87,8 @@ try {
     Write-Host 'YANGILASH TUGADI. Lokal server tekshirildi; Windows yoqilganda avtomatik boshlanish sozlandi.' -ForegroundColor Green
     if ($result -eq 2) { Write-Host 'Domen javobi tasdiqlanmadi. Lokal saytni tekshiring.' -ForegroundColor Yellow }
     if ($DatabaseSetup) {
-        Write-Host 'PostgreSQL/Redis ornatish va tekshirish...'
-        & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ProjectRoot 'tools\windows_database_setup.ps1')
-        if ($LASTEXITCODE -ne 0) { throw 'Baza ornatish tugamadi. PostgreSQL ga kochirish boshlanmadi. RESTARON_BAZA_ORNATISH.txt jurnalini tekshiring.' }
-        $alreadyPostgres = Select-String -LiteralPath (Join-Path $ProjectRoot 'backend\.env') -Pattern '^\s*DATABASE_URL\s*=\s*["'']?postgresql' -Quiet
-        if (-not $alreadyPostgres) {
-            & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ProjectRoot 'tools\windows_database_switch.ps1') -Action switch
-            if ($LASTEXITCODE -ne 0) { throw 'Bazaga otish tasdiqlanmadi. backups\p7 jurnalini tekshiring.' }
-        }
-        Write-Host 'POSTGRESQL VA REDIS GA OTISH TUGADI.' -ForegroundColor Green
+        & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ProjectRoot 'tools\windows_full_install.ps1') -ProjectRoot $ProjectRoot -AfterUpdate -NoPause
+        if ($LASTEXITCODE -ne 0) { throw 'Toliq ornatish tasdiqlanmadi. Yuqoridagi aniq bosqich xatosi va backups\p7 jurnalini tekshiring.' }
     }
     Write-Host 'Brauzerda http://localhost:8000 ni oching. Eski sahifada Ctrl+F5 bosing.'
     exit $result
