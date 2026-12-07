@@ -31,6 +31,10 @@ $PgPorts = 5433..5499          # 5432 is left to other programs even when it loo
 $RedisPorts = 6380..6399       # 6379 likewise
 $AppRole = 'restaron'
 $AppDatabase = 'restaron'
+$VcVersion = [version]'14.52.37029.0'
+$VcArchive = 'VC_redist.x64.14.52.37029.exe'
+$VcUrl = 'https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe'
+$VcSha256 = '9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9'
 
 $pgHome = Join-Path $InstallRoot 'pgsql'
 $pgBin = Join-Path $pgHome 'bin'
@@ -78,6 +82,55 @@ function Assert-Native($Result, [string]$What) {
     }
 }
 
+function Test-VcRuntime {
+    # Check DLLs actually used by 64-bit processes, not just an installer registry
+    # key (which can remain after a failed or incomplete runtime installation).
+    foreach ($name in @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')) {
+        $file = Join-Path $env:SystemRoot ('System32\' + $name)
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $false }
+        $version = (Get-Item -LiteralPath $file).VersionInfo.FileVersion
+        if ($version -notmatch '^(\d+\.\d+\.\d+\.\d+)') { return $false }
+        if ([version]$Matches[1] -lt $VcVersion) { return $false }
+    }
+    return $true
+}
+
+function Ensure-VcRuntime {
+    if (Test-VcRuntime) { Say 'Visual C++ x64: zarur kutubxonalar bor.'; return }
+    Say 'Visual C++ x64 kutubxonalari yetishmaydi yoki eski; rasmiy Microsoft paketi tayyorlanmoqda...'
+    $file = Get-Archive $VcArchive $VcUrl $VcSha256
+    $signature = Get-AuthenticodeSignature -LiteralPath $file
+    if ([string]$signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+        throw 'Visual C++ paketining Microsoft imzosi tasdiqlanmadi. U ishga tushirilmadi.'
+    }
+    # Never uninstall an existing runtime or restart the venue computer. Newer
+    # versions remain installed. A required reboot must finish before initdb.
+    $result = Invoke-Native $file @('/install', '/quiet', '/norestart')
+    if ($result.Code -in @(3010, 1641)) {
+        throw 'Visual C++ yangilandi, Windows qayta yoqilishi kerak. Savdo tugagach kompyuterni qayta yoqing va BAT ni takrorlang. Hozir baza yaratilmadi.'
+    }
+    if ($result.Code -notin @(0, 1638)) { throw ('Visual C++ ornatilmadi (kod {0}). Baza yaratilmadi.' -f $result.Code) }
+    if (-not (Test-VcRuntime)) {
+        throw 'Visual C++ fayllari hali tayyor emas. Savdo tugagach Windows ni qayta yoqib tekshiring; baza yaratilmadi.'
+    }
+}
+
+function Select-InstallWorkspace {
+    # Old installers left bin folders and an empty data directory after initdb
+    # failed. Preserve all those files and create a fresh unique attempt. An
+    # unknown non-empty data directory or credentials always stop the operation.
+    if (Test-Path -LiteralPath $settingsFile) { throw 'Oldingi baza sozlamalari bor. Qayta ornatish bajarilmadi; malumotlar saqlandi.' }
+    if (Test-Path -LiteralPath (Join-Path $InstallRoot 'data')) {
+        $oldData = Get-Item -LiteralPath (Join-Path $InstallRoot 'data') -Force
+        if (-not $oldData.PSIsContainer -or ($oldData.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            @(Get-ChildItem -LiteralPath $oldData.FullName -Force).Count -gt 0) {
+            throw 'Oldingi data papkasi bosh emas yoki havola. Unga tegilmadi; avtomatik qayta ornatish toxtatildi.'
+        }
+    }
+    # A directory GUID avoids overwriting a partial attempt even on fast retries.
+    Join-Path (Join-Path $InstallRoot 'attempts') ([Guid]::NewGuid().ToString('N'))
+}
+
 function New-Secret([int]$Length = 32) {
     $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
     $bytes = New-Object byte[] ($Length * 2)
@@ -90,9 +143,9 @@ function New-Secret([int]$Length = 32) {
 
 function Get-CurrentUserSid { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
 
-function Set-RestrictedAcl([string]$Path, [string[]]$Grants) {
+function Set-RestrictedAcl([string]$Path, [string[]]$Grants, [switch]$NoRecurse) {
     $arguments = @($Path, '/inheritance:r', '/grant:r') + $Grants + @('/Q')
-    if (Test-Path -LiteralPath $Path -PathType Container) { $arguments += '/T' }
+    if (-not $NoRecurse -and (Test-Path -LiteralPath $Path -PathType Container)) { $arguments += '/T' }
     Assert-Native (Invoke-Native "$env:SystemRoot\System32\icacls.exe" $arguments) ('Ruxsatlar: ' + $Path)
 }
 
@@ -196,8 +249,8 @@ function Read-Settings {
     $values
 }
 
-function Test-PgReady([int]$Port) {
-    (Invoke-Native (Join-Path $pgBin 'pg_isready.exe') @('-h', '127.0.0.1', '-p', [string]$Port, '-t', '3')).Code -eq 0
+function Test-PgReady([int]$Port, [string]$Bin = $pgBin) {
+    (Invoke-Native (Join-Path $Bin 'pg_isready.exe') @('-h', '127.0.0.1', '-p', [string]$Port, '-t', '3')).Code -eq 0
 }
 
 function Wait-PgReady([int]$Port, [int]$Seconds = 90) {
@@ -277,7 +330,7 @@ function Show-Status {
             }
         }
     }
-    if (Test-PgReady ([int]$info.postgres_port)) { Say ("PostgreSQL {0}: javob bermoqda ({1}-port)" -f $info.postgres_version, $info.postgres_port) }
+    if (Test-PgReady ([int]$info.postgres_port) ([string]$info.pg_bin_dir)) { Say ("PostgreSQL {0}: javob bermoqda ({1}-port)" -f $info.postgres_version, $info.postgres_port) }
     else { Say ("XATO: PostgreSQL {0}-portda javob bermayapti." -f $info.postgres_port); $ok = $false }
     $redisPassword = $null
     if ($settings.ContainsKey('REDIS_URL') -and $settings['REDIS_URL'] -match '^redis://:([^@]+)@') { $redisPassword = $Matches[1] }
@@ -298,6 +351,7 @@ try {
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw 'Windows 32 bitli. PostgreSQL faqat 64 bitli Windows''da ishlaydi.'
     }
+    if (-not [Environment]::Is64BitProcess) { throw '64 bitli Windows PowerShell orqali ishga tushiring. Baza ozgartirilmadi.' }
     if ($CheckOnly) { exit (Show-Status) }
 
     if (-not $NoService) {
@@ -330,9 +384,12 @@ try {
         }
         exit (Show-Status)
     }
-    if ((Test-Path -LiteralPath $dataDir) -or (Test-Path -LiteralPath $settingsFile)) {
-        throw ("{0} ichida oldingi o'rnatishdan qolgan baza bor, lekin ornatish.json yo'q. Ma'lumot o'chirilmaydi; papkani qo'lda tekshiring." -f $InstallRoot)
-    }
+    $workspace = Select-InstallWorkspace
+    $pgHome = Join-Path $workspace 'pgsql'
+    $pgBin = Join-Path $pgHome 'bin'
+    $dataDir = Join-Path $workspace 'data'
+    $redisHome = Join-Path $workspace 'redis'
+    $redisConf = Join-Path $redisHome 'restaron-redis.conf'
     foreach ($name in @($PgService, $RedisService)) {
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
             throw ("{0} nomli xizmat allaqachon bor, lekin bu papkaga tegishli emas. Unga tegilmadi." -f $name)
@@ -342,6 +399,8 @@ try {
     $free = (New-Object IO.DriveInfo $drive).AvailableFreeSpace
     if ($free -lt 2GB) { throw ("{0} diskida joy kam: kamida 2 GB bo'sh joy kerak." -f $drive) }
 
+    Ensure-VcRuntime
+
     $taken = @(Get-ListeningPorts) + @($others | ForEach-Object { $_.Port })
     $pgPort = Select-FreePort $PgPorts $taken
     $redisPort = Select-FreePort $RedisPorts $taken
@@ -350,14 +409,16 @@ try {
     $pgZip = Get-Archive $PgArchive $PgUrl $PgSha256
     $redisZip = Get-Archive $RedisArchive $RedisUrl $RedisSha256
 
-    New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $workspace -Force | Out-Null
     $me = '*' + (Get-CurrentUserSid)
     # Only administrators, SYSTEM (the RestAron server task) and the installing user; services may read.
-    Set-RestrictedAcl $InstallRoot @("*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "${me}:(OI)(CI)F", "*S-1-5-20:(OI)(CI)RX")
+    # Do not recursively remove inheritance on files from a previous attempt:
+    # icacls /inheritance:r /T can leave those old files with an empty DACL.
+    Set-RestrictedAcl $InstallRoot @("*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "${me}:(OI)(CI)F", "*S-1-5-20:(OI)(CI)RX") -NoRecurse
 
     Say 'PostgreSQL fayllari ochilmoqda...'
     $staging = $pgHome + '.yangi'
-    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    if (Test-Path -LiteralPath $staging) { throw 'Yangi urinish papkasi band. Eski fayllarga tegilmadi.' }
     Expand-Selected $pgZip $staging 'pgsql/' @('bin/', 'lib/', 'share/') @()
     Move-Item -LiteralPath $staging -Destination $pgHome
     $version = Invoke-Native (Join-Path $pgBin 'postgres.exe') @('--version')
@@ -433,7 +494,9 @@ logfile "$redisLog"
         Assert-Native (Invoke-Native (Join-Path $pgBin 'pg_ctl.exe') @('start', '-D', $dataDir, '-w', '-t', '90',
             '-l', (Join-Path $InstallRoot 'pg_start.log')) -NoCapture) 'PostgreSQL ishga tushirish'
         Start-Process -FilePath (Join-Path $redisHome 'redis-server.exe') -ArgumentList ('"{0}"' -f $redisConf) `
-            -WorkingDirectory $redisHome -WindowStyle Hidden | Out-Null
+            -WorkingDirectory $redisHome -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $redisHome 'console.log') `
+            -RedirectStandardError (Join-Path $redisHome 'console-error.log') | Out-Null
     } else {
         Say 'Windows xizmatlari yaratilmoqda...'
         Assert-Native (Invoke-Native (Join-Path $pgBin 'pg_ctl.exe') @('register', '-N', $PgService,

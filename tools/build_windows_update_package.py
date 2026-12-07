@@ -3,20 +3,24 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ('RESTARON_YANGILASH.bat', 'tools/windows_update.py', 'tools/windows_update.ps1',
+FILES = ('RESTARON_YANGILASH.bat', 'tools/windows_update.py', 'tools/windows_update.ps1', 'tools/windows_release_target.py',
          'tools/windows_autostart.py', 'tools/preupdate_backup.py', 'backend/tools/recovery_bundle.py')
 
 
 def build(destination):
     payload = {f'payload/{name}': (ROOT / name).read_bytes() for name in FILES}
-    payload['manifest.json'] = json.dumps({'files': {
+    revision = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    payload['manifest.json'] = json.dumps({'minimum_commit': revision, 'files': {
         name: hashlib.sha256(payload[f'payload/{name}']).hexdigest() for name in FILES
     }}, indent=2).encode()
     payload['boshlash.ps1'] = (ROOT / 'tools/windows_package_start.ps1').read_bytes()
-    for filename, option in [('1_YANGILASH.bat', ''), ('2_FAQAT_TEKSHIRISH.bat', ' -CheckOnly')]:
+    for filename, option in [('1_YANGILASH.bat', ''), ('2_FAQAT_TEKSHIRISH.bat', ' -CheckOnly'),
+                             ('3_POSTGRESQL_REDIS_GA_OTISH.bat', ' -DatabaseSetup')]:
         content = ('@echo off\nsetlocal DisableDelayedExpansion\n'
                    'echo RestAron - Windows 10 yangilash paketi\n'
                    'echo Yangilashni savdo tugagach bajaring. Internet kerak.\n'
@@ -42,7 +46,9 @@ def build(destination):
 
 Paket avval yordamchilarni tekshiradi, eski yordamchilar nusxasini saqlaydi,
 song toliq ma'lumot zaxirasini olib tekshiradi. Keyin ornatilgan
-loyiha kuzatib turgan GitHub tarmogidan dasturni yuklaydi.
+origin/codex/audit-improvements-20261101 tarmogidan dasturni yuklaydi.
+Local audit branch boshqa upstreamga boglangan bolsa, eski tracking alohida
+zaxiralanadi va to'g'ri audit tarmogiga sozlanadi. Checkout/reset bajarilmaydi.
 Menyu yangi kod bilan baza nusxasida solishtiriladi; xato chiqsa toxtaydi.
 Taomlar, kategoriyalar, rasmlar, xodimlar, cheklar va sozlamalar eski
 kompyuterdagi bazadan olinadi. Bu paketda dasturchining bazasi YOQ.
@@ -61,6 +67,15 @@ Zaxira papkalarini Telegram guruhiga yubormang: maxfiy sozlamalar bor.
 
 2_FAQAT_TEKSHIRISH.bat faqat paket va loyiha papkasini tekshiradi.
 Bu tugma GitHub kirishi, baza migratsiyasi yoki printerni sinamaydi.
+
+3_POSTGRESQL_REDIS_GA_OTISH.bat FAQAT SAVDO TUGAGACH bajariladi.
+Avval audit tarmogidan dasturni yangilaydi. Keyin Visual C++ x64 ni
+tekshiradi; kerak bolsa Microsoft imzoli paketni ornatadi (avtomatik
+qayta yoqmaydi). Restart kerak bolsa aniq xabar bilan shu yerda toxtaydi.
+PostgreSQL/Redis alohida port va papkalarda ornatiladi. Eski fayllar
+ochirilmaydi. Ornatish va tekshiruv tugagach, mavjud SQLite bazasi
+PostgreSQL ga solishtirib kochiriladi. Xatoda kochirish davom etmaydi.
+Oddiy 1_YANGILASH.bat bazani PostgreSQL ga almashtirmaydi.
 
 Paket Windows PowerShell 5.1 uchun tayyorlangan; boshqa kompyuterdagi
 haqiqiy Windows 10, printer va domen natijasi hali tekshirilmagan.

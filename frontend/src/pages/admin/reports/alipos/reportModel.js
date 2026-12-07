@@ -1,4 +1,5 @@
 import { periodRange, reportNumber } from '../periods.js';
+import { serverClock } from '../../../../utils/serverClock.js';
 
 /** What the AliPoster report screens ask the server and how they show the answer. The server calculates. */
 
@@ -48,7 +49,7 @@ export const reportPeriodMode = (kind, requested) => PERIOD_ONLY_REPORTS.include
 const inputValue = date => new Date(date.getTime() + 5 * 3600000).toISOString().slice(0, 16);
 
 /** «От / До» as the date fields show them (Tashkent time): today, or the last 30 days for the analyses. */
-export function defaultDates(kind, now = new Date()) {
+export function defaultDates(kind, now = new Date(serverClock.now())) {
   const today = periodRange('today', now).from;
   const start = new Date(today);
   const from = LONG.includes(kind) ? new Date(start.getTime() - 29 * DAY) : start;
@@ -56,7 +57,7 @@ export function defaultDates(kind, now = new Date()) {
 }
 
 /** Calendar days, including the entire last day, in the restaurant's time zone. */
-export function quickReportDates(preset, now = new Date()) {
+export function quickReportDates(preset, now = new Date(serverClock.now())) {
   const today = defaultDates('final', now);
   const shift = (value, days) => new Date(Date.parse(value + ':00Z') + days * DAY).toISOString().slice(0, 16);
   if (preset === 'today') return today;
@@ -203,7 +204,7 @@ export function finalQuery(restaurantId, { mode, shift, orderType, range }) {
 export const pickShift = (shifts, value) => (shifts || []).find(item => (value === '' ? item.is_open : String(item.number) === String(value))) || null;
 
 /** A shift as the period of a table report: [opened, closed); the open one runs until a minute after `now`. */
-export function shiftRange(shift, now = Date.now()) {
+export function shiftRange(shift, now = serverClock.now()) {
   if (!shift?.opened_at) return null;
   return { from: shift.opened_at, to: shift.closed_at || new Date(now + 60000).toISOString() };
 }

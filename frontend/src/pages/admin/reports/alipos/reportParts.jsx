@@ -5,6 +5,7 @@ import api from '../../../../utils/api';
 import { customPeriod } from '../periods';
 import { downloadReport } from '../downloadReport';
 import { defaultDates, quickReportDates, pickShift, shiftOption, shiftRange, reportPeriodMode } from './reportModel';
+import { serverClock } from '../../../../utils/serverClock';
 
 /** One request; a newer one cancels it, so a slow old answer never replaces the new one. */
 export function useRead(endpoint, revision = 0) {
@@ -62,7 +63,7 @@ export function usePeriod(kind, reports, restaurantId, revision) {
   const selection = { mode: period, periodOnly: reportPeriodMode(kind, 'shift') === 'filter' };
   const shifts = useRead(`/stats/report-shifts?restaurant_id=${restaurantId}`, revision);
   const picked = period === 'shift' ? pickShift(shifts.data, shift) : null;
-  const now = useMemo(() => Date.now(), [revision, shift, period]);
+  const now = useMemo(() => serverClock.now(), [revision, shift, period, shifts.data]);
   const applied = appliedRange(kind, chosen);
   if (period !== 'shift') return { ...selection, shifts, picked, dates: applied.dates, range: applied.range, error: applied.error };
   const missing = shifts.data && !picked ? 'Smena topilmadi' : picked && !picked.opened_at ? 'Bu smenaning ochilgan vaqti qayd etilmagan' : '';

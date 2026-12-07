@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import venv
 import zipfile
 
 import pytest
@@ -59,7 +60,8 @@ def test_installed_project_check_does_not_change_local_data(package, tmp_path):
     git('remote', 'add', 'origin', 'https://github.com/johodevv/restaron.git')
     git('update-ref', f'refs/remotes/origin/{branch}', 'HEAD')
     git('branch', '--set-upstream-to', f'origin/{branch}')
-    for name in ('backend/.venv/Scripts/python.exe', 'server_manager.py', 'frontend/package.json'):
+    venv.EnvBuilder(with_pip=False).create(project / 'backend/.venv')
+    for name in ('server_manager.py', 'frontend/package.json'):
         file = project / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(b'')
