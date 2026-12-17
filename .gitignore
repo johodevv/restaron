@@ -1,4 +1,9 @@
 # Python
+# Markdown notes stay on this computer and are excluded from repository updates.
+*.[mM][dD]
+.claude/
+.codex-attachments/
+
 __pycache__/
 *.py[cod]
 *$py.class
